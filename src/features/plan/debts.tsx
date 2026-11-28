@@ -9,7 +9,7 @@ import { addDebts, clearSettledDebts, findOrCreatePerson, settleDebt, unsettleDe
 import { netByPerson } from '@/domain/debt';
 import { toMinor } from '@/domain/money';
 import { evaluate } from '@/domain/calc-expr';
-import { todayKey } from '@/domain/period';
+import { daysBetween, todayKey } from '@/domain/period';
 import { useAccounts, useCategories } from '@/app/hooks';
 import { useSettings } from '@/stores/settings';
 import { useUI, ask } from '@/stores/ui';
@@ -24,8 +24,20 @@ export default function DebtSection() {
   const [adding, setAdding] = useState(false);
   const [person, setPerson] = useState<string | null>(null);
   const base = useSettings((s) => s.baseCurrency);
+  const remindDays = useSettings((s) => s.notify.debtRemindDays) ?? 30;
+  const today = todayKey();
   const net = useMemo(() => netByPerson(debts ?? []), [debts]);
   const pmap = new Map((people ?? []).map((p) => [p.id, p]));
+  const oldestAgeByPerson = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const d of debts ?? []) {
+      if (d.deletedAt || d.settled || d.direction !== 'they_owe_me') continue;
+      const age = Math.max(0, daysBetween(d.date, today));
+      const prev = m.get(d.personId) ?? 0;
+      if (age > prev) m.set(d.personId, age);
+    }
+    return m;
+  }, [debts, today]);
 
   let owedToMe = 0, iOwe = 0;
   for (const byCur of net.values()) {
@@ -47,17 +59,27 @@ export default function DebtSection() {
         <EmptyState emoji="🤝" title="沒有未結清的應收／應付" text="記一筆時選「應收」或「應付」記錄借出、借入；支出時點「分帳」可拆給朋友。" />
       ) : (
         <div className="list">
-          {rows.map(([pid, byCur]) => (
-            <button key={pid} className="row with-icon" onClick={() => setPerson(pid)}>
-              <span className="cat-icon sm" aria-hidden="true">{pmap.get(pid)?.name.slice(0, 1) ?? '?'}</span>
-              <span className="row-main row-title">{pmap.get(pid)?.name ?? '?'}</span>
-              <div className="row-end">
-                {[...byCur].filter(([, v]) => v).map(([cur, v]) => (
-                  <div key={cur}><span className="row-sub">{v > 0 ? '欠我' : '我欠'}</span> <Amount minor={v} currency={cur} tone={v > 0 ? 'pos' : 'neg'} className="num" /></div>
-                ))}
-              </div>
-            </button>
-          ))}
+          {rows.map(([pid, byCur]) => {
+            const age = oldestAgeByPerson.get(pid) ?? 0;
+            return (
+              <button key={pid} className="row with-icon" onClick={() => setPerson(pid)}>
+                <span className="cat-icon sm" aria-hidden="true">{pmap.get(pid)?.name.slice(0, 1) ?? '?'}</span>
+                <span className="row-main">
+                  <span className="row-title">{pmap.get(pid)?.name ?? '?'}</span>
+                  {age >= 7 && (
+                    <span className="row-sub" style={{ color: age >= remindDays ? 'var(--warning, #d97706)' : undefined }}>
+                      {age >= remindDays ? `⚠️ 已借出 ${age} 天（可問一下）` : `已借出 ${age} 天`}
+                    </span>
+                  )}
+                </span>
+                <div className="row-end">
+                  {[...byCur].filter(([, v]) => v).map(([cur, v]) => (
+                    <div key={cur}><span className="row-sub">{v > 0 ? '欠我' : '我欠'}</span> <Amount minor={v} currency={cur} tone={v > 0 ? 'pos' : 'neg'} className="num" /></div>
+                  ))}
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
       <Sheet open={adding} onClose={() => setAdding(false)} title="記錄應收／應付">

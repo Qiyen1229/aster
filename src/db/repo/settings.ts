@@ -84,6 +84,10 @@ export interface NotifySettings {
   monthly: boolean;
   /** 背景推播（Web Push，經自架伺服器；App 關閉時也會提醒） */
   push: boolean;
+  /** 應收帳款超過指定天數未收回時發送催收提醒 */
+  debtRemind?: boolean;
+  /** 應收帳款催收天數門檻（預設 30 天） */
+  debtRemindDays?: number;
 }
 
 export interface Settings {

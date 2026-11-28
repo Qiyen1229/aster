@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findDuplicate, normalizeShopWithAliases, shopSimilar } from '@/domain/dedupe';
+import { detectInsights, surgeWindows } from '@/domain/anomaly';
+import { earlyPayoffSimulation } from '@/domain/installment';
 import { extractDate } from '@/domain/nlp-date';
 import { parseEntries } from '@/domain/nlp';
 import { reconcile } from '@/domain/reconcile';
@@ -120,5 +122,60 @@ describe('自動記帳信心門檻與智慧去重改善', () => {
     expect(summary.map((s) => s.source)).toEqual(['applepay', 'notify', 'email', 'einvoice']);
     expect(summary.find((s) => s.source === 'applepay')?.configured).toBe(true);
     expect(summary.find((s) => s.source === 'einvoice')?.status).toBe('idle');
+  });
+
+  it('分期一次繳清試算正確計算剩餘本金與可省利息／手續費', () => {
+    const sim = earlyPayoffSimulation([
+      { no: 1, date: '2026-10-01', principalMinor: 1000_00, interestMinor: 50_00, feeMinor: 10_00, transactionId: 'tx-1' },
+      { no: 2, date: '2026-11-01', principalMinor: 1000_00, interestMinor: 40_00, feeMinor: 10_00 },
+      { no: 3, date: '2026-12-01', principalMinor: 1000_00, interestMinor: 30_00, feeMinor: 10_00 },
+    ]);
+    expect(sim.periodsLeft).toBe(2);
+    expect(sim.remainingPrincipalMinor).toBe(2000_00);
+    expect(sim.savedInterestMinor).toBe(70_00);
+    expect(sim.savedFeeMinor).toBe(20_00);
+    expect(sim.totalSavedMinor).toBe(90_00);
+  });
+
+  it('暴增提醒附上主要推升消費與筆數歸因，並連結至最大筆帳目', () => {
+    const baseTx = (id: string, date: string, amountMinor: number, note: string) => ({
+      id,
+      type: 'expense' as const,
+      accountId: 'a1',
+      categoryId: 'food',
+      amountMinor,
+      currency: 'TWD',
+      accountAmountMinor: amountMinor,
+      baseAmountMinor: amountMinor,
+      date,
+      ts: 1,
+      note,
+      tagIds: [],
+      attachmentIds: [],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const txs = [
+      baseTx('p1', '2026-09-05', 200_00, '便當'),
+      baseTx('p2', '2026-09-10', 250_00, '拉麵'),
+      baseTx('p3', '2026-10-04', 220_00, '便當'),
+      baseTx('p4', '2026-10-11', 230_00, '早餐'),
+      baseTx('c1', '2026-11-03', 200_00, '咖啡'),
+      baseTx('c2', '2026-11-12', 2400_00, '朋友聚餐'),
+      baseTx('c3', '2026-11-14', 250_00, '晚餐'),
+    ];
+    const findings = detectInsights({
+      today: '2026-11-15',
+      txs,
+      rules: [],
+      mainOf: (id) => id,
+      catName: () => '飲食',
+      fmt: (m) => `$${Math.round(m / 100)}`,
+      windows: surgeWindows({ start: '2026-11-01', end: '2026-11-30' }, '2026-11-15', ['2026-09-01', '2026-10-01']),
+    });
+    const surge = findings.find((f) => f.kind === 'surge');
+    expect(surge).toBeTruthy();
+    expect(surge?.why).toContain('朋友聚餐');
+    expect(surge?.txIds[surge.txIds.length - 1]).toBe('c2');
   });
 });

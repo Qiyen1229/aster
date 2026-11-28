@@ -28,6 +28,13 @@ export function addDays(key: DateKey, n: number): DateKey {
   return toDateKey(d);
 }
 
+/** 計算兩個日期鍵相差天數（to - from，同日為 0） */
+export function daysBetween(from: DateKey, to: DateKey): number {
+  const a = fromDateKey(from);
+  const b = fromDateKey(to);
+  return Math.round((b.getTime() - a.getTime()) / 86_400_000);
+}
+
 export function daysInMonth(year: number, month0: number): number {
   return new Date(year, month0 + 1, 0).getDate();
 }

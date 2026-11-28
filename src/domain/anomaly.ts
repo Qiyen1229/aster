@@ -336,26 +336,50 @@ function detectSurge(input: DetectInput, pool: Transaction[]): Finding[] {
   if (elapsed < 7) return [];
   const sumBy = (r: Range) => {
     const m = new Map<string, number>();
-    for (const t of pool) if (t.date >= r.start && t.date <= r.end) m.set(input.mainOf(t.categoryId), (m.get(input.mainOf(t.categoryId)) ?? 0) + statAmount(t));
-    return m;
+    const cnt = new Map<string, number>();
+    for (const t of pool) {
+      if (t.date >= r.start && t.date <= r.end) {
+        const c = input.mainOf(t.categoryId);
+        m.set(c, (m.get(c) ?? 0) + statAmount(t));
+        cnt.set(c, (cnt.get(c) ?? 0) + 1);
+      }
+    }
+    return { m, cnt };
   };
   const cur = sumBy(w.current);
   const prevs = w.prev.map(sumBy);
   const allMed = median(pool.map((t) => statAmount(t)));
   const out: (Finding & { diff: number })[] = [];
-  for (const [cat, v] of cur) {
-    const avg = prevs.reduce((a, m) => a + (m.get(cat) ?? 0), 0) / prevs.length;
-    if (avg <= 0 || prevs.filter((m) => (m.get(cat) ?? 0) > 0).length < 2) continue;
+  for (const [cat, v] of cur.m) {
+    const avg = prevs.reduce((a, x) => a + (x.m.get(cat) ?? 0), 0) / prevs.length;
+    if (avg <= 0 || prevs.filter((x) => (x.m.get(cat) ?? 0) > 0).length < 2) continue;
     const diff = v - avg;
     if (v < avg * 1.5 || diff < Math.max(allMed * 8, 50000)) continue;
     const name = input.catName(cat);
     const pct = Math.round((v / avg - 1) * 100);
+
+    const curTxs = pool
+      .filter((t) => t.date >= w.current.start && t.date <= w.current.end && input.mainOf(t.categoryId) === cat)
+      .sort((a, b) => statAmount(b) - statAmount(a));
+    const curCount = cur.cnt.get(cat) ?? curTxs.length;
+    const avgCount = Math.round(prevs.reduce((a, x) => a + (x.cnt.get(cat) ?? 0), 0) / prevs.length);
+    const topDrivers = curTxs.slice(0, 2).map((t) => {
+      const md = t.date.slice(5).replace('-', '/');
+      const lbl = labelOf(t) || name;
+      return `${md} ${lbl} ${input.fmt(statAmount(t))}`;
+    });
+    const driverText = topDrivers.length
+      ? `主要是 ${topDrivers.join('、')}${curCount > avgCount ? `（共 ${curCount} 筆，比平常 ${avgCount} 筆多）` : ''}。`
+      : '';
+    // 將最大筆放在最後，讓「查看帳目」按鈕直接開啟金額最高的推升項目
+    const txIds = curTxs.slice(0, 5).reverse().map((t) => t.id);
+
     out.push({
       id: `surge:${cat}:${w.current.start}`, kind: 'surge', severity: 'info', diff,
       title: `${name} 本月花得特別多（比平常多 ${pct}%）`,
-      why: `本月 1 號到今天（${elapsed} 天）${name} 已經花了 ${input.fmt(v)}；前三個月同樣這段時間平均只有 ${input.fmt(Math.round(avg))}，多了 ${input.fmt(Math.round(diff))}。`,
-      tip: '到報表看這個分類裡是哪幾筆拉高的；如果是一次性的支出就不用擔心，否則可以幫這個分類設一個預算。',
-      amountMinor: Math.round(diff), date: w.current.end, txIds: [],
+      why: `本月到今天（${elapsed} 天）${name} 已花 ${input.fmt(v)}；前三個月同樣這段時間平均 ${input.fmt(Math.round(avg))}，多出 ${input.fmt(Math.round(diff))}。${driverText}`,
+      tip: '點「查看帳目」可直接檢查最大筆消費，或到報表檢視這個分類的明細。',
+      amountMinor: Math.round(diff), date: w.current.end, txIds,
     });
   }
   return out.sort((a, b) => b.diff - a.diff).slice(0, 2).map(({ diff: _d, ...f }) => f);

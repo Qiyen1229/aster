@@ -121,6 +121,21 @@ export default function NotificationsPage() {
         {row('到價提醒', 'priceAlert')}
         {row('每週摘要', 'weekly')}
         {row('每月月報', 'monthly')}
+        <div className="field">
+          <span className="label" style={{ flex: 1, width: 'auto' }}>應收帳款催收提醒</span>
+          <Switch checked={n.debtRemind !== false} onChange={(v) => set({ debtRemind: v })} label="應收帳款催收提醒" />
+        </div>
+        {n.debtRemind !== false && (
+          <div className="field">
+            <span className="label">超過天數</span>
+            <CustomSelect
+              title="應收帳款催收天數"
+              value={String(n.debtRemindDays ?? 30)}
+              onChange={(val) => set({ debtRemindDays: Number(val) })}
+              options={[14, 30, 60, 90].map((d) => ({ value: String(d), label: `${d} 天` }))}
+            />
+          </div>
+        )}
         {row('備份提醒', 'backup')}
         {n.backup && <div className="field"><span className="label">每隔</span><CustomSelect title="備份提醒間隔" value={String(n.backupDays)} onChange={(val) => set({ backupDays: Number(val) })} options={[7, 14, 30, 60].map((d) => ({ value: String(d), label: d === 7 ? '每週（7 天）' : `${d} 天` }))} /></div>}
       </div>

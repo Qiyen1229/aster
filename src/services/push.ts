@@ -222,6 +222,28 @@ export async function upcomingPushItems(days = 14, now = Date.now()): Promise<Pu
       });
     }
   }
+  if (cfg.debtRemind !== false) {
+    const threshold = cfg.debtRemindDays ?? 30;
+    const [allDebts, allPeople] = await Promise.all([
+      db.debts.toArray().catch(() => []),
+      db.people.toArray().catch(() => []),
+    ]);
+    const pmap = new Map(allPeople.map((p) => [p.id, p.name]));
+    for (const d of allDebts) {
+      if (d.deletedAt || d.settled || d.direction !== 'they_owe_me') continue;
+      const dueDay = addDays(d.date, threshold);
+      const fireAt = dueDay <= today ? now + 60_000 : at(dueDay, '10:00');
+      const ageDays = Math.max(threshold, Math.round((fireAt - new Date(d.date).getTime()) / 86_400_000));
+      const who = pmap.get(d.personId) ?? '朋友';
+      add({
+        id: `debt-remind:${d.id}:${threshold}`,
+        at: fireAt,
+        title: priv ? '🤝 應收帳款催收提醒' : `🤝 ${who} 那筆已經放了 ${ageDays} 天`,
+        body: priv ? '有一筆應收帳款已超過設定天數，點開查看' : `${formatMoney(d.amountMinor, d.currency)}（${d.note || '分帳／借出'}），要不要問一下？`,
+        url: '/plan?tab=debts',
+      });
+    }
+  }
   if (cfg.backup) {
     const last = (await db.meta.get('lastBackupAt'))?.value as number | undefined;
     const due = last ? last + cfg.backupDays * 86400_000 : now + 60_000;

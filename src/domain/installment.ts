@@ -49,6 +49,29 @@ export function remaining(schedule: InstallmentScheduleItem[]) {
   return { periodsLeft: left.length, futureMinor: left.reduce((a, s) => a + periodTotal(s), 0) };
 }
 
+export interface EarlyPayoffInfo {
+  periodsLeft: number;
+  remainingPrincipalMinor: number;
+  savedInterestMinor: number;
+  savedFeeMinor: number;
+  totalSavedMinor: number;
+}
+
+/** 一次繳清試算：計算剩餘本金與提前繳清可省下的未來利息＋手續費 */
+export function earlyPayoffSimulation(schedule: InstallmentScheduleItem[]): EarlyPayoffInfo {
+  const left = schedule.filter((s) => !s.transactionId);
+  const remainingPrincipalMinor = left.reduce((a, s) => a + s.principalMinor, 0);
+  const savedInterestMinor = left.reduce((a, s) => a + s.interestMinor, 0);
+  const savedFeeMinor = left.reduce((a, s) => a + s.feeMinor, 0);
+  return {
+    periodsLeft: left.length,
+    remainingPrincipalMinor,
+    savedInterestMinor,
+    savedFeeMinor,
+    totalSavedMinor: savedInterestMinor + savedFeeMinor,
+  };
+}
+
 export interface InstallmentSummary {
   futureMinor: number;
   nextMonthDueMinor: number;

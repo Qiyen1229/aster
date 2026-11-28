@@ -6,7 +6,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/schema';
 import type { Installment } from '@/db/types';
 import { addInstallment, deleteInstallment } from '@/db/repo/plan';
-import { buildSchedule, computeInstallmentSummary, periodTotal, remaining } from '@/domain/installment';
+import { buildSchedule, computeInstallmentSummary, earlyPayoffSimulation, periodTotal, remaining } from '@/domain/installment';
 import { formatMoney, toMinor } from '@/domain/money';
 import { evaluate } from '@/domain/calc-expr';
 import { todayKey } from '@/domain/period';
@@ -103,11 +103,33 @@ export default function InstallmentSection() {
 }
 
 function ScheduleTable({ inst }: { inst: Pick<Installment, 'schedule' | 'currency'> }) {
+  const [showPayoff, setShowPayoff] = useState(false);
   const total = inst.schedule.reduce((a, s) => a + periodTotal(s), 0);
   const interest = inst.schedule.reduce((a, s) => a + s.interestMinor + s.feeMinor, 0);
+  const payoff = earlyPayoffSimulation(inst.schedule);
   return (
     <>
-      <p className="muted num" style={{ fontSize: '0.85rem' }}>總繳 {formatMoney(total, inst.currency)}，其中利息＋手續費 {formatMoney(interest, inst.currency)}</p>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+        <p className="muted num" style={{ fontSize: '0.85rem', margin: 0 }}>總繳 {formatMoney(total, inst.currency)}，其中利息＋手續費 {formatMoney(interest, inst.currency)}</p>
+        {payoff.periodsLeft > 0 && (
+          <button type="button" className="pill" onClick={() => setShowPayoff((v) => !v)}>
+            {showPayoff ? '收起試算' : '一次繳清試算'}
+          </button>
+        )}
+      </div>
+      {showPayoff && payoff.periodsLeft > 0 && (
+        <div className="card glass" style={{ padding: '10px 12px', marginBottom: 10 }}>
+          <div style={{ fontSize: '0.82rem', fontWeight: 700, marginBottom: 4 }}>提前一次繳清試算（剩餘 {payoff.periodsLeft} 期）</div>
+          <div className="num" style={{ fontSize: '0.84rem' }}>
+            一次清償剩餘本金：<b>{formatMoney(payoff.remainingPrincipalMinor, inst.currency)}</b>
+          </div>
+          <div className="num" style={{ fontSize: '0.82rem', marginTop: 2, color: payoff.totalSavedMinor > 0 ? 'var(--success, #30d158)' : 'var(--text-2)' }}>
+            {payoff.totalSavedMinor > 0
+              ? `可省下利息與手續費：${formatMoney(payoff.totalSavedMinor, inst.currency)}（利息 ${formatMoney(payoff.savedInterestMinor, inst.currency)}＋手續費 ${formatMoney(payoff.savedFeeMinor, inst.currency)}）`
+              : '0 利率無額外利息成本，可保留現金彈性運用'}
+          </div>
+        </div>
+      )}
       <div className="list">
         {inst.schedule.map((s) => (
           <div key={s.no} className="row" style={{ minHeight: 44 }}>
