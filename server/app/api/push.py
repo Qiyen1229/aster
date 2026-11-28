@@ -44,7 +44,13 @@ def schedule(body: ScheduleRequest, user: User = Depends(get_current_user), db: 
 def test(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> MessageResponse:
     rep = PushService(db).send_detailed(user.id, {"title": "Aster 測試推播 🔔", "body": "收到這則通知代表背景推播設定成功", "url": "/settings/notifications", "tag": "test", "db": f"clure-u{user.id}"})
     if rep.ok:
-        return MessageResponse(message=f"已送出到 {rep.ok} 台裝置" + (f"（另有 {len(rep.failed)} 台失敗）" if rep.failed else ""))
+        real_failed = max(0, len(rep.failed) - rep.gone)
+        msg = f"已送出到 {rep.ok} 台裝置"
+        if rep.gone:
+            msg += f"（已自動清理 {rep.gone} 筆失效訂閱）"
+        if real_failed:
+            msg += f"（另有 {real_failed} 台失敗）"
+        return MessageResponse(message=msg)
     if rep.devices == 0:
         return MessageResponse(message="伺服器上沒有這個帳號的推播訂閱：請把「背景推播」關掉再重新開啟")
     reason = "；".join(rep.failed)

@@ -153,16 +153,37 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
     if (el && first) el.style.width = `${first.getBoundingClientRect().width + 4}px`;
   };
 
-  // 目前分頁改變（點選、返回、程式導覽，或背景喚醒重建導覽列）：透鏡彈到新分頁；沒有對應分頁（首頁）就淡出
+  const homeLensX = () => {
+    const cap = capRef.current;
+    const hr = rectOf(HOME);
+    if (!cap || !hr) return null;
+    const lensW = lensRef.current?.offsetWidth ?? 60;
+    return hr.cx - cap.getBoundingClientRect().left - lensW / 2;
+  };
+
+  // 目前分頁改變（點選、返回、程式導覽，或背景喚醒重建導覽列）：透鏡彈到新分頁；沒有對應分頁（首頁）就滑回中央淡出
   useLayoutEffect(() => {
     if (scrubTo) return;
-    const r = activeTo ? rectOf(activeTo) : null;
-    if (!r) { setLensShown(false); return; }
     const P = phys.current;
+    const r = activeTo ? rectOf(activeTo) : null;
+    if (!r) {
+      if (P.placed && lensShown) {
+        const hx = homeLensX();
+        if (hx !== null) aim(hx, false);
+      }
+      setLensShown(false);
+      return;
+    }
     if (P.placed && lensShown && Math.abs(P.x.t - (r.x - 2)) < 0.5) return;
     sizeLens();
-    // 透鏡原本是隱藏的：先瞬間放到新位置再淡入，不要從舊位置飛過來
-    aim(r.x - 2, !lensShown);
+    if (!lensShown && P.placed) {
+      // 從首頁切出：先將起點放在中央按鈕位置，再以彈簧滑向目標分頁
+      const hx = homeLensX();
+      if (hx !== null) aim(hx, true);
+      aim(r.x - 2, false);
+    } else {
+      aim(r.x - 2, !lensShown);
+    }
     setLensShown(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTo, scrubTo, resumeKey]);
@@ -307,7 +328,11 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
     if (r) {
       sizeLens();
       if (to !== shownTo) haptic('selection');
-      aim(r.x - 2, !lensShown);
+      if (!lensShown) {
+        const hx = homeLensX();
+        if (hx !== null) aim(hx, true);
+      }
+      aim(r.x - 2, false);
       setLensShown(true);
       setScrubTo(to);
     }

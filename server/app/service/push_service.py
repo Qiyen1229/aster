@@ -73,6 +73,14 @@ class PushService:
     def subscribe(self, user: User, body: SubscribeRequest, client: ClientInfo) -> None:
         if not valid_endpoint(body.endpoint):
             raise ServiceError(422, "不支援的推播服務網址")
+        if body.device_id:
+            self.db.execute(
+                delete(PushSubscription).where(
+                    PushSubscription.user_id == user.id,
+                    PushSubscription.device_id == body.device_id,
+                    PushSubscription.endpoint != body.endpoint,
+                )
+            )
         sub = self.db.scalar(select(PushSubscription).where(PushSubscription.endpoint == body.endpoint))
         if sub is None:
             count = len(self.db.scalars(select(PushSubscription.id).where(PushSubscription.user_id == user.id)).all())

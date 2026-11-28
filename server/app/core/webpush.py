@@ -114,15 +114,18 @@ def send(endpoint: str, p256dh: str, auth: str, message: dict, subject: str | No
         }
         req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
         with urllib.request.urlopen(req, timeout=10) as r:  # noqa: S310 — endpoint 來自瀏覽器的 Push 服務
+            last_failure.clear()
             return SendResult(True, r.status, False)
     except urllib.error.HTTPError as e:
         try:
             detail = e.read(300).decode("utf-8", "replace")
         except Exception:  # noqa: BLE001
             detail = ""
+        gone = e.code in (404, 410)
         log.warning("推播失敗 status=%s host=%s detail=%s", e.code, _host(endpoint), detail)
-        _record_failure(endpoint, e.code, detail)
-        return SendResult(False, e.code, e.code in (404, 410), detail, retry=e.code == 429 or e.code >= 500)
+        if not gone:
+            _record_failure(endpoint, e.code, detail)
+        return SendResult(False, e.code, gone, detail, retry=e.code == 429 or e.code >= 500)
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         log.warning("推播連線失敗 host=%s err=%s", _host(endpoint), e)
         _record_failure(endpoint, 0, str(e))
