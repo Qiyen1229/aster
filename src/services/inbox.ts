@@ -895,9 +895,15 @@ async function analyzeNoticeTemplateAndDrift(
   });
 
   let refundReview: string | undefined;
-  if (tpl.refundStatus === 'pending') {
+  if (
+    tpl.refundStatus === 'pending' ||
+    /退款申請|申請退款|退款處理中|退款審核中|退貨處理中|預計退款|將於[^，。\n]*退款/.test(item.text)
+  ) {
     refundReview = '退款處理中，尚未入帳，請確認後再記帳';
-  } else if (tpl.refundStatus === 'cancelled') {
+  } else if (
+    tpl.refundStatus === 'cancelled' ||
+    /退款取消|取消退款|退刷取消|退貨取消|退款失敗|退款撤回/.test(item.text)
+  ) {
     refundReview = '退款已取消，請確認是否需要記帳';
   }
 

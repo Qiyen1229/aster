@@ -157,11 +157,9 @@ class EmailForwardService:
 
         binding.last_received_at = now
         binding.received_count = (binding.received_count or 0) + 1
-        if binding.status == "pending_verify":
-            binding.status = "verified"
         binding.updated_at = now
 
-        combined = f"{payload.subject.strip()}\n{payload.text.strip()}".strip()[:1000]
+        combined = f"{payload.subject.strip()}\n{payload.text.strip()}".strip()[:4000]
         name, addr = parseaddr(payload.from_addr)
         sender = (name or addr or "Email").strip()[:60]
         if not combined:
@@ -172,6 +170,9 @@ class EmailForwardService:
         if is_noise_notification(hook):
             self.db.flush()
             return "noise", None, user
+
+        if binding.status == "pending_verify":
+            binding.status = "verified"
 
         self.db.execute(delete(InboxItem).where(InboxItem.user_id == user.id, InboxItem.created_at < now - RETENTION))
         self.db.execute(delete(InboxDedupeKey).where(InboxDedupeKey.user_id == user.id, InboxDedupeKey.expires_at < now))

@@ -239,7 +239,6 @@ def build(
 
 def auto() -> dict:
     """Aster 自動記帳：合併銀行／行動支付／簡訊通知與 Apple Pay 錢包交易雙觸發器"""
-    rand_id = str(uuid.uuid4()).upper()
     return build(
         [
             field("source", text("notify")),
@@ -248,13 +247,10 @@ def auto() -> dict:
             field("card", multi_var_text([shortcut_input("Card or Pass"), shortcut_input("App")])),
             field("text", multi_var_text([shortcut_input("Title"), shortcut_input("Subtitle"), shortcut_input()])),
             field("date", var_text(current_date_iso())),
-            field("source_event_id", multi_var_text([current_date_iso(), output(rand_id, "隨機數字")], "-")),
         ],
         before=[
             {"WFWorkflowActionIdentifier": "is.workflow.actions.delay",
              "WFWorkflowActionParameters": {"WFDelayTime": 1}},
-            {"WFWorkflowActionIdentifier": "is.workflow.actions.number.random",
-             "WFWorkflowActionParameters": {"UUID": rand_id, "WFRandomNumberMinimum": 100000, "WFRandomNumberMaximum": 999999}},
         ],
         triggers=[
             {

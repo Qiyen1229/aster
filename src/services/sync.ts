@@ -157,9 +157,36 @@ export async function applyRemoteChanges(changes: SyncChange[]): Promise<Set<str
       // 本機有更新、尚未上傳的版本 → 保留本機，稍後上傳
       if (pending && pending.at > c.updated_at) continue;
       const table = db.table(c.table);
-      if (c.deleted) await table.delete(key as string);
-      else if (c.payload) await table.put(c.payload);
-      else continue;
+      if (c.deleted) {
+        await table.delete(key as string);
+      } else if (c.payload) {
+        let nextPayload = c.payload;
+        if (pending && c.table === 'transactions') {
+          const local = (await table.get(key as string)) as Record<string, unknown> | undefined;
+          if (local) {
+            const mergedTags = Array.from(
+              new Set([
+                ...(Array.isArray(local.tagIds) ? (local.tagIds as string[]) : []),
+                ...(Array.isArray(c.payload.tagIds) ? (c.payload.tagIds as string[]) : []),
+              ]),
+            );
+            const mergedAtts = Array.from(
+              new Set([
+                ...(Array.isArray(local.attachmentIds) ? (local.attachmentIds as string[]) : []),
+                ...(Array.isArray(c.payload.attachmentIds) ? (c.payload.attachmentIds as string[]) : []),
+              ]),
+            );
+            nextPayload = {
+              ...c.payload,
+              ...(mergedTags.length ? { tagIds: mergedTags } : {}),
+              ...(mergedAtts.length ? { attachmentIds: mergedAtts } : {}),
+              ...(!c.payload.note && local.note ? { note: local.note } : {}),
+              ...(!c.payload.projectId && local.projectId ? { projectId: local.projectId } : {}),
+            };
+          }
+        }
+        await table.put(nextPayload);
+      } else continue;
       if (pending) {
         await db.sync_outbox.delete(oid);
         overwritten += 1;

@@ -146,9 +146,13 @@ export function parseEntries(input: string, ctx: ParseContext): DraftEntry[] {
       }
     }
     let rest = `${seg.text.slice(0, a.index)} ${seg.text.slice(a.index + a.length)}`;
-    // 分期期數（「分12期」）
+    // 分期期數（「分12期」、「分期第3期，共12期」、「第3/12期」）
     let installmentPeriods: number | undefined;
-    const instMatch = rest.match(/(?:分期?|共分)\s*(\d{1,2})\s*期(?:\s*(?:0|零)\s*利率)?/);
+    const instMatch =
+      rest.match(/分期?\s*第\s*\d{1,2}\s*期[，,\s]*(?:共|\/)\s*(\d{1,2})\s*期(?:\s*(?:0|零)\s*利率)?/) ??
+      rest.match(/第\s*\d{1,2}\s*\/\s*(\d{1,2})\s*期(?:\s*(?:0|零)\s*利率)?/) ??
+      rest.match(/(?:分期?|共分)\s*(\d{1,2})\s*期(?:\s*(?:0|零)\s*利率)?/) ??
+      rest.match(/(\d{1,2})\s*期\s*分期(?:\s*(?:0|零)\s*利率)?/);
     if (instMatch) {
       const p = Number(instMatch[1]);
       if (p >= 2 && p <= 60) {

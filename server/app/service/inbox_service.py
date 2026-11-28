@@ -124,7 +124,9 @@ class InboxService:
             raise ServiceError(401, "權杖錯誤或已撤銷：請到 App「設定 → 自動記帳收件匣」重新建立")
         return user, row
 
-    # ── 項目 ──
+    _RANDOM_SHORTCUT_EVENT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[T ][\d:.+-]+)?-\d{5,8}$")
+    _FULL_ALERT_AT: dict[int, float] = {}
+
     def _purge_expired(self, user_id: int, now: datetime) -> int:
         res = self.db.execute(delete(InboxItem).where(InboxItem.user_id == user_id, InboxItem.created_at < now - RETENTION))
         self.db.execute(delete(InboxDedupeKey).where(InboxDedupeKey.user_id == user_id, InboxDedupeKey.expires_at < now))
@@ -132,7 +134,7 @@ class InboxService:
 
     @staticmethod
     def _dedupe_key_for_hook(body: HookItem) -> tuple[str, timedelta]:
-        if body.source_event_id:
+        if body.source_event_id and not InboxService._RANDOM_SHORTCUT_EVENT_RE.match(body.source_event_id.strip()):
             return f"event:{body.source_event_id}", RETENTION
         payload = "|".join([
             body.source, body.text, body.amount, body.merchant, body.card, body.date,
@@ -191,6 +193,23 @@ class InboxService:
 
         pending = int(self.db.scalar(select(func.count(InboxItem.id)).where(InboxItem.user_id == user.id)) or 0)
         if pending >= MAX_PENDING:
+            import time as _time
+            now_ts = _time.monotonic()
+            if now_ts - InboxService._FULL_ALERT_AT.get(user.id, 0.0) >= 6 * 3600:
+                InboxService._FULL_ALERT_AT[user.id] = now_ts
+                try:
+                    from app.service.push_service import PushService
+                    PushService(self.db).send_to_user(
+                        user.id,
+                        {
+                            "title": "⚠️ Aster 收件匣已滿（500 筆）",
+                            "body": "新消費通知無法再進入收件匣，請打開 Aster 確認或清理舊項目",
+                            "url": "/inbox",
+                            "tag": "inbox:full",
+                        },
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
             raise ServiceError(429, "收件匣已滿，請先打開 App 處理待確認的項目")
 
         if not self._claim_dedupe(user.id, dedupe_key, now + ttl, now):

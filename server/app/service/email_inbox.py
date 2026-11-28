@@ -79,7 +79,7 @@ def extract_email_text(msg: Message) -> tuple[str, str, str]:
 
     body = plain.strip() if plain.strip() else _WS_RE.sub(" ", _TAG_RE.sub(" ", html_fallback)).strip()
     body = _FOOTER_NOISE_RE.sub("", body).strip()
-    return sender, subject, body[:1000]
+    return sender, subject, body[:4000]
 
 
 def _resolve_target_user(db: Session) -> User | None:
@@ -87,8 +87,11 @@ def _resolve_target_user(db: Session) -> User | None:
     target = s.imap_target_user.strip().lower()
     if target:
         return db.scalar(select(User).where((func.lower(User.username) == target) | (func.lower(User.email) == target)))
-    return db.scalar(select(User).where(User.is_active.is_(True), User.role == ROLE_ADMIN).order_by(User.id)) \
-        or db.scalar(select(User).where(User.is_active.is_(True)).order_by(User.id))
+    active_users = db.scalars(select(User).where(User.is_active.is_(True)).order_by(User.id).limit(2)).all()
+    if len(active_users) > 1:
+        log.warning("偵測到多位使用者但未設定 IMAP_TARGET_USER，略過投遞以免誤入首位管理員帳號")
+        return None
+    return active_users[0] if active_users else None
 
 
 def _extract_uidvalidity(imap: imaplib.IMAP4_SSL) -> str:

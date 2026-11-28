@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findDuplicate, normalizeShopWithAliases, shopSimilar } from '@/domain/dedupe';
+import { extractDate } from '@/domain/nlp-date';
+import { parseEntries } from '@/domain/nlp';
 import { reconcile } from '@/domain/reconcile';
 import { meetsAutoConfidence } from '@/services/inbox';
 
@@ -100,5 +102,16 @@ describe('自動記帳信心門檻與智慧去重改善', () => {
     expect(rep.matched).toHaveLength(2);
     expect(rep.matched.find((m) => m.stmt.id === 's1')?.ledger.id).toBe('l1');
     expect(rep.matched.find((m) => m.stmt.id === 's2')?.ledger.id).toBe('l2');
+  });
+
+  it('正確解析民國年 114/11/28 與「分期第3期，共12期」分期寫法', () => {
+    expect(extractDate('中國信託 114/11/28 消費 NT$500', '2026-11-29').date).toBe('2025-11-28');
+    expect(extractDate('114年11月28日 刷卡 300元', '2026-11-29').date).toBe('2025-11-28');
+    const parsed = parseEntries('遠傳電信 1200元 分期第3期，共12期', {
+      today: '2026-11-29',
+      accounts: [],
+      categories: [],
+    });
+    expect(parsed[0]?.installmentPeriods).toBe(12);
   });
 });

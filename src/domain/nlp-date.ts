@@ -35,6 +35,7 @@ const monthEnd = (ref: DateKey): DateKey => monthDay(ref, 31)!;
 interface DateRule { re: RegExp; fn: (m: RegExpMatchArray, today: DateKey) => DateKey | null }
 const DATE_RULES: DateRule[] = [
   { re: /(\d{4})\s*[/\-.年]\s*(\d{1,2})\s*[/\-.月]\s*(\d{1,2})\s*[日號号]?/, fn: (m) => ymd(+m[1], +m[2], +m[3]) },
+  { re: /(?<![\d.])(?:民國\s*)?(\d{2,3})\s*[/\-.年]\s*(\d{1,2})\s*[/\-.月]\s*(\d{1,2})\s*[日號号]?/, fn: (m) => (+m[1] >= 80 && +m[1] <= 200 ? ymd(+m[1] + 1911, +m[2], +m[3]) : null) },
   { re: /(?:明|下)年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日號号]?/, fn: (m, t) => ymd(Number(t.slice(0, 4)) + 1, +m[1], +m[2]) },
   { re: /後年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日號号]?/, fn: (m, t) => ymd(Number(t.slice(0, 4)) + 2, +m[1], +m[2]) },
   { re: /(?:去|上)年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日號号]?/, fn: (m, t) => ymd(Number(t.slice(0, 4)) - 1, +m[1], +m[2]) },

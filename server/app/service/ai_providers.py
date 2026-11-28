@@ -240,7 +240,8 @@ def _ordered_providers(
     if audio or has_pdf:
         plist = [p for p in plist if p.name not in ("custom", "nvidia")]
     elif images:
-        plist = [p for p in plist if p.name != "custom"]
+        # 保留支援視覺的 custom 模型（如 Gemma 4 26B），僅略過純文字舊模型（如 Nemotron）
+        plist = [p for p in plist if not (p.name == "custom" and "nemotron" in (p.model or "").lower())]
 
     eff_prefer = prefer if prefer is not None else (("gemini",) if (images or audio) else ("custom",))
     rank = {name: i for i, name in enumerate(eff_prefer)}

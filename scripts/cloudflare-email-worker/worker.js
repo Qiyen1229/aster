@@ -1,4 +1,4 @@
-/* global Response, fetch */
+/* global Response, fetch, setTimeout */
 import PostalMime from 'postal-mime';
 
 const RECIPIENT_RE = /^in-[a-f0-9]{20}@/i;
@@ -50,28 +50,43 @@ export default {
     const fromAddr = formatFrom(parsed.from, message.from).slice(0, 320);
     const messageId = (parsed.messageId || message.headers.get('message-id') || '').trim() || null;
 
-    const res = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Aster-Webhook-Secret': webhookSecret,
-      },
-      body: JSON.stringify({
-        to,
-        from_addr: fromAddr,
-        subject,
-        text: bodyText,
-        message_id: messageId,
-      }),
+    const payload = JSON.stringify({
+      to,
+      from_addr: fromAddr,
+      subject,
+      text: bodyText,
+      message_id: messageId,
+      date: (parsed.date || message.headers.get('date') || '').toString().slice(0, 64) || undefined,
     });
 
-    if (res.status === 404) {
-      message.setReject('Recipient address is not active');
-      return;
+    const delays = [0, 1000, 2500];
+    let lastErr = '';
+    for (let attempt = 0; attempt < delays.length; attempt++) {
+      if (delays[attempt] > 0) await new Promise((r) => setTimeout(r, delays[attempt]));
+      try {
+        const res = await fetch(webhookUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Aster-Webhook-Secret': webhookSecret,
+          },
+          body: payload,
+        });
+        if (res.status === 404) {
+          message.setReject('Recipient address is not active');
+          return;
+        }
+        if (res.ok) return;
+        const detail = await res.text().catch(() => '');
+        lastErr = `Aster webhook failed (${res.status}): ${detail.slice(0, 200)}`;
+        if (res.status < 500 && res.status !== 429) {
+          throw new Error(lastErr);
+        }
+      } catch (err) {
+        lastErr = String(err && err.message ? err.message : err);
+        if (attempt === delays.length - 1) throw new Error(lastErr);
+      }
     }
-    if (!res.ok) {
-      const detail = await res.text().catch(() => '');
-      throw new Error(`Aster webhook failed (${res.status}): ${detail.slice(0, 200)}`);
-    }
+    throw new Error(lastErr || 'Aster webhook failed');
   },
 };
