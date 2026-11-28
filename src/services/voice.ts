@@ -174,7 +174,30 @@ export function startListening() {
     return;
   }
   if (!aiEnabledLocally()) {
-    set({ keyboard: true, hint: '語音辨識需要開啟 Cilo（已切換為文字輸入，也可使用 iOS 鍵盤麥克風聽寫）' });
+    const SR = speechRecognition();
+    if (SR) {
+      stopListening();
+      set({ keyboard: false, hint: '離線語音辨識中（使用裝置內建語音引擎）', prompt: false, listening: true });
+      try {
+        const sr = new SR();
+        sr.lang = 'zh-TW';
+        sr.interimResults = true;
+        sr.continuous = false;
+        sr.onresult = (ev) => {
+          const results = (ev as { results?: ArrayLike<ArrayLike<{ transcript?: string }>> })?.results;
+          if (!results) return;
+          const text = Array.from({ length: results.length }, (_, i) => results[i]?.[0]?.transcript ?? '').join('').trim();
+          if (text) set({ text });
+        };
+        sr.onerror = () => set({ listening: false, keyboard: true, hint: '離線語音辨識失敗，請改用鍵盤輸入' });
+        sr.onend = () => set({ listening: false });
+        sr.start();
+        return;
+      } catch {
+        /* 若系統不支援則降級至鍵盤輸入 */
+      }
+    }
+    set({ keyboard: true, hint: '語音辨識需要開啟 Cilo 或支援裝置離線聽寫（已切換為文字輸入）' });
     return;
   }
   stopListening();

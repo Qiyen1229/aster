@@ -14,11 +14,11 @@ import Dexie, { type DBCore, type DBCoreMutateRequest, type DBCoreTable, type Mi
 
 export const OUTBOX = 'sync_outbox';
 
-/** 需跨裝置同步的資料表（收據照片 attachments 體積大，暫不同步；報價快取等可重建的資料也不同步） */
+/** 需跨裝置同步的資料表（含壓縮後的收據照片 attachments；單筆超過 250KB 會由同步引擎安全略過） */
 export const SYNCED_TABLES = [
   'accounts', 'categories', 'transactions', 'transfers', 'templates', 'budgets', 'budget_periods', 'projects', 'tags',
   'saved_filters', 'recurring_rules', 'installments', 'people', 'debts', 'goals', 'exchange_rates', 'stocks',
-  'stock_trades', 'dividends', 'watchlist', 'portfolio_snapshots', 'wishes', 'durables', 'settings', 'rules',
+  'stock_trades', 'dividends', 'watchlist', 'portfolio_snapshots', 'wishes', 'durables', 'settings', 'rules', 'attachments',
 ] as const;
 export type SyncedTable = (typeof SYNCED_TABLES)[number];
 const SYNCED = new Set<string>(SYNCED_TABLES);

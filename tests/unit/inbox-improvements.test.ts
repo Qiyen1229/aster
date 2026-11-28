@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { findDuplicate, normalizeShopWithAliases, shopSimilar } from '@/domain/dedupe';
+import { reconcile } from '@/domain/reconcile';
 import { meetsAutoConfidence } from '@/services/inbox';
 
 describe('自動記帳信心門檻與智慧去重改善', () => {
@@ -82,5 +83,22 @@ describe('自動記帳信心門檻與智慧去重改善', () => {
       { habitShops: new Set(['星巴克']) },
     );
     expect(habitHit).toEqual({ id: 'tx-coffee-1', level: 'weak' });
+  });
+
+  it('reconcile 使用最佳二分圖配對，不被高分錯配搶走且支援 5 天連假與 8% 差額容差', () => {
+    // s1 同時能配 l1（完全吻合 100 分）與 l2（102 分？測試 s1->l1 + s2->l2 的全域最佳解）
+    const stmt = [
+      { id: 's1', date: '2026-11-05', amountMinor: 500_00, kind: 'expense' as const, text: '星巴克信義' },
+      { id: 's2', date: '2026-11-01', amountMinor: 500_00, kind: 'expense' as const, text: '全聯福利中心' },
+    ];
+    const ledger = [
+      { id: 'l1', date: '2026-11-01', accountMinor: 500_00, origMinor: 500_00, origCurrency: 'TWD', kind: 'expense' as const, text: '星巴克' },
+      { id: 'l2', date: '2026-11-01', accountMinor: 500_00, origMinor: 500_00, origCurrency: 'TWD', kind: 'expense' as const, text: '全聯' },
+    ];
+    // s1 與 l1 差 4 天（連假入帳），若舊版 DAY_TOLERANCE=3 會漏掉；現在 5 天內可配對
+    const rep = reconcile(stmt, ledger, 'TWD');
+    expect(rep.matched).toHaveLength(2);
+    expect(rep.matched.find((m) => m.stmt.id === 's1')?.ledger.id).toBe('l1');
+    expect(rep.matched.find((m) => m.stmt.id === 's2')?.ledger.id).toBe('l2');
   });
 });

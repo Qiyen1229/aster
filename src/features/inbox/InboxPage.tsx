@@ -15,7 +15,8 @@ import { shortDate } from '@/domain/nlp';
 import { todayKey } from '@/domain/period';
 import { deleteTransactions, deleteTransfers } from '@/db/repo/ledger';
 import {
-  ackInbox, bookInboxEntries, confirmInboxEntry, getInboxSyncState, inboxPrefix4, mergeDuplicate, loadInbox, markDuplicates, settleInboxEntryWithDebt, skipInboxEntry, SOURCE_LABEL, useInboxCount,
+  ackInbox, bookInboxEntries, confirmInboxEntry, getChannelHealthAlerts, getInboxSyncState, inboxPrefix4, mergeDuplicate, loadInbox, markDuplicates, settleInboxEntryWithDebt, skipInboxEntry, SOURCE_LABEL, useInboxCount,
+  type ChannelHealthAlert,
   type InboxEntry,
 } from '@/services/inbox';
 import { saveSetting } from '@/db/repo/settings';
@@ -40,6 +41,7 @@ export default function InboxPage() {
   const { all: categories, map: catMap } = useCategories();
   const count = useInboxCount((s) => s.n);
   const [entries, setEntries] = useState<InboxEntry[] | null>(null);
+  const [healthAlerts, setHealthAlerts] = useState<ChannelHealthAlert[]>([]);
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const [ruleDraft, setRuleDraft] = useState<RuleDraft | null>(null);
@@ -87,6 +89,7 @@ export default function InboxPage() {
       }
       initialDraftsRef.current = map;
       setEntries(loaded);
+      setHealthAlerts(await getChannelHealthAlerts().catch(() => []));
       setLoadError('');
     } catch (e) {
       const msg = (e as Error)?.message;
@@ -273,6 +276,25 @@ export default function InboxPage() {
         <button className="icon-btn" aria-label="自動入帳偏好" title="自動入帳偏好" onClick={() => navigate('/settings/inbox-whitelist')}><Icon name="shieldCheck" /></button>
         <button className="icon-btn" aria-label="重新整理" onClick={() => void reload()}><Icon name="repeat" /></button>
       </header>
+
+      {healthAlerts.length > 0 && (
+        <div className="list" role="note" aria-label="通道健康提醒" style={{ marginBottom: 10 }}>
+          {healthAlerts.map((a) => (
+            <button
+              key={`${a.source}-${a.kind}`}
+              type="button"
+              className="row"
+              onClick={() => navigate('/settings/shortcuts')}
+            >
+              <span className="row-main">
+                <span className="row-title" style={{ color: 'var(--warning, #d97706)' }}>⚠️ {a.message}</span>
+                <span className="row-sub">點此前往檢查捷徑／Email 設定</span>
+              </span>
+              <Icon name="chevronR" className="row-chev" />
+            </button>
+          ))}
+        </div>
+      )}
 
       {fcCount > 0 && (
         <>

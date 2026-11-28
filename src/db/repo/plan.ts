@@ -90,8 +90,9 @@ export interface BudgetView {
 }
 
 export async function computeBudgets(today = todayKey()): Promise<BudgetView[]> {
-  const [budgets, monthStartDay, weekStart, children] = await Promise.all([
+  const [budgets, monthStartDay, weekStart, children, recurringRules] = await Promise.all([
     db.budgets.toArray(), getSetting('monthStartDay'), getSetting('weekStart'), categoryChildren(),
+    db.recurring_rules.where('active').equals(1).toArray().catch(() => []),
   ]);
   const opts = { monthStartDay, weekStart };
   const out: BudgetView[] = [];
@@ -108,13 +109,29 @@ export async function computeBudgets(today = todayKey()): Promise<BudgetView[]> 
     const status = budgetStatus(chain[i].limit, spent[i], periods[i], today, b.alertPercents[0] ?? 80, spentToday);
     const total = eachDay(periods[i]).length;
     const elapsed = today < periods[i].start ? 0 : today > periods[i].end ? total : eachDay({ start: periods[i].start, end: today }).length;
+    const baseProj = projectSpend(spent[i], elapsed, total, await pastDaily(b, periods[i], match, opts));
+    // 將本期尚未扣款但已知的定期支出計入預測
+    const periodEnd = periods[i].end;
+    let upcomingRecurring = 0;
+    for (const r of recurringRules) {
+      const tpl = r.template;
+      if (tpl.type && tpl.type !== 'expense') continue;
+      if (r.nextDue > today && r.nextDue <= periodEnd && tpl.amountMinor && tpl.amountMinor > 0) {
+        if (!b.categoryId || tpl.categoryId === b.categoryId || children.get(b.categoryId)?.has(tpl.categoryId ?? '')) {
+          upcomingRecurring += tpl.amountMinor;
+        }
+      }
+    }
+    const projection = upcomingRecurring > 0
+      ? { ...baseProj, projected: baseProj.projected + upcomingRecurring }
+      : baseProj;
     out.push({
       budget: b,
       period: periods[i],
       carryIn: chain[i].carryIn,
       status,
       history: periods.map((p, k) => ({ period: p, limit: chain[k].limit, spent: spent[k] })),
-      projection: projectSpend(spent[i], elapsed, total, await pastDaily(b, periods[i], match, opts)),
+      projection,
     });
   }
   // 總預算排最前，其次依使用率

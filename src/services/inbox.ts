@@ -784,12 +784,13 @@ export async function markDuplicates(entries: InboxEntry[], today = todayKey()):
   };
   const ordered = [...single].sort((a, b) => a.item.id - b.item.id);
   const dates = ordered.map((e) => e.drafts[0].date).sort();
-  const [rows, aliasRows, habitRows] = await Promise.all([
+  const [rows, aliasRows, habitRows, multiHabitRow] = await Promise.all([
     db.transactions.where('date').between(addDays(dates[0], -3), addDays(dates[dates.length - 1], 3), true, true)
       .filter((t) => !t.deletedAt && !t.categoryId.startsWith('sys-') && (t.type === 'expense' || t.type === 'income')).toArray(),
     db.merchant_aliases.toArray().catch(() => []),
     db.transactions.where('date').between(addDays(today, -60), today, true, true)
       .filter((t) => !t.deletedAt && !t.categoryId.startsWith('sys-') && (t.type === 'expense' || t.type === 'income')).toArray(),
+    db.meta.get('inbox.habitMultiShops').catch(() => undefined),
   ]);
   const aliases: Record<string, string> = {};
   for (const a of aliasRows) {
@@ -802,7 +803,7 @@ export async function markDuplicates(entries: InboxEntry[], today = todayKey()):
     const key = `${t.date}|${shop}`;
     dayShopCounts.set(key, (dayShopCounts.get(key) ?? 0) + 1);
   }
-  const habitShops = new Set<string>();
+  const habitShops = new Set<string>(Array.isArray(multiHabitRow?.value) ? (multiHabitRow.value as string[]) : []);
   for (const [k, cnt] of dayShopCounts) {
     if (cnt >= 2) habitShops.add(k.split('|')[1]);
   }
@@ -1088,7 +1089,78 @@ export async function loadInbox(): Promise<InboxEntry[]> {
   await markDuplicates(out, ctx.today).catch(() => undefined);
   await matchInboxDebts(out).catch(() => undefined);
   await attachDecisionContext(out, ctx, { persist: true }).catch(() => undefined);
+  await updateChannelHealth(out).catch(() => undefined);
   return out;
+}
+
+export interface ChannelHealthAlert {
+  source: string;
+  label: string;
+  kind: 'silent' | 'parse_fail';
+  message: string;
+}
+
+interface ChannelHealthRecord {
+  lastSeenAt: number;
+  unparsed: number;
+  lastCheckedAt: number;
+}
+
+const CHANNEL_SILENT_MS = 14 * 86_400_000;
+const MONITORED_SOURCES = new Set(['notify', 'email', 'applepay']);
+
+async function updateChannelHealth(entries: InboxEntry[], nowMs = Date.now()): Promise<void> {
+  if (!entries.length) return;
+  const row = await db.meta.get('inbox.channelHealth').catch(() => undefined);
+  const map: Record<string, ChannelHealthRecord> = { ...((row?.value as Record<string, ChannelHealthRecord>) ?? {}) };
+  const batchUnparsed: Record<string, number> = {};
+  for (const e of entries) {
+    const src = e.item.source;
+    if (!MONITORED_SOURCES.has(src)) continue;
+    const evMs = itemEventMs(e.item) ?? nowMs;
+    const prev = map[src] ?? { lastSeenAt: 0, unparsed: 0, lastCheckedAt: nowMs };
+    map[src] = {
+      lastSeenAt: Math.max(prev.lastSeenAt, evMs),
+      unparsed: prev.unparsed,
+      lastCheckedAt: nowMs,
+    };
+    if (!e.drafts.length || e.driftWarning) {
+      batchUnparsed[src] = (batchUnparsed[src] ?? 0) + 1;
+    }
+  }
+  for (const [src, rec] of Object.entries(map)) {
+    if (batchUnparsed[src] !== undefined) rec.unparsed = batchUnparsed[src];
+    else if (entries.some((e) => e.item.source === src && e.drafts.length > 0 && !e.driftWarning)) rec.unparsed = 0;
+  }
+  await db.meta.put({ key: 'inbox.channelHealth', value: map }).catch(() => undefined);
+}
+
+export async function getChannelHealthAlerts(nowMs = Date.now()): Promise<ChannelHealthAlert[]> {
+  const row = await db.meta.get('inbox.channelHealth').catch(() => undefined);
+  const map = (row?.value as Record<string, ChannelHealthRecord> | undefined) ?? {};
+  const alerts: ChannelHealthAlert[] = [];
+  for (const [src, rec] of Object.entries(map)) {
+    if (!MONITORED_SOURCES.has(src)) continue;
+    const label = SOURCE_LABEL[src as InboxRaw['source']]?.label ?? src;
+    if (rec.lastSeenAt > 0 && nowMs - rec.lastSeenAt >= CHANNEL_SILENT_MS) {
+      const days = Math.floor((nowMs - rec.lastSeenAt) / 86_400_000);
+      alerts.push({
+        source: src,
+        label,
+        kind: 'silent',
+        message: `${label} 已 ${days} 天沒有新通知進來，自動化或轉寄設定可能已中斷`,
+      });
+    }
+    if (rec.unparsed >= 2) {
+      alerts.push({
+        source: src,
+        label,
+        kind: 'parse_fail',
+        message: `${label} 近期有 ${rec.unparsed} 則通知無法解析或格式異動`,
+      });
+    }
+  }
+  return alerts;
 }
 
 /**
@@ -1287,6 +1359,23 @@ export async function bookInboxEntries(
       if (!existing && (matchesBlacklist(e.item, cfg.blacklist ?? []) || !e.drafts.length || blockedByAutoGuard || (opts.skipDuplicates && (e.dup?.level === 'strong' || e.review || e.ambiguous)))) continue;
       const draftsToBook = e.decisionId ? e.drafts.map((d) => ({ ...d, decisionId: d.decisionId ?? e.decisionId })) : e.drafts;
       const res = existing ? { txIds: [], transferIds: [] } : await bookDrafts(draftsToBook, { sourceId, travelProjectId: opts.travelProjectId });
+      // 保留通知原始發生時間，避免延遲開啟 App 記帳時把早上咖啡覆蓋成下午時間
+      const evMs = itemEventMs(e.item);
+      if (evMs && res.txIds[0] && e.drafts[0]?.date === toDateKey(new Date(evMs))) {
+        await db.transactions.update(res.txIds[0], { ts: evMs }).catch(() => undefined);
+      }
+      // 使用者在重複提示下仍選擇入帳 → 立即記為同日多筆消費習慣，避免同日後續購買再被擋
+      if (!opts.skipDuplicates && e.dup?.level === 'strong' && e.drafts[0]) {
+        const shop = normalizeShopWithAliases([e.item.merchant, e.drafts[0].note].filter(Boolean).join(' '));
+        if (shop.length >= 2) {
+          const prev = await db.meta.get('inbox.habitMultiShops').catch(() => undefined);
+          const nextSet = new Set<string>(Array.isArray(prev?.value) ? (prev.value as string[]) : []);
+          if (!nextSet.has(shop)) {
+            nextSet.add(shop);
+            await db.meta.put({ key: 'inbox.habitMultiShops', value: [...nextSet].slice(-50) }).catch(() => undefined);
+          }
+        }
+      }
       txIds.push(...res.txIds);
       transferIds.push(...res.transferIds);
       if (!res.txIds.length && !res.transferIds.length) alreadyBooked++;
@@ -1295,6 +1384,15 @@ export async function bookInboxEntries(
         await attachDecisionToTx(e.decisionId, res.txIds[0]).catch(() => undefined);
         if (opts.auto) {
           await db.auto_decisions.update(e.decisionId, { outcome: 'auto_booked' }).catch(() => undefined);
+          // 影子規則若與自動入帳結果一致，一樣計入一次乾淨接受以便順利轉正
+          if (!opts.skipFeedback && e.shadowMatch && e.drafts[0]?.categoryId === e.shadowMatch.categoryId) {
+            await recordFeedback({
+              decisionId: e.decisionId,
+              ruleId: e.shadowMatch.ruleId,
+              txId: res.txIds[0],
+              signalType: 'confirm_clean',
+            }).catch(() => undefined);
+          }
         } else if (!opts.skipFeedback) {
           await recordFeedback({
             decisionId: e.decisionId,

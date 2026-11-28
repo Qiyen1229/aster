@@ -11,9 +11,9 @@
  */
 import { dayGap, shopSimilar } from './dedupe';
 
-export const DAY_TOLERANCE = 3;
-/** 金額差距超過這個比例就不算同一筆（避免把不同消費硬配在一起） */
-export const VARIANCE_MAX_RATIO = 0.05;
+export const DAY_TOLERANCE = 5;
+/** 金額差距超過這個比例就不算同一筆（放寬至 8% 以涵蓋海外手續費與匯差） */
+export const VARIANCE_MAX_RATIO = 0.08;
 
 export interface StmtRow {
   id: string;
@@ -90,26 +90,108 @@ function reasonOf(c: Cand, accountCurrency: string): VarianceReason {
   return 'other';
 }
 
-/** 勾稽：貪婪一對一配對（先配最有把握的），回傳對帳差異報告 */
-export function reconcile(stmt: StmtRow[], ledger: LedgerRow[], accountCurrency: string): ReconcileReport {
-  const cands: Cand[] = [];
-  for (const s of stmt) for (const l of ledger) {
-    const c = score(s, l);
-    if (!c) continue;
-    // 有差額的配對必須「店名相近」，或差距很小（≤1.5%）且當天；否則太容易配錯
-    const ratio = l.accountMinor > 0 ? Math.abs(c.diff) / l.accountMinor : 1;
-    if (!c.exact && !c.fxMatch && !c.sim && !(ratio <= 0.015 && c.gap <= 1)) continue;
-    cands.push(c);
+/** 匈牙利演算法（Kuhn-Munkres）：求最大權重一對一二分圖配對，避免貪心錯配搶走最佳解 */
+function maxWeightMatching(weights: number[][], rows: number, cols: number): number[] {
+  const n = Math.max(rows, cols);
+  if (n === 0) return [];
+  let maxW = 0;
+  for (let i = 0; i < rows; i++) {
+    for (let j = 0; j < cols; j++) {
+      if (weights[i][j] > maxW) maxW = weights[i][j];
+    }
   }
-  cands.sort((a, b) => b.score - a.score || (a.s.id < b.s.id ? -1 : 1));
+  const cost = Array.from({ length: n + 1 }, (_, i) =>
+    Array.from({ length: n + 1 }, (__, j) => {
+      if (i === 0 || j === 0) return 0;
+      const w = i <= rows && j <= cols ? weights[i - 1][j - 1] : 0;
+      return maxW - Math.max(0, w);
+    }),
+  );
+  const u = new Array<number>(n + 1).fill(0);
+  const v = new Array<number>(n + 1).fill(0);
+  const p = new Array<number>(n + 1).fill(0);
+  const way = new Array<number>(n + 1).fill(0);
+
+  for (let i = 1; i <= n; i++) {
+    p[0] = i;
+    let j0 = 0;
+    const minv = new Array<number>(n + 1).fill(Infinity);
+    const used = new Array<boolean>(n + 1).fill(false);
+    do {
+      used[j0] = true;
+      const i0 = p[j0];
+      let delta = Infinity;
+      let j1 = 0;
+      for (let j = 1; j <= n; j++) {
+        if (!used[j]) {
+          const cur = cost[i0][j] - u[i0] - v[j];
+          if (cur < minv[j]) {
+            minv[j] = cur;
+            way[j] = j0;
+          }
+          if (minv[j] < delta) {
+            delta = minv[j];
+            j1 = j;
+          }
+        }
+      }
+      for (let j = 0; j <= n; j++) {
+        if (used[j]) {
+          u[p[j]] += delta;
+          v[j] -= delta;
+        } else {
+          minv[j] -= delta;
+        }
+      }
+      j0 = j1;
+    } while (p[j0] !== 0);
+    do {
+      const j1 = way[j0];
+      p[j0] = p[j1];
+      j0 = j1;
+    } while (j0 !== 0);
+  }
+
+  const rowMatch = new Array<number>(rows).fill(-1);
+  for (let j = 1; j <= cols; j++) {
+    if (p[j] >= 1 && p[j] <= rows) {
+      rowMatch[p[j] - 1] = j - 1;
+    }
+  }
+  return rowMatch;
+}
+
+/** 勾稽：全域最佳一對一二分圖配對，回傳對帳差異報告 */
+export function reconcile(stmt: StmtRow[], ledger: LedgerRow[], accountCurrency: string): ReconcileReport {
+  const m = stmt.length;
+  const n = ledger.length;
+  const grid: (Cand | null)[][] = Array.from({ length: m }, () => new Array<Cand | null>(n).fill(null));
+  const weights: number[][] = Array.from({ length: m }, () => new Array<number>(n).fill(0));
+
+  for (let i = 0; i < m; i++) {
+    for (let j = 0; j < n; j++) {
+      const c = score(stmt[i], ledger[j]);
+      if (!c) continue;
+      // 有差額的配對必須「店名相近」，或差距很小（≤2%）且日差 ≤2；否則太容易配錯
+      const ratio = ledger[j].accountMinor > 0 ? Math.abs(c.diff) / ledger[j].accountMinor : 1;
+      if (!c.exact && !c.fxMatch && !c.sim && !(ratio <= 0.02 && c.gap <= 2)) continue;
+      grid[i][j] = c;
+      weights[i][j] = Math.max(1, c.score);
+    }
+  }
+
+  const rowMatch = maxWeightMatching(weights, m, n);
   const usedS = new Set<string>(), usedL = new Set<string>();
   const matched: Match[] = [], variances: Match[] = [];
-  for (const c of cands) {
-    if (usedS.has(c.s.id) || usedL.has(c.l.id)) continue;
+  for (let i = 0; i < m; i++) {
+    const j = rowMatch[i];
+    if (j < 0) continue;
+    const c = grid[i][j];
+    if (!c) continue;
     usedS.add(c.s.id); usedL.add(c.l.id);
-    const m: Match = { stmt: c.s, ledger: c.l, dayGap: c.gap, diffMinor: c.diff };
-    if (c.diff === 0) matched.push(m);
-    else variances.push({ ...m, reason: reasonOf(c, accountCurrency) });
+    const match: Match = { stmt: c.s, ledger: c.l, dayGap: c.gap, diffMinor: c.diff };
+    if (c.diff === 0) matched.push(match);
+    else variances.push({ ...match, reason: reasonOf(c, accountCurrency) });
   }
   const missing = stmt.filter((s) => !usedS.has(s.id));
   // 多記：只看帳單涵蓋的日期範圍（前後各 3 天）內、帳本有而帳單沒有的

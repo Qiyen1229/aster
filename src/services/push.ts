@@ -204,6 +204,24 @@ export async function upcomingPushItems(days = 14, now = Date.now()): Promise<Pu
       }
     }
   }
+  if (cfg.budget) {
+    const { computeBudgets } = await import('@/db/repo/plan');
+    const views = await computeBudgets(today).catch(() => []);
+    for (const v of views) {
+      const overNow = v.status.pct >= 100;
+      const warnNow = v.status.pct >= 80;
+      const projOver = v.projection.projected > v.status.limit && v.status.limit > 0;
+      if (!warnNow && !projOver) continue;
+      const lvl = overNow ? 'over' : warnNow ? 'warn' : 'proj';
+      add({
+        id: `budget-pace:${v.budget.id}:${v.period.start}:${lvl}`,
+        at: now + 60_000,
+        title: priv ? '📊 預算進度提醒' : overNow ? `⚠️ 「${v.budget.name}」已超支` : warnNow ? `「${v.budget.name}」已用 ${Math.round(v.status.pct)}%` : `📉 「${v.budget.name}」預估月底超支`,
+        body: priv ? '打開 Aster 查看本月預算進度' : `已用 ${formatMoney(v.status.spent, v.budget.currency)}／預估 ${formatMoney(v.projection.projected, v.budget.currency)}`,
+        url: '/plan?tab=budget',
+      });
+    }
+  }
   if (cfg.backup) {
     const last = (await db.meta.get('lastBackupAt'))?.value as number | undefined;
     const due = last ? last + cfg.backupDays * 86400_000 : now + 60_000;
