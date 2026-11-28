@@ -1061,9 +1061,9 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
   left: 0;
   width: 62px;
   border-radius: 999px;
-  transition: opacity 220ms ease;
+  transition: opacity 120ms cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
-  will-change: transform;
+  will-change: transform, opacity;
 }
 .dock-lens-in {
   position: absolute;
@@ -1082,7 +1082,7 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
   transform-origin: 50% 50%;
   transition: transform 460ms var(--spring-linear, var(--spring)), filter 200ms ease;
 }
-.dock-lens[data-lift='1'] .dock-lens-in { transform: scale(1.16, 1.2); filter: brightness(1.12); transition-duration: 300ms; }
+.dock-lens[data-lift='1'] .dock-lens-in { transform: scale(1.1, 1.14); filter: brightness(1.1); transition-duration: 240ms; }
 :root:not([data-theme='dark']) .dock-lens-in {
   background:
     radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 60%),
@@ -1094,7 +1094,7 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
     inset -1px 0 1px rgba(255, 130, 190, 0.16),
     0 4px 12px rgba(30, 60, 120, 0.14);
 }
-.dock-lens.hidden { opacity: 0; }
+.dock-lens.hidden { opacity: 0; transition-duration: 200ms; }
 
 /* 導覽按鈕：圖示＋標籤 */
 .tab {

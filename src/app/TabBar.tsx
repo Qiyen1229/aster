@@ -132,8 +132,8 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
     freeze(); stopRaf();
     P.x.t = x;
     if (!el || typeof el.animate !== 'function') { kick(); return; }
-    // Q 彈：欠阻尼（ζ 0.6）會輕輕過衝再回來
-    const track = sampleSpring(P.x.p, x, P.x.v, 16, 0.6, 1.2, 120); // 120fps 取樣：ProMotion 高更新率螢幕上維持絲滑無階梯感
+    // 120fps 流暢彈簧（ζ 0.82 輕柔收斂，不晃動）
+    const track = sampleSpring(P.x.p, x, P.x.v, 18, 0.82, 0.9, 120); // 120fps 取樣：ProMotion 高更新率螢幕上維持絲滑無階梯感
     if (track.pos.length < 3) { P.x.p = x; P.x.t = x; P.x.v = 0; paint(); return; }
     const frames = track.pos.map((p, i) => ({ transform: lensTransform(p, track.vel[i]) }));
     P.track = track; P.t0 = performance.now();
