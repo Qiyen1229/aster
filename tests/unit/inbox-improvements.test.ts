@@ -3,7 +3,7 @@ import { findDuplicate, normalizeShopWithAliases, shopSimilar } from '@/domain/d
 import { extractDate } from '@/domain/nlp-date';
 import { parseEntries } from '@/domain/nlp';
 import { reconcile } from '@/domain/reconcile';
-import { meetsAutoConfidence } from '@/services/inbox';
+import { getChannelHealthSummary, meetsAutoConfidence } from '@/services/inbox';
 
 describe('自動記帳信心門檻與智慧去重改善', () => {
   it('meetsAutoConfidence 依設定正確把關 high / medium / any', () => {
@@ -113,5 +113,12 @@ describe('自動記帳信心門檻與智慧去重改善', () => {
       categories: [],
     });
     expect(parsed[0]?.installmentPeriods).toBe(12);
+  });
+
+  it('通道健康儀表板正確回報四個通道的啟用與異常狀態', async () => {
+    const summary = await getChannelHealthSummary({ hasShortcutTokens: true, hasEinvoice: false });
+    expect(summary.map((s) => s.source)).toEqual(['applepay', 'notify', 'email', 'einvoice']);
+    expect(summary.find((s) => s.source === 'applepay')?.configured).toBe(true);
+    expect(summary.find((s) => s.source === 'einvoice')?.status).toBe('idle');
   });
 });

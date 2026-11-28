@@ -1106,6 +1106,18 @@ export interface ChannelHealthAlert {
   message: string;
 }
 
+export interface ChannelHealthSummaryItem {
+  source: 'applepay' | 'notify' | 'email' | 'einvoice';
+  label: string;
+  configured: boolean;
+  status: 'healthy' | 'warn' | 'idle';
+  lastSeenAt: number | null;
+  daysSilent: number | null;
+  unparsedCount: number;
+  driftedTemplates: string[];
+  detail: string;
+}
+
 interface ChannelHealthRecord {
   lastSeenAt: number;
   unparsed: number;
@@ -1114,6 +1126,113 @@ interface ChannelHealthRecord {
 
 const CHANNEL_SILENT_MS = 14 * 86_400_000;
 const MONITORED_SOURCES = new Set(['notify', 'email', 'applepay']);
+
+export async function getChannelHealthSummary(
+  opts: {
+    hasShortcutTokens?: boolean;
+    emailBinding?: EmailForwardBinding | null;
+    hasEinvoice?: boolean;
+  } = {},
+  nowMs = Date.now(),
+): Promise<ChannelHealthSummaryItem[]> {
+  const [healthRow, tplRow] = await Promise.all([
+    db.meta.get('inbox.channelHealth').catch(() => undefined),
+    db.meta.get(TEMPLATE_HISTORY_KEY).catch(() => undefined),
+  ]);
+  const map = (healthRow?.value as Record<string, ChannelHealthRecord> | undefined) ?? {};
+  const history: StoredTemplateRecord[] = Array.isArray(tplRow?.value) ? tplRow.value : [];
+  const driftedTemplates: string[] = [];
+  for (const tid of new Set(history.map((h) => h.templateId))) {
+    if (tid === 'unknown') continue;
+    if (detectTemplateDrift(history, { templateId: tid }).drifted) {
+      driftedTemplates.push(tid);
+    }
+  }
+
+  const emailLast = opts.emailBinding?.last_received_at
+    ? Date.parse(opts.emailBinding.last_received_at)
+    : null;
+
+  const specs: Array<{
+    source: ChannelHealthSummaryItem['source'];
+    label: string;
+    configured: boolean;
+    lastSeenAt: number | null;
+    unparsedCount: number;
+    drifted: string[];
+  }> = [
+    {
+      source: 'applepay',
+      label: 'Apple Pay 感應',
+      configured: Boolean(opts.hasShortcutTokens || map.applepay?.lastSeenAt),
+      lastSeenAt: map.applepay?.lastSeenAt || null,
+      unparsedCount: map.applepay?.unparsed ?? 0,
+      drifted: [],
+    },
+    {
+      source: 'notify',
+      label: '銀行／支付通知',
+      configured: Boolean(opts.hasShortcutTokens || map.notify?.lastSeenAt),
+      lastSeenAt: map.notify?.lastSeenAt || null,
+      unparsedCount: map.notify?.unparsed ?? 0,
+      drifted: driftedTemplates,
+    },
+    {
+      source: 'email',
+      label: 'Email 自動轉寄',
+      configured: Boolean(opts.emailBinding?.status === 'verified' || map.email?.lastSeenAt),
+      lastSeenAt: Math.max(map.email?.lastSeenAt ?? 0, emailLast && !Number.isNaN(emailLast) ? emailLast : 0) || null,
+      unparsedCount: map.email?.unparsed ?? 0,
+      drifted: [],
+    },
+    {
+      source: 'einvoice',
+      label: '電子發票載具',
+      configured: Boolean(opts.hasEinvoice),
+      lastSeenAt: map.einvoice?.lastSeenAt || null,
+      unparsedCount: map.einvoice?.unparsed ?? 0,
+      drifted: [],
+    },
+  ];
+
+  return specs.map((sp) => {
+    const daysSilent = sp.lastSeenAt ? Math.max(0, Math.floor((nowMs - sp.lastSeenAt) / 86_400_000)) : null;
+    const isSilent = daysSilent !== null && daysSilent >= 14;
+    const hasParseIssue = sp.unparsedCount >= 2 || sp.drifted.length > 0;
+    const status: ChannelHealthSummaryItem['status'] = !sp.configured
+      ? 'idle'
+      : isSilent || hasParseIssue
+        ? 'warn'
+        : 'healthy';
+
+    const parts: string[] = [];
+    if (!sp.configured) {
+      parts.push('尚未設定');
+    } else if (daysSilent === null) {
+      parts.push('已設定 · 尚無進帳紀錄');
+    } else if (daysSilent === 0) {
+      parts.push('最後收到：今天');
+    } else if (isSilent) {
+      parts.push(`已 ${daysSilent} 天未收到通知（可能中斷）`);
+    } else {
+      parts.push(`最後收到：${daysSilent} 天前`);
+    }
+    if (sp.unparsedCount > 0) parts.push(`近期 ${sp.unparsedCount} 則無法解析`);
+    if (sp.drifted.length > 0) parts.push(`格式異動：${sp.drifted.join('、')}`);
+
+    return {
+      source: sp.source,
+      label: sp.label,
+      configured: sp.configured,
+      status,
+      lastSeenAt: sp.lastSeenAt,
+      daysSilent,
+      unparsedCount: sp.unparsedCount,
+      driftedTemplates: sp.drifted,
+      detail: parts.join(' · '),
+    };
+  });
+}
 
 async function updateChannelHealth(entries: InboxEntry[], nowMs = Date.now()): Promise<void> {
   if (!entries.length) return;

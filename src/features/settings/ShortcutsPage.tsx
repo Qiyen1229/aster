@@ -9,8 +9,9 @@ import { Capacitor } from '@capacitor/core';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  createToken, emailForwardStatusLabel, ensureLink, forgetLink, getEmailForwardBinding, hookUrl, listTokens, revokeToken, savedLink,
+  createToken, emailForwardStatusLabel, ensureLink, forgetLink, getChannelHealthSummary, getEmailForwardBinding, hookUrl, listTokens, revokeToken, savedLink,
   deviceLabel, openShortcutImport, shortcutFileUrl, SHORTCUTS,
+  type ChannelHealthSummaryItem,
   type EmailForwardBinding,
   type InboxToken,
 } from '@/services/inbox';
@@ -47,6 +48,7 @@ function getConnectionState(tokens: InboxToken[] | null, hasLink: boolean): Conn
 export default function ShortcutsPage() {
   const navigate = useNavigate();
   const cfg = useSettings((s) => s.inbox);
+  const einvoiceCfg = useSettings((s) => s.einvoice);
   const [tokens, setTokens] = useState<InboxToken[] | null>(null);
   const [fresh, setFresh] = useState<{ token: string; name: string } | null>(null);
   const [link, setLink] = useState(savedLink);
@@ -56,6 +58,17 @@ export default function ShortcutsPage() {
   const [emailBinding, setEmailBinding] = useState<EmailForwardBinding | null>(null);
   const [emailChecked, setEmailChecked] = useState(false);
   const [emailSheetOpen, setEmailSheetOpen] = useState(false);
+  const [healthRows, setHealthRows] = useState<ChannelHealthSummaryItem[]>([]);
+
+  useEffect(() => {
+    void getChannelHealthSummary({
+      hasShortcutTokens: (tokens?.length ?? 0) > 0 || !!link,
+      emailBinding,
+      hasEinvoice: Boolean(einvoiceCfg?.cardNo),
+    })
+      .then(setHealthRows)
+      .catch(() => undefined);
+  }, [tokens, link, emailBinding, einvoiceCfg?.cardNo]);
 
   const refreshTokens = useCallback(async (): Promise<InboxToken[]> => {
     try {
@@ -255,6 +268,51 @@ export default function ShortcutsPage() {
           </section>
         )}
       </div>
+
+      {healthRows.length > 0 && (
+        <>
+          <div className="section-title">通道健康儀表板</div>
+          <div className="list" aria-label="通道健康儀表板">
+            {healthRows.map((h) => (
+              <div key={h.source} className="row">
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    flexShrink: 0,
+                    background:
+                      h.status === 'healthy'
+                        ? 'var(--success, #30d158)'
+                        : h.status === 'warn'
+                          ? 'var(--warning, #f59e0b)'
+                          : 'var(--text-3)',
+                  }}
+                />
+                <span className="row-main">
+                  <span className="row-title">{h.label}</span>
+                  <span className="row-sub">{h.detail}</span>
+                </span>
+                <span
+                  className="pill"
+                  style={{
+                    fontSize: '0.72rem',
+                    color:
+                      h.status === 'warn'
+                        ? 'var(--warning, #d97706)'
+                        : h.status === 'healthy'
+                          ? 'var(--success, #16a34a)'
+                          : 'var(--text-3)',
+                  }}
+                >
+                  {h.status === 'healthy' ? '正常' : h.status === 'warn' ? '需檢查' : '未啟用'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
 
       <div className="section-title">偏好與管理</div>
       <div className="list">
