@@ -152,6 +152,8 @@ export interface Settings {
 export interface InboxSettings {
   /** 金額看得懂的項目開啟 App 時直接記帳（否則全部放在收件匣等確認） */
   autoBook: boolean;
+  /** 自動入帳最低信心門檻：'high' 僅高信心、'medium' 中信心以上、'any' 全部（預設 'any' 相容舊設定） */
+  autoBookMinConfidence?: 'high' | 'medium' | 'any';
   /** 判斷不出帳戶時記到這個帳戶 */
   defaultAccountId: string;
   /** Apple Pay 卡片名稱 → 帳戶（確認記帳時自動學習） */

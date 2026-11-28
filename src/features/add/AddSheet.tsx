@@ -550,10 +550,11 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
             if (orig.date !== date) pendingEdits.push({ field: 'date', beforeValue: orig.date, afterValue: date });
             if (orig.type !== type) pendingEdits.push({ field: 'type', beforeValue: orig.type, afterValue: type });
           }
-          if ((orig?.decisionId || orig?.merchant) && (mode === 'expense' || mode === 'income')
+          const learnKey = (orig?.merchant || orig?.note || note.trim()).trim();
+          if (orig && learnKey && (mode === 'expense' || mode === 'income')
             && (orig.categoryId !== catId || orig.accountId !== acc.id || orig.note.trim() !== note.trim())) {
             pendingLearn = {
-              rawKeyword: orig.merchant || orig.note || note.trim(),
+              rawKeyword: learnKey,
               note: note.trim(),
               categoryId: catId,
               kind: mode,

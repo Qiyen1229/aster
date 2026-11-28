@@ -121,6 +121,22 @@ export default function InboxWhitelistPage() {
           emptyLabel="上次記帳的帳戶"
           filter={(a) => a.type !== 'loan' && a.type !== 'brokerage'}
         />
+        <div className="field" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8, paddingTop: 10, paddingBottom: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="label">自動入帳最低信心度</span>
+            <span className="muted" style={{ fontSize: '0.75rem' }}>未達門檻將留於收件匣確認</span>
+          </div>
+          <Segmented
+            value={cfg.autoBookMinConfidence ?? 'any'}
+            onChange={(v) => update({ autoBookMinConfidence: v })}
+            ariaLabel="自動入帳最低信心度"
+            options={[
+              { value: 'high', label: '僅高信心' },
+              { value: 'medium', label: '中信心以上' },
+              { value: 'any', label: '全部（含預設）' },
+            ]}
+          />
+        </div>
       </div>
 
       <div style={{ margin: '14px 0 12px' }}>

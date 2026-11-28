@@ -1,7 +1,9 @@
 /**
  * 自動記帳來源去重：Apple Pay、銀行簡訊、電子發票、手動記帳常常是同一次消費。
- * 「同金額＋同幣別＋日期相差 1 天內」是候選；同一天且商家相近或同一帳戶算「很可能重複」（strong），
- * 其餘只是提醒（weak）。只用來提示，不會偷偷刪除任何帳目。
+ * - 日期容差：±3 天（涵蓋週末延遲入帳），gap <= 1 才可能判為 strong
+ * - 金額容差：同金額為主；若店名相近，允許 ≤ 2% 海外刷卡手續費／微幅匯差（判為 weak 提醒）
+ * - 店名比對：內建中英雙語別名 + 使用者學習的 merchant_aliases + Bigram Dice 模糊相似度
+ * - 同日多杯保護：時間間隔 > 30 分鐘或具有同日多筆消費習慣者，不判為 strong 封鎖
  */
 import { fromDateKey } from './period';
 
@@ -29,7 +31,20 @@ export interface DupProbe {
   sourceEventId?: string;
 }
 
+export interface FindDupOptions {
+  /** 使用者已學習的商家別名（raw/alias -> canonical） */
+  aliases?: Record<string, string>;
+  /** 具備「同日多筆消費習慣」的標準化商家集合（命中時不判為 strong 封鎖） */
+  habitShops?: Set<string>;
+  /** 最大日期容差（天）；預設 1，收件匣比對傳入 3 以涵蓋週末延遲入帳 */
+  maxDayGap?: number;
+  /** 是否允許 ≤ 2% 海外手續費／微幅匯差容差；收件匣比對傳入 true */
+  allowOverseasFee?: boolean;
+}
+
 const RETRY_WINDOW_MS = 120_000;
+const DISTINCT_TX_GAP_MS = 30 * 60_000;
+const OVERSEAS_FEE_MAX_RATIO = 0.02;
 
 export interface DupHit { id: string; level: 'strong' | 'weak' }
 
@@ -44,7 +59,7 @@ const CHAIN_ALIASES: [RegExp, string][] = [
   [/7[\s-]*eleven|7[\s-]*11|統一超商/gi, '統一超商'],
   [/starbucks/gi, '星巴克'],
   [/mcdonald'?s?/gi, '麥當勞'],
-  [/pxmart|全聯福利中心/gi, '全聯'],
+  [/pxmart|全聯福利中心|全聯pxpay/gi, '全聯'],
   [/carrefour/gi, '家樂福'],
   [/costco/gi, '好市多'],
   [/uniqlo/gi, '優衣庫'],
@@ -53,40 +68,118 @@ const CHAIN_ALIASES: [RegExp, string][] = [
   [/okmart|ok超商/gi, 'ok超商'],
   [/watsons/gi, '屈臣氏'],
   [/cosmed/gi, '康是美'],
+  [/uber\s*\*?\s*eats|優食/gi, 'ubereats'],
+  [/foodpanda|空腹熊貓/gi, 'foodpanda'],
+  [/agoda|安可達/gi, 'agoda'],
+  [/booking\.com/gi, 'booking'],
+  [/netflix|網飛/gi, 'netflix'],
+  [/台灣大車隊|55688|taiwan\s*taxi/gi, '台灣大車隊'],
+  [/中華電信|chunghwa/gi, '中華電信'],
+  [/蝦皮|shopee/gi, '蝦皮'],
+  [/momo購物|富邦momo/gi, 'momo'],
 ];
 
-/** 比對用的店名：統一常見連鎖店中英文別名，並去掉空白、數字、標點與「刷卡」「消費」等通用字 */
+/** 比對用的店名：套用中英文別名，並去掉空白、數字、標點與通用字 */
 export function normalizeShop(s: string): string {
   let out = s.toLowerCase();
   for (const [re, canonical] of CHAIN_ALIASES) out = out.replace(re, canonical);
   return out.replace(NOISE, '');
 }
 
-/** 兩段文字的店名相近：其中一個包含另一個，或共用連續 2 個字以上 */
-export function shopSimilar(a: string, b: string): boolean {
-  const x = normalizeShop(a);
-  const y = normalizeShop(b);
+/** 套用使用者自訂商家別名後再做店名標準化 */
+export function normalizeShopWithAliases(s: string, aliases?: Record<string, string>): string {
+  if (!aliases) return normalizeShop(s);
+  let out = s.toLowerCase();
+  for (const [k, v] of Object.entries(aliases)) {
+    if (k && v && out.includes(k.toLowerCase())) {
+      out = out.replaceAll(k.toLowerCase(), v.toLowerCase());
+    }
+  }
+  return normalizeShop(out);
+}
+
+function bigramDice(a: string, b: string): number {
+  if (a.length < 3 || b.length < 3) return 0;
+  const map = new Map<string, number>();
+  for (let i = 0; i < a.length - 1; i++) {
+    const bg = a.slice(i, i + 2);
+    map.set(bg, (map.get(bg) ?? 0) + 1);
+  }
+  let hits = 0;
+  for (let i = 0; i < b.length - 1; i++) {
+    const bg = b.slice(i, i + 2);
+    const c = map.get(bg) ?? 0;
+    if (c > 0) {
+      hits++;
+      map.set(bg, c - 1);
+    }
+  }
+  return (2 * hits) / (a.length - 1 + (b.length - 1));
+}
+
+/** 兩段文字的店名相近：包含關係、共用同一連鎖品牌，或 Bigram Dice 相似度 >= 0.58 */
+export function shopSimilar(a: string, b: string, aliases?: Record<string, string>): boolean {
+  const x = normalizeShopWithAliases(a, aliases);
+  const y = normalizeShopWithAliases(b, aliases);
   if (x.length < 2 || y.length < 2) return false;
   if (x.includes(y) || y.includes(x)) return true;
-  return false;
+  for (const [, canonical] of CHAIN_ALIASES) {
+    const c = canonical.toLowerCase();
+    if (x.includes(c) && y.includes(c)) return true;
+  }
+  return bigramDice(x, y) >= 0.58;
 }
 
 /** 在已有的帳目裡找最像的一筆；沒有就回傳 null */
-export function findDuplicate(probe: DupProbe, existing: DupCandidate[]): DupHit | null {
+export function findDuplicate(probe: DupProbe, existing: DupCandidate[], opts?: FindDupOptions): DupHit | null {
   let best: { hit: DupHit; rank: number } | null = null;
+  const probeShopNorm = normalizeShopWithAliases(probe.text, opts?.aliases);
+  const isHabitShop = Boolean(probeShopNorm && opts?.habitShops?.has(probeShopNorm));
+  const maxGap = opts?.maxDayGap ?? 1;
+  const allowFee = opts?.allowOverseasFee ?? false;
+
   for (const c of existing) {
-    if (c.amountMinor !== probe.amountMinor || c.currency !== probe.currency) continue;
+    if (c.currency !== probe.currency) continue;
+    const exactAmt = c.amountMinor === probe.amountMinor;
+    const diffRatio = c.amountMinor > 0 ? Math.abs(c.amountMinor - probe.amountMinor) / c.amountMinor : 1;
+    const nearAmt = allowFee && !exactAmt && diffRatio <= OVERSEAS_FEE_MAX_RATIO;
+    if (!exactAmt && !nearAmt) continue;
+
     const exactEvent = Boolean(probe.sourceEventId && c.sourceEventId && probe.sourceEventId === c.sourceEventId);
     const gap = dayGap(c.date, probe.date);
-    if (!exactEvent && gap > 1) continue;
+    if (!exactEvent && gap > maxGap) continue;
+
+    const sameShop = shopSimilar(c.text, probe.text, opts?.aliases);
+    if (nearAmt && !sameShop) continue; // 有差額（如海外手續費）必須店名相近才比對，避免誤判
+
     const sameSource = Boolean(probe.source && c.source && probe.source === c.source);
     const withinRetry = probe.eventAt !== undefined && c.eventAt !== undefined
       && Math.abs(probe.eventAt - c.eventAt) <= RETRY_WINDOW_MS;
+    const timeDiff = probe.eventAt !== undefined && c.eventAt !== undefined
+      ? Math.abs(probe.eventAt - c.eventAt)
+      : null;
+    // 僅當兩筆事件時間落於同一天（相差 30 分鐘～24 小時）才視為同日兩筆獨立消費
+    const farApartInTime = timeDiff !== null && timeDiff > DISTINCT_TX_GAP_MS && timeDiff < 86_400_000;
     const sameSourceOutsideRetry = sameSource && !exactEvent && !withinRetry;
-    const sameShop = shopSimilar(c.text, probe.text);
     const sameAcc = !!probe.accountId && c.accountId === probe.accountId;
-    const strong = exactEvent || (!sameSourceOutsideRetry && gap === 0 && sameShop && (!c.accountId || !probe.accountId || sameAcc));
-    const rank = (exactEvent ? 8 : 0) + (strong ? 4 : 0) + (sameShop ? 2 : 0) + (sameAcc ? 1 : 0) + (gap === 0 ? 0.5 : 0);
+
+    const strong =
+      exactEvent ||
+      (exactAmt &&
+        !sameSourceOutsideRetry &&
+        !farApartInTime &&
+        !isHabitShop &&
+        gap === 0 &&
+        sameShop &&
+        (!c.accountId || !probe.accountId || sameAcc));
+
+    const rank =
+      (exactEvent ? 8 : 0) +
+      (strong ? 4 : 0) +
+      (exactAmt ? 2 : 0) +
+      (sameShop ? 2 : 0) +
+      (sameAcc ? 1 : 0) +
+      Math.max(0, 1 - gap * 0.25);
     if (!best || rank > best.rank) best = { hit: { id: c.id, level: strong ? 'strong' : 'weak' }, rank };
   }
   return best?.hit ?? null;

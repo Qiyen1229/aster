@@ -6,7 +6,7 @@
  *
  * - 入帳成功後才清除通知；固定來源 ID 與本機收據讓失敗重試不重複扣款
  * - 帳戶：學到的卡片對應 → 文字裡的帳戶名稱 → 規則／商家記憶 → 收件匣預設帳戶 → 上次使用的帳戶
- * - 暫存在伺服器上的內容沒有端對端加密（捷徑沒有你的加密密碼）；處理後立即刪除，30 天未處理自動清除
+ * - 暫存在伺服器上的內容沒有端對端加密（捷徑沒有你的加密密碼）；處理後立即刪除，24 小時未處理自動清除
  */
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
@@ -14,7 +14,7 @@ import { api, getApiOrigin } from './api';
 import { useInboxCount } from './inboxCount';
 import { extractDate, findAccounts, findAmounts, matchCategory, parseEntries, shortDate, toHalfWidth, type DraftEntry } from '@/domain/nlp';
 import { detectCurrency } from '@/domain/nlp-amount';
-import { findDuplicate, type DupCandidate } from '@/domain/dedupe';
+import { findDuplicate, normalizeShopWithAliases, type DupCandidate, type FindDupOptions } from '@/domain/dedupe';
 import { formatMoney, toMinor } from '@/domain/money';
 import { addDays, toDateKey, todayKey } from '@/domain/period';
 import { detectTemplateDrift, parseSourceTemplate, SOURCE_TEMPLATES, TEMPLATE_VERSION, type ParsedSourceTx, type SourceId, type TemplateParseRecord } from '@/domain/sourceTemplates';
@@ -784,11 +784,32 @@ export async function markDuplicates(entries: InboxEntry[], today = todayKey()):
   };
   const ordered = [...single].sort((a, b) => a.item.id - b.item.id);
   const dates = ordered.map((e) => e.drafts[0].date).sort();
-  const rows = await db.transactions.where('date').between(addDays(dates[0], -1), addDays(dates[dates.length - 1], 1), true, true)
-    .filter((t) => !t.deletedAt && !t.categoryId.startsWith('sys-') && (t.type === 'expense' || t.type === 'income')).toArray();
+  const [rows, aliasRows, habitRows] = await Promise.all([
+    db.transactions.where('date').between(addDays(dates[0], -3), addDays(dates[dates.length - 1], 3), true, true)
+      .filter((t) => !t.deletedAt && !t.categoryId.startsWith('sys-') && (t.type === 'expense' || t.type === 'income')).toArray(),
+    db.merchant_aliases.toArray().catch(() => []),
+    db.transactions.where('date').between(addDays(today, -60), today, true, true)
+      .filter((t) => !t.deletedAt && !t.categoryId.startsWith('sys-') && (t.type === 'expense' || t.type === 'income')).toArray(),
+  ]);
+  const aliases: Record<string, string> = {};
+  for (const a of aliasRows) {
+    if (a.rawKey && a.alias) aliases[a.rawKey] = a.alias;
+  }
+  const dayShopCounts = new Map<string, number>();
+  for (const t of habitRows) {
+    const shop = normalizeShopWithAliases(`${t.merchant ?? ''} ${t.note}`, aliases);
+    if (shop.length < 2) continue;
+    const key = `${t.date}|${shop}`;
+    dayShopCounts.set(key, (dayShopCounts.get(key) ?? 0) + 1);
+  }
+  const habitShops = new Set<string>();
+  for (const [k, cnt] of dayShopCounts) {
+    if (cnt >= 2) habitShops.add(k.split('|')[1]);
+  }
+  const dupOpts: FindDupOptions = { aliases, habitShops, maxDayGap: 3, allowOverseasFee: true };
   const ledger = new Map(rows.map((t) => [t.id, t]));
   const ledgerCands = (kind: string): DupCandidate[] => rows.filter((t) => t.type === kind)
-    .map((t) => ({ id: t.id, date: t.date, amountMinor: t.amountMinor, currency: t.currency, accountId: t.accountId, text: `${t.merchant ?? ''} ${t.note}` }));
+    .map((t) => ({ id: t.id, date: t.date, amountMinor: t.amountMinor, currency: t.currency, accountId: t.accountId, text: `${t.merchant ?? ''} ${t.note}`, eventAt: t.ts }));
   const exp = ledgerCands('expense');
   const inc = ledgerCands('income');
 
@@ -806,8 +827,8 @@ export async function markDuplicates(entries: InboxEntry[], today = todayKey()):
       const q = probeOf(o);
       return { id: String(o.item.id), ...q.p };
     });
-    const inboxHit = findDuplicate(p, earlier);
-    const ledgerHit = findDuplicate(p, e.drafts[0].kind === 'income' ? inc : exp);
+    const inboxHit = findDuplicate(p, earlier, dupOpts);
+    const ledgerHit = findDuplicate(p, e.drafts[0].kind === 'income' ? inc : exp, dupOpts);
     const useLedger = Boolean(ledgerHit && (!inboxHit || (ledgerHit.level === 'strong' && inboxHit.level !== 'strong')));
     if (useLedger && ledgerHit) {
       const t = ledger.get(ledgerHit.id)!;
@@ -1232,6 +1253,15 @@ export async function settleInboxEntryWithDebt(
   invalidateInboxReadOnly();
 }
 
+export function meetsAutoConfidence(
+  confidence: ConfidenceLevel | undefined,
+  min: 'high' | 'medium' | 'any' | undefined,
+): boolean {
+  if (!min || min === 'any') return true;
+  if (min === 'high') return confidence === 'high';
+  return confidence === 'high' || confidence === 'medium';
+}
+
 /** 一次記下多則；先寫入本機資料庫，入帳成功後才向伺服器認領刪除（避免入帳中途失敗導致伺服器資料永久遺失）。skipDuplicates：很可能重複的留在收件匣等你確認 */
 export async function bookInboxEntries(
   entries: InboxEntry[],
@@ -1251,7 +1281,9 @@ export async function bookInboxEntries(
       const existing = receipt || await db.transactions.get(`${sourceId}-0`) || await db.transfers.get(`${sourceId}-0`);
       const cfg = useSettings.getState().inbox;
       const hasActiveRuleMatch = e.drafts.some((d) => d.categorySource === 'rule' || d.accountSource === 'rule');
-      const blockedByAutoGuard = Boolean(opts.auto && (e.review || e.ambiguous || (e.shadowMatch && !hasActiveRuleMatch)));
+      const belowConfidence = opts.auto && !meetsAutoConfidence(e.confidence, cfg.autoBookMinConfidence);
+      if (belowConfidence && !e.review) e.review = '信心度未達自動入帳門檻，請確認後入帳';
+      const blockedByAutoGuard = Boolean(opts.auto && (e.review || e.ambiguous || belowConfidence || (e.shadowMatch && !hasActiveRuleMatch)));
       if (!existing && (matchesBlacklist(e.item, cfg.blacklist ?? []) || !e.drafts.length || blockedByAutoGuard || (opts.skipDuplicates && (e.dup?.level === 'strong' || e.review || e.ambiguous)))) continue;
       const draftsToBook = e.decisionId ? e.drafts.map((d) => ({ ...d, decisionId: d.decisionId ?? e.decisionId })) : e.drafts;
       const res = existing ? { txIds: [], transferIds: [] } : await bookDrafts(draftsToBook, { sourceId, travelProjectId: opts.travelProjectId });
@@ -1549,7 +1581,8 @@ export async function processInboxOnStartup(): Promise<{ booked: number; pending
   if (!entries.length) return { booked: 0, pending: 0, merged: 0 };
   const st = useSettings.getState().inbox;
   const wl = st.whitelist ?? [];
-  const auto = (e: InboxEntry) => st.autoBook || matchesWhitelist(e.item, wl);
+  const auto = (e: InboxEntry) =>
+    (st.autoBook || matchesWhitelist(e.item, wl)) && meetsAutoConfidence(e.confidence, st.autoBookMinConfidence);
   if (!entries.some(auto)) return { booked: 0, pending: entries.length, merged: 0 };
   const autoReady = entries.filter((e) => auto(e) && !e.review);
   await enrichAmbiguousInboxWithAi(autoReady);
