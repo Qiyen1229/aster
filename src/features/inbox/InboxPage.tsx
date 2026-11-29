@@ -80,7 +80,9 @@ export default function InboxPage() {
   });
   const fcCount = (fc?.rules.length ?? 0) + (fc?.predicted.length ?? 0);
 
+  const selfReloadingRef = useRef(false);
   const reload = useCallback(async () => {
+    selfReloadingRef.current = true;
     try {
       const loaded = await loadInbox();
       const map = new Map<number, Array<{ categoryId?: string; accountId?: string; amount?: number }>>();
@@ -89,8 +91,8 @@ export default function InboxPage() {
       }
       initialDraftsRef.current = map;
       setEntries(loaded);
-      setHealthAlerts(await getChannelHealthAlerts().catch(() => []));
       setLoadError('');
+      void getChannelHealthAlerts().then(setHealthAlerts).catch(() => undefined);
     } catch (e) {
       const msg = (e as Error)?.message;
       if (msg) {
@@ -99,9 +101,25 @@ export default function InboxPage() {
       }
       const state = await getInboxSyncState().catch(() => ({ lastSyncAt: null, lastError: null }));
       setLoadError(state.lastError || '無法連線到伺服器');
+    } finally {
+      selfReloadingRef.current = false;
     }
   }, []);
-  useEffect(() => { void reload(); }, [reload, count]);
+  useEffect(() => {
+    if (!selfReloadingRef.current) void reload();
+  }, [reload, count]);
+  useEffect(() => {
+    const onRefresh = () => { void reload(); };
+    const onVis = () => { if (document.visibilityState === 'visible') void reload(); };
+    window.addEventListener('aster:inbox-refresh', onRefresh);
+    window.addEventListener('focus', onRefresh);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('aster:inbox-refresh', onRefresh);
+      window.removeEventListener('focus', onRefresh);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [reload]);
 
   // 「全部記帳」不含很可能重複或金額不明確的：那些請一則一則確認
   const ready = entries?.filter((e) => e.drafts.length && e.dup?.level !== 'strong' && !e.review && !e.ambiguous) ?? [];

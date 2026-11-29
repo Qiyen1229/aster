@@ -29,6 +29,18 @@ def test_noise_filter_keeps_transfer_with_security_phrase():
     official_action = HookItem(source="notify", text="中國信託：你有一筆入帳", card="LINE")
     assert is_noise_notification(official_action) is False
 
+    # 空內容只帶 card 名稱的 notify 應視為雜訊，避免空白項目觸發幽靈推播
+    empty_card_only = HookItem(source="notify", text="", card="LINE")
+    assert is_noise_notification(empty_card_only) is True
+
+    # LINE 一般聊天帶時間數字（「12點一起付款」）不應放行觸發推播
+    line_chat_time = HookItem(source="notify", text="小明：明天12點一起付款喔", card="LINE")
+    assert is_noise_notification(line_chat_time) is True
+
+    # LINE 一般聊天帶有明確交易金額寫法仍應放行
+    line_chat_tx = HookItem(source="notify", text="小明：我剛剛轉帳 500 元給你了", card="LINE")
+    assert is_noise_notification(line_chat_tx) is False
+
     google_alert_email = HookItem(
         source="email",
         text="Google 帳戶安全快訊：已授權 Aster 登入。Google LLC, 1600 Amphitheatre Parkway, Mountain View, CA 94043",

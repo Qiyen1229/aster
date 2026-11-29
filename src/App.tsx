@@ -272,6 +272,9 @@ export default function App() {
       if (!raw || typeof raw !== 'string') return;
       const path = raw.startsWith('/') ? raw : '/';
       navigate(path);
+      if (path === '/inbox' || path.startsWith('/inbox?')) {
+        window.dispatchEvent(new CustomEvent('aster:inbox-refresh'));
+      }
     };
     const clearPendingNav = async () => {
       if (typeof caches === 'undefined') return;

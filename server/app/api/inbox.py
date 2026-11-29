@@ -16,7 +16,7 @@ from app.core.config import get_settings
 from app.core.rate_limit import RateLimiter
 from app.core.request_info import ClientInfo
 from app.db import session_scope
-from app.model import User
+from app.model import InboxItem, User
 from app.schema.auth import MessageResponse
 from app.schema.inbox import (
     AckRequest,
@@ -90,6 +90,9 @@ def _dispatch_inbox_push(user_id: int, item_id: int) -> None:
         from app.service.push_service import PushService
 
         for bg_db in session_scope():
+            item = bg_db.get(InboxItem, item_id)
+            if item is None or item.user_id != user_id:
+                return
             PushService(bg_db).send_to_user(
                 user_id,
                 {"title": "📥 收件匣有新項目", "body": "打開 Aster 確認記帳", "url": "/inbox", "tag": f"inbox:{item_id}"},
@@ -181,5 +184,6 @@ def hook_email(
     if status == "duplicate" or item is None:
         return HookResult(message="已收到（重複通知略過）")
 
+    db.commit()
     background_tasks.add_task(_dispatch_inbox_push, user.id, item.id)
     return HookResult(message="已送到 Aster，打開 App 確認記帳")

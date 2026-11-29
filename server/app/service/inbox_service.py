@@ -77,10 +77,17 @@ def is_noise_notification(body: HookItem) -> bool:
         return True
     if _PROMO_NOISE_RE.search(combined) and not _ACTUAL_TX_RE.search(combined):
         return True
-    if body.source == "notify" and (body.merchant.strip() or (body.card.strip() and not body.text.strip())):
+    if body.source == "notify" and body.merchant.strip():
         return False
     if body.source == "email":
         return not (_TX_SIGNAL_RE.search(combined) and _EMAIL_CURRENCY_AMT_RE.search(combined))
+    # 一般 LINE 聊天通知常含「12點」「2人」「5分鐘」等非金額數字，需同時有官方金融字眼或明確貨幣／金額寫法才放行
+    if body.source == "notify" and body.card.strip().lower() in ("line", "line 聊天"):
+        if _OFFICIAL_ACTION_SENDER_RE.search(combined):
+            return False
+        if _EMAIL_CURRENCY_AMT_RE.search(combined) or _ACTUAL_TX_RE.search(combined):
+            return False
+        return True
     if _TX_SIGNAL_RE.search(combined):
         if _DIGIT_RE.search(combined) or _OFFICIAL_ACTION_SENDER_RE.search(f"{body.card} {combined}"):
             return False

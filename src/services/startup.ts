@@ -176,8 +176,8 @@ export function startAutoRefresh(): () => void {
   };
   const onVis = async () => {
     if (document.visibilityState !== 'visible') return;
-    // 收件匣每次回到前景都處理（30 秒節流），不等 10 分鐘的補算：刷卡通知送進來要盡快看到
-    if (Date.now() - lastInbox >= 30_000) {
+    // 收件匣每次回到前景都處理（5 秒節流），不等 10 分鐘的補算：刷卡通知送進來要盡快看到
+    if (Date.now() - lastInbox >= 5_000) {
       lastInbox = Date.now();
       void import('./inbox').then((m) => m.refreshInbox()).catch(() => undefined);
     }

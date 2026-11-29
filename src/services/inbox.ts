@@ -1065,47 +1065,57 @@ async function attachDecisionContext(
   }
 }
 
+let inflightLoad: Promise<InboxEntry[]> | null = null;
+
 export async function loadInbox(): Promise<InboxEntry[]> {
-  const [items, ctx, fallback] = await Promise.all([fetchInbox(), parseContext(), fallbackAccount()]);
-  const out: InboxEntry[] = [];
-  const dropped: InboxEntry[] = [];
-  const { whitelist = [], blacklist = [] } = useSettings.getState().inbox;
-  for (const item of items) {
-    const { driftWarning, refundReview } = await analyzeNoticeTemplateAndDrift(item, ctx.today, false);
-    const drafts = await draftsFromItem(item, ctx, fallback).catch(() => []);
-    const v = judgeNotice(item, drafts.length > 0, whitelist, blacklist);
-    if (v.trust === 'drop') {
-      dropped.push({ item, drafts: [], review: '已忽略，但通知尚未清除，請重新整理或略過' });
-      void recordDecision({
-        source: item.source,
-        sourceEventId: item.source_event_id ?? undefined,
-        inboxItemId: String(item.id),
-        outcome: 'skipped_non_tx',
-        parserVersion: TEMPLATE_VERSION,
-        rawText: [item.merchant, item.text].filter(Boolean).join('\n'),
-      }).catch(() => undefined);
-      continue;
+  if (inflightLoad) return inflightLoad;
+  inflightLoad = (async () => {
+    const [items, ctx, fallback] = await Promise.all([fetchInbox(), parseContext(), fallbackAccount()]);
+    const out: InboxEntry[] = [];
+    const dropped: InboxEntry[] = [];
+    const { whitelist = [], blacklist = [] } = useSettings.getState().inbox;
+    for (const item of items) {
+      const { driftWarning, refundReview } = await analyzeNoticeTemplateAndDrift(item, ctx.today, false);
+      const drafts = await draftsFromItem(item, ctx, fallback).catch(() => []);
+      const v = judgeNotice(item, drafts.length > 0, whitelist, blacklist);
+      if (v.trust === 'drop') {
+        dropped.push({ item, drafts: [], review: '已忽略，但通知尚未清除，請重新整理或略過' });
+        void recordDecision({
+          source: item.source,
+          sourceEventId: item.source_event_id ?? undefined,
+          inboxItemId: String(item.id),
+          outcome: 'skipped_non_tx',
+          parserVersion: TEMPLATE_VERSION,
+          rawText: [item.merchant, item.text].filter(Boolean).join('\n'),
+        }).catch(() => undefined);
+        continue;
+      }
+      const ambiguous = isNoticeAmbiguous(item);
+      const review = (v.trust === 'review' ? v.reason : undefined) || refundReview || driftWarning;
+      out.push({
+        item,
+        drafts,
+        ...(ambiguous ? { ambiguous: true } : {}),
+        ...(review ? { review } : {}),
+        ...(driftWarning ? { driftWarning } : {}),
+      });
     }
-    const ambiguous = isNoticeAmbiguous(item);
-    const review = (v.trust === 'review' ? v.reason : undefined) || refundReview || driftWarning;
-    out.push({
-      item,
-      drafts,
-      ...(ambiguous ? { ambiguous: true } : {}),
-      ...(review ? { review } : {}),
-      ...(driftWarning ? { driftWarning } : {}),
-    });
-  }
-  if (dropped.length) {
-    try { await ackInbox(dropped.map((e) => e.item.id)); }
-    catch { out.push(...dropped); }
-  }
-  await checkInboxFxRates(out).catch(() => undefined);
-  await markDuplicates(out, ctx.today).catch(() => undefined);
-  await matchInboxDebts(out).catch(() => undefined);
-  await attachDecisionContext(out, ctx, { persist: true }).catch(() => undefined);
-  await updateChannelHealth(out).catch(() => undefined);
-  return out;
+    if (dropped.length) {
+      try { await ackInbox(dropped.map((e) => e.item.id)); }
+      catch { out.push(...dropped); }
+    }
+    await Promise.all([
+      checkInboxFxRates(out).catch(() => undefined),
+      markDuplicates(out, ctx.today).catch(() => undefined),
+      matchInboxDebts(out).catch(() => undefined),
+    ]);
+    await attachDecisionContext(out, ctx, { persist: true }).catch(() => undefined);
+    void updateChannelHealth(out).catch(() => undefined);
+    return out;
+  })().finally(() => {
+    inflightLoad = null;
+  });
+  return inflightLoad;
 }
 
 export interface ChannelHealthAlert {
