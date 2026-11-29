@@ -13,7 +13,7 @@ import {
 } from '@/domain/budget';
 import { nextAfter, occurrences } from '@/domain/recurrence';
 import { buildSchedule, periodTotal } from '@/domain/installment';
-import { statAmount } from '@/domain/ledger';
+import { expenseContribution, isRefundOffset, statAmount } from '@/domain/ledger';
 import { convertMinor, scaleMinor } from '@/domain/money';
 import { accountingMonth, addDays, eachDay, todayKey, type Range } from '@/domain/period';
 import { resolveRate } from '@/services/fx';
@@ -44,7 +44,7 @@ export async function deleteBudget(id: string) {
 function budgetMatcher(b: Budget, catChildren: Map<string, Set<string>>) {
   const cats = b.categoryId ? catChildren.get(b.categoryId) ?? new Set([b.categoryId]) : null;
   return (t: Transaction) =>
-    !t.deletedAt && (t.type === 'expense' || t.type === 'transfer_fee') && !t.excludeFromStats && !t.excludeFromBudget &&
+    !t.deletedAt && (t.type === 'expense' || t.type === 'transfer_fee' || isRefundOffset(t)) && !t.excludeFromStats && !t.excludeFromBudget &&
     (!cats || cats.has(t.categoryId)) && (!b.projectId || t.projectId === b.projectId);
 }
 
@@ -74,7 +74,7 @@ async function pastDaily(b: Budget, current: Range, match: (t: Transaction) => b
     const days = eachDay(r);
     const idx = new Map(days.map((d, n) => [d, n]));
     const daily = new Array<number>(days.length).fill(0);
-    for (const t of txs) { const n = idx.get(t.date); if (n !== undefined) daily[n] += statAmount(t); }
+    for (const t of txs) { const n = idx.get(t.date); if (n !== undefined) daily[n] += expenseContribution(t); }
     return daily;
   });
 }
@@ -102,10 +102,10 @@ export async function computeBudgets(today = todayKey()): Promise<BudgetView[]> 
     const last = periods[periods.length - 1].end;
     const match = budgetMatcher(b, children);
     const txs = (await db.transactions.where('date').between(first, last, true, true).toArray()).filter(match);
-    const spent = periods.map((p) => txs.filter((t) => t.date >= p.start && t.date <= p.end).reduce((a, t) => a + statAmount(t), 0));
+    const spent = periods.map((p) => txs.filter((t) => t.date >= p.start && t.date <= p.end).reduce((a, t) => a + expenseContribution(t), 0));
     const chain = rolloverChain(b.amountMinor, spent, b.rollover);
     const i = periods.length - 1;
-    const spentToday = txs.filter((t) => t.date === today).reduce((a, t) => a + statAmount(t), 0);
+    const spentToday = txs.filter((t) => t.date === today).reduce((a, t) => a + expenseContribution(t), 0);
     const status = budgetStatus(chain[i].limit, spent[i], periods[i], today, b.alertPercents[0] ?? 80, spentToday);
     const total = eachDay(periods[i]).length;
     const elapsed = today < periods[i].start ? 0 : today > periods[i].end ? total : eachDay({ start: periods[i].start, end: today }).length;

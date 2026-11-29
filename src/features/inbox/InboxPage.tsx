@@ -15,9 +15,10 @@ import { shortDate } from '@/domain/nlp';
 import { todayKey } from '@/domain/period';
 import { deleteTransactions, deleteTransfers } from '@/db/repo/ledger';
 import {
-  ackInbox, bookInboxEntries, confirmInboxEntry, getChannelHealthAlerts, getInboxSyncState, inboxPrefix4, mergeDuplicate, loadInbox, markDuplicates, settleInboxEntryWithDebt, skipInboxEntry, SOURCE_LABEL, useInboxCount,
+  ackInbox, bookInboxEntries, confirmInboxEntry, getChannelHealthAlerts, getInboxSyncState, inboxPrefix4, mergeDuplicate, loadInbox, markDuplicates, offsetInboxEntryAsRefund, settleInboxEntryWithDebt, skipInboxEntry, SOURCE_LABEL, useInboxCount,
   type ChannelHealthAlert,
   type InboxEntry,
+  type MatchedRefundCandidate,
 } from '@/services/inbox';
 import { saveSetting } from '@/db/repo/settings';
 import { aiEnabledLocally, aiParseText } from '@/services/ai';
@@ -183,6 +184,24 @@ export default function InboxPage() {
       const accId = e.drafts[0]?.accountId;
       await settleInboxEntryWithDebt(e, debtId, accId ? { accountId: accId } : undefined);
       snack(`已沖銷 ${personName} 的應收帳款`);
+      await reload();
+    } catch (err) {
+      snack((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const offsetRefundEntry = async (e: InboxEntry, cand: MatchedRefundCandidate) => {
+    setBusy(true);
+    try {
+      const res = await offsetInboxEntryAsRefund(e, cand.txId);
+      const md = cand.date.slice(5).replace('-', '/');
+      const label = cand.merchant || cand.note || '原消費';
+      snackUndo(`已抵銷 ${md} ${label} 消費`, async () => {
+        await deleteTransactions([res.txId]);
+        await reload();
+      });
       await reload();
     } catch (err) {
       snack((err as Error).message);
@@ -463,7 +482,12 @@ export default function InboxPage() {
                             🤝 疑為朋友還款：{e.matchedDebts.map((md) => `${md.personName} ${formatMoney(md.amountMinor, md.currency)}`).join('／')}
                           </p>
                         )}
-                        {i === e.drafts.length - 1 && e.review && !e.matchedDebts?.length && (
+                        {i === e.drafts.length - 1 && e.matchedRefunds && e.matchedRefunds.length > 0 && !e.matchedDebts?.length && (
+                          <p className="inbox-dup weak" role="note">
+                            ↩️ 這筆 {formatMoney(toMinor(d.amount, cur), cur)} 退款是否抵銷 {e.matchedRefunds[0].date.slice(5).replace('-', '/')} 的 {e.matchedRefunds[0].merchant || e.matchedRefunds[0].note || '原消費'} 消費？
+                          </p>
+                        )}
+                        {i === e.drafts.length - 1 && e.review && !e.matchedDebts?.length && !e.matchedRefunds?.length && (
                           <p className="inbox-dup strong" role="note">⚠️ {e.review}</p>
                         )}
                         {i === e.drafts.length - 1 && e.dup && (
@@ -495,6 +519,17 @@ export default function InboxPage() {
                                 沖銷 {md.personName}
                               </button>
                             ))}
+                            {e.matchedRefunds && e.matchedRefunds.length > 0 && !e.matchedDebts?.length && e.matchedRefunds.map((mr) => (
+                              <button
+                                key={mr.txId}
+                                type="button"
+                                className="pill accent-pill"
+                                disabled={busy}
+                                onClick={() => void offsetRefundEntry(e, mr)}
+                              >
+                                抵銷 {mr.date.slice(5).replace('-', '/')} {mr.merchant || mr.note || '原消費'}
+                              </button>
+                            ))}
                             {e.dup?.level === 'strong' ? (
                               <>
                                 <button className="pill accent-pill" onClick={() => void merge(e)}>合併（不重複記）</button>
@@ -507,7 +542,7 @@ export default function InboxPage() {
                               </>
                             ) : (
                               <>
-                                <button className={e.matchedDebts?.length ? 'pill' : 'pill accent-pill'} disabled={busy} onClick={() => void confirmSingle(e)}>記帳</button>
+                                <button className={e.matchedDebts?.length || e.matchedRefunds?.length ? 'pill' : 'pill accent-pill'} disabled={busy} onClick={() => void confirmSingle(e)}>記帳</button>
                                 {e.dup && <button className="pill" onClick={() => void merge(e)}>合併</button>}
                                 <button type="button" className="pill" onClick={() => setScopeEntry(e)}>以後這類都這樣</button>
                                 <button className="pill" onClick={() => setRuleDraft(blankRule(d.kind === 'income' ? 'income' : 'expense', d.categoryId || '', e.item.merchant || d.note || e.item.text.slice(0, 60)))}>存為規則</button>

@@ -113,6 +113,7 @@ export interface Transaction extends BaseRow {
   accountSource?: string;
   categorySource?: string;
   reconcileTargetId?: string;
+  refundOfTxId?: string;
   decisionId?: string;
   split?: { myShareMinor: number; debtIds: string[] };
   undoSettledDebts?: Array<{ debtId: string; settledAt?: number }>;

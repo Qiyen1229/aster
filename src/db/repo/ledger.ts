@@ -40,6 +40,7 @@ export interface TxInput {
   accountSource?: string;
   categorySource?: string;
   reconcileTargetId?: string;
+  refundOfTxId?: string;
   decisionId?: string;
   split?: Transaction['split'];
 }
@@ -112,6 +113,7 @@ function toRow(id: string, input: TxInput, amounts: Awaited<ReturnType<typeof re
     accountSource: input.accountSource,
     categorySource: input.categorySource,
     reconcileTargetId: input.reconcileTargetId,
+    refundOfTxId: input.refundOfTxId,
     decisionId: input.decisionId,
     split: input.split,
     isSample: input.isSample,

@@ -3,7 +3,7 @@
  * 輸入為已過濾、計入統計的帳目；金額一律使用 statAmount（主幣別、分帳只算我的份額）。
  */
 import type { Category, Transaction } from '@/db/types';
-import { countsInStats, statAmount } from './ledger';
+import { countsInStats, isRefundOffset, statAmount } from './ledger';
 import { eachDay, type Range } from './period';
 
 export interface Analysis {
@@ -44,34 +44,42 @@ export function analyze(txs: Transaction[], cats: Map<string, Category>, range: 
   for (const t of txs) {
     if (!countsInStats(t)) continue;
     const v = statAmount(t);
-    const isInc = t.type === 'income';
+    const isRefund = isRefundOffset(t);
+    const isInc = t.type === 'income' && !isRefund;
     count++;
-    if (isInc) income += v; else expense += v;
+    if (isInc) income += v;
+    else if (isRefund) expense -= v;
+    else expense += v;
     const d = byDay.get(t.date) ?? { expense: 0, income: 0 };
     const m = byMonth.get(t.date.slice(0, 7)) ?? { expense: 0, income: 0 };
-    if (isInc) { d.income += v; m.income += v; } else { d.expense += v; m.expense += v; }
+    if (isInc) { d.income += v; m.income += v; }
+    else if (isRefund) { d.expense -= v; m.expense -= v; }
+    else { d.expense += v; m.expense += v; }
     byDay.set(t.date, d);
     byMonth.set(t.date.slice(0, 7), m);
     if ((kind === 'income') !== isInc) continue;
+    const delta = isRefund ? -v : v;
     const c = cats.get(t.categoryId);
     const main = c?.parentId || t.categoryId;
-    byMain.set(main, (byMain.get(main) ?? 0) + v);
+    byMain.set(main, (byMain.get(main) ?? 0) + delta);
     const subs = bySub.get(main) ?? new Map<string, number>();
-    subs.set(t.categoryId, (subs.get(t.categoryId) ?? 0) + v);
+    subs.set(t.categoryId, (subs.get(t.categoryId) ?? 0) + delta);
     bySub.set(main, subs);
     if (!isInc) {
       const dt = new Date(t.ts);
       const wd = new Date(`${t.date}T00:00:00`).getDay();
-      byWeekday[wd] += v;
-      byHour[dt.getHours()] += v;
-      weekdayCount[wd]++;
-      hourCount[dt.getHours()]++;
-      if (!maxTx || v > statAmount(maxTx)) maxTx = t;
-      const key = t.note.trim() || c?.name || '';
-      if (key) {
-        const n = notes.get(key) ?? { amount: 0, count: 0 };
-        n.amount += v; n.count++;
-        notes.set(key, n);
+      byWeekday[wd] += delta;
+      byHour[dt.getHours()] += delta;
+      if (!isRefund) {
+        weekdayCount[wd]++;
+        hourCount[dt.getHours()]++;
+        if (!maxTx || v > statAmount(maxTx)) maxTx = t;
+        const key = t.note.trim() || c?.name || '';
+        if (key) {
+          const n = notes.get(key) ?? { amount: 0, count: 0 };
+          n.amount += v; n.count++;
+          notes.set(key, n);
+        }
       }
     }
   }

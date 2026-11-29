@@ -44,7 +44,17 @@ export function statAmount(tx: Pick<Transaction, 'baseAmountMinor' | 'amountMino
   return Number((prod + div / 2n) / div);
 }
 
-/** 以主幣別金額計算收支小計；轉帳手續費算支出 */
+/** 是否為「沖銷原消費的退款」 */
+export function isRefundOffset(tx: Pick<Transaction, 'type' | 'refundOfTxId'>): boolean {
+  return tx.type === 'income' && Boolean(tx.refundOfTxId);
+}
+
+/** 單筆帳目對支出的貢獻量（一般支出為正，退款沖銷為負） */
+export function expenseContribution(tx: Pick<Transaction, 'type' | 'refundOfTxId' | 'baseAmountMinor' | 'amountMinor' | 'split'>): number {
+  return isRefundOffset(tx) ? -statAmount(tx) : statAmount(tx);
+}
+
+/** 以主幣別金額計算收支小計；轉帳手續費算支出；退款沖銷從支出扣回而非計入收入 */
 export function totals(txs: Iterable<Transaction>): Totals {
   let expense = 0;
   let income = 0;
@@ -52,7 +62,8 @@ export function totals(txs: Iterable<Transaction>): Totals {
   for (const t of txs) {
     if (!countsInStats(t)) continue;
     count++;
-    if (t.type === 'income') income += statAmount(t);
+    if (isRefundOffset(t)) expense -= statAmount(t);
+    else if (t.type === 'income') income += statAmount(t);
     else expense += statAmount(t);
   }
   return { expense, income, net: income - expense, count };

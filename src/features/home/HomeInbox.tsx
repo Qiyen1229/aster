@@ -12,7 +12,7 @@ import { AUTH_ENABLED } from '@/stores/auth';
 import { snackUndo, useUI } from '@/stores/ui';
 import { useInboxCount } from '@/services/inboxCount';
 import type { FeedbackField } from '@/db/types';
-import type { InboxEntry } from '@/services/inbox';
+import type { InboxEntry, MatchedRefundCandidate } from '@/services/inbox';
 import { InboxDecisionMeta, ScopeRuleSheet, SplitSkipControl } from '@/features/inbox/InboxDecisionUI';
 import { Icon } from '@/ui/Icon';
 
@@ -101,6 +101,28 @@ export default function HomeInbox() {
     }
   };
 
+  const offsetRefundEntry = async (e: InboxEntry, cand: MatchedRefundCandidate) => {
+    setBusy(true);
+    try {
+      const [{ offsetInboxEntryAsRefund }, { deleteTransactions }] = await Promise.all([
+        import('@/services/inbox'),
+        import('@/db/repo/ledger'),
+      ]);
+      const res = await offsetInboxEntryAsRefund(e, cand.txId);
+      const md = cand.date.slice(5).replace('-', '/');
+      const label = cand.merchant || cand.note || '原消費';
+      snackUndo(`已抵銷 ${md} ${label} 消費`, async () => {
+        await deleteTransactions([res.txId]);
+        await reload();
+      });
+      await reload();
+    } catch (err) {
+      snack((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const applySecondCandidate = (e: InboxEntry, cand: NonNullable<InboxEntry['secondCandidate']>) => {
     const d = e.drafts[0];
     if (!d) return;
@@ -176,7 +198,9 @@ export default function HomeInbox() {
                     {d ? `${shortDate(d.date, today)} · ${acc?.name ?? '?'}` : '看不懂金額，請點「入帳」或「編輯」補填'}
                     {e.matchedDebts && e.matchedDebts.length > 0
                       ? ` · 🤝 疑為朋友還款：${e.matchedDebts.map((md) => `${md.personName} ${formatMoney(md.amountMinor, md.currency)}`).join('／')}`
-                      : e.review ? ` · ⚠️ ${e.review}` : e.dup ? ' · ⚠️ 可能重複' : ''}
+                      : e.matchedRefunds && e.matchedRefunds.length > 0
+                        ? ` · ↩️ 是否抵銷 ${e.matchedRefunds[0].date.slice(5).replace('-', '/')} ${e.matchedRefunds[0].merchant || e.matchedRefunds[0].note || '原消費'}？`
+                        : e.review ? ` · ⚠️ ${e.review}` : e.dup ? ' · ⚠️ 可能重複' : ''}
                   </span>
                   <InboxDecisionMeta
                     entry={e}
@@ -207,7 +231,18 @@ export default function HomeInbox() {
                       沖銷 {md.personName}
                     </button>
                   ))}
-                  <button className={e.matchedDebts?.length ? 'pill' : 'pill accent-pill'} disabled={busy} onClick={() => (d ? void book(e) : edit(e))}>入帳</button>
+                  {e.matchedRefunds && e.matchedRefunds.length > 0 && !e.matchedDebts?.length && e.matchedRefunds.map((mr) => (
+                    <button
+                      key={mr.txId}
+                      type="button"
+                      className="pill accent-pill"
+                      disabled={busy}
+                      onClick={() => void offsetRefundEntry(e, mr)}
+                    >
+                      抵銷 {mr.date.slice(5).replace('-', '/')} {mr.merchant || mr.note || '原消費'}
+                    </button>
+                  ))}
+                  <button className={e.matchedDebts?.length || e.matchedRefunds?.length ? 'pill' : 'pill accent-pill'} disabled={busy} onClick={() => (d ? void book(e) : edit(e))}>入帳</button>
                   {d && <button type="button" className="pill" disabled={busy} onClick={() => setScopeEntry(e)}>以後這類都這樣</button>}
                   <button className="pill" disabled={busy} onClick={() => edit(e)}>編輯</button>
                   <SplitSkipControl disabled={busy} onSkip={(reason) => skip(e, reason)} />

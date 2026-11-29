@@ -26,6 +26,7 @@ import { AUTH_ENABLED, useAuth } from '@/stores/auth';
 import { evaluateDraftContext, suggestAccount, learnImplicitMapping } from './autocat';
 import { attachDecisionToTx, recordDecision, recordFeedback, recordRuleExposure } from './decisionLog';
 import { getRate } from './fx';
+import { addTransaction } from '@/db/repo/ledger';
 import { settleDebt } from '@/db/repo/plan';
 import { bookDrafts, fallbackAccount, parseContext, resolveDraft, type ResolvedDraft } from './quickentry';
 
@@ -67,6 +68,19 @@ export interface MatchedDebtCandidate {
   note: string;
 }
 
+export interface MatchedRefundCandidate {
+  txId: string;
+  date: string;
+  merchant: string;
+  note: string;
+  amountMinor: number;
+  currency: string;
+  accountId: string;
+  categoryId: string;
+  projectId?: string;
+  matchKind: 'exact' | 'partial';
+}
+
 export interface InboxEntry {
   item: InboxRaw;
   /** 解析出的帳目（Siri 一句話可能有多筆）；空陣列代表看不懂金額，需要手動記 */
@@ -74,6 +88,8 @@ export interface InboxEntry {
   dup?: InboxDup;
   /** 比對到的未結清應收帳款（朋友欠我） */
   matchedDebts?: MatchedDebtCandidate[];
+  /** 比對到的原消費紀錄（收到退款通知時供一鍵沖銷原分類與帳戶） */
+  matchedRefunds?: MatchedRefundCandidate[];
   /** 來源不夠可信（例如 LINE 聊天訊息裡剛好有金額）：只留在收件匣等你確認，絕不自動入帳 */
   review?: string;
   /** 多金額／點數折抵／外幣未換算，需人工確認或由 AI 救援 */
@@ -1108,6 +1124,7 @@ export async function loadInbox(): Promise<InboxEntry[]> {
       checkInboxFxRates(out).catch(() => undefined),
       markDuplicates(out, ctx.today).catch(() => undefined),
       matchInboxDebts(out).catch(() => undefined),
+      matchInboxRefunds(out).catch(() => undefined),
     ]);
     await attachDecisionContext(out, ctx, { persist: true }).catch(() => undefined);
     void updateChannelHealth(out).catch(() => undefined);
@@ -1347,6 +1364,7 @@ export async function loadInboxReadOnly(): Promise<InboxEntry[]> {
   await checkInboxFxRates(out).catch(() => undefined);
   await markDuplicates(out, ctx.today).catch(() => undefined);
   await matchInboxDebts(out).catch(() => undefined);
+  await matchInboxRefunds(out).catch(() => undefined);
   await attachDecisionContext(out, ctx, { persist: false }).catch(() => undefined);
   roCache = { at: Date.now(), dbName: db.name, policy, entries: structuredClone(out) };
   return out;
@@ -1476,6 +1494,146 @@ export async function settleInboxEntryWithDebt(
   await ackInbox([entry.item.id]);
   await db.meta.put({ key: `acked:inbox-${entry.item.id}`, value: true }).catch(() => undefined);
   invalidateInboxReadOnly();
+}
+
+const REFUND_SIGNAL_RE = /退款|退刷|刷退|退費|退貨|折讓|refund|credit\s*back|chargeback/i;
+
+/** 收到退款通知時，自動尋找過去 60 天內同幣別、同金額或同店家的原消費，供一鍵沖銷原分類與帳戶 */
+export async function matchInboxRefunds(entries: InboxEntry[]): Promise<void> {
+  for (const e of entries) delete e.matchedRefunds;
+  const targets = entries.filter((e) => {
+    const d = e.drafts[0];
+    if (!d || d.kind !== 'income' || d.amount <= 0) return false;
+    if (isNonCompletedRefund(e.item.text)) return false;
+    return REFUND_SIGNAL_RE.test(`${e.item.text} ${e.item.merchant} ${d.note}`) || d.categoryId === 'inc-refund';
+  });
+  if (!targets.length) return;
+
+  const dates = targets.map((e) => e.drafts[0].date).sort();
+  const minDate = addDays(dates[0], -60);
+  const maxDate = addDays(dates[dates.length - 1], 1);
+  const [recentTxs, allRefunds] = await Promise.all([
+    db.transactions.where('date').between(minDate, maxDate, true, true).toArray(),
+    db.transactions.filter((t) => !t.deletedAt && t.type === 'income' && Boolean(t.refundOfTxId)).toArray(),
+  ]);
+  const refundedByOrig = new Map<string, number>();
+  for (const rt of allRefunds) {
+    if (!rt.refundOfTxId) continue;
+    refundedByOrig.set(rt.refundOfTxId, (refundedByOrig.get(rt.refundOfTxId) ?? 0) + rt.amountMinor);
+  }
+  const expenses = recentTxs.filter(
+    (t) => !t.deletedAt && t.type === 'expense' && !t.transferId && !t.stockTradeId && !t.dividendId,
+  );
+  if (!expenses.length) return;
+
+  const accountsMap = new Map((await db.accounts.toArray()).map((a) => [a.id, a]));
+  for (const e of targets) {
+    const d = e.drafts[0];
+    const cur = (d.currency ?? accountsMap.get(d.accountId)?.currency ?? 'TWD').trim().toUpperCase();
+    const amountMinor = toMinor(d.amount, cur);
+    const refundShop = normalizeShopWithAliases([e.item.merchant, d.note].filter(Boolean).join(' '));
+    const eMinDate = addDays(d.date, -60);
+
+    const scored: Array<{ cand: MatchedRefundCandidate; score: number }> = [];
+    for (const t of expenses) {
+      if (t.date < eMinDate || t.date > d.date) continue;
+      if (t.currency.trim().toUpperCase() !== cur) continue;
+      const alreadyRefunded = refundedByOrig.get(t.id) ?? 0;
+      const remainingMinor = t.amountMinor - alreadyRefunded;
+      if (remainingMinor <= 0 || amountMinor > remainingMinor) continue;
+
+      const txShop = normalizeShopWithAliases([t.merchant, t.note].filter(Boolean).join(' '));
+      const shopMatch = Boolean(refundShop && txShop && (txShop.includes(refundShop) || refundShop.includes(txShop)));
+      const exactAmt = amountMinor === remainingMinor;
+
+      let score = 0;
+      let matchKind: 'exact' | 'partial' = 'exact';
+      if (exactAmt) {
+        score += 50;
+        if (shopMatch) score += 40;
+      } else {
+        // 部分退款必須有明確商家吻合才推薦
+        if (!shopMatch) continue;
+        score += 50;
+        matchKind = 'partial';
+      }
+      if (t.accountId === d.accountId) score += 15;
+      if (score < 50) continue;
+
+      scored.push({
+        score,
+        cand: {
+          txId: t.id,
+          date: t.date,
+          merchant: t.merchant ?? '',
+          note: t.note,
+          amountMinor: t.amountMinor,
+          currency: t.currency,
+          accountId: t.accountId,
+          categoryId: t.categoryId,
+          projectId: t.projectId,
+          matchKind,
+        },
+      });
+    }
+
+    if (scored.length > 0) {
+      scored.sort((a, b) => b.score - a.score || b.cand.date.localeCompare(a.cand.date));
+      e.matchedRefunds = scored.slice(0, 3).map((x) => x.cand);
+      const top = e.matchedRefunds[0];
+      const md = top.date.slice(5).replace('-', '/');
+      const label = top.merchant || top.note || '原消費';
+      e.review = e.review || `這筆 ${formatMoney(amountMinor, cur)} 退款是否抵銷 ${md} 的 ${label} 消費？`;
+    }
+  }
+}
+
+/** 確認將收件匣退款項目沖銷至原消費（沿用原分類、原帳戶與原專案，並從統計與預算支出中扣回） */
+export async function offsetInboxEntryAsRefund(
+  entry: InboxEntry,
+  origTxId: string,
+): Promise<{ txId: string }> {
+  const orig = await db.transactions.get(origTxId);
+  if (!orig || orig.deletedAt) throw new Error('找不到原本的消費紀錄，請重新整理收件匣');
+  const sourceId = `inbox-${entry.item.id}`;
+  const txId = `${sourceId}-0`;
+  const draft = entry.drafts[0];
+  const cur = (draft?.currency ?? orig.currency).trim().toUpperCase();
+  const amountMinor = draft ? toMinor(draft.amount, cur) : orig.amountMinor;
+  const date = draft?.date ?? itemDate(entry.item);
+  const ts = itemEventMs(entry.item) ?? Date.now();
+  const existing = await db.transactions.get(txId);
+  if (!existing || existing.deletedAt) {
+    await addTransaction({
+      id: txId,
+      type: 'income',
+      accountId: orig.accountId,
+      categoryId: orig.categoryId,
+      projectId: orig.projectId,
+      refundOfTxId: orig.id,
+      amountMinor,
+      currency: cur,
+      date,
+      ts,
+      merchant: entry.item.merchant || orig.merchant,
+      note: `退款抵銷：${orig.merchant || orig.note || '原消費'}`,
+      decisionId: entry.decisionId,
+    });
+  }
+  if (entry.decisionId) {
+    await db.auto_decisions.update(entry.decisionId, { outcome: 'confirmed', txId }).catch(() => undefined);
+    await recordFeedback({
+      decisionId: entry.decisionId,
+      ruleId: entry.shadowMatch?.ruleId,
+      txId,
+      signalType: 'confirm_clean',
+    }).catch(() => undefined);
+  }
+  await db.meta.put({ key: `booked:${sourceId}`, value: true }).catch(() => undefined);
+  await ackInbox([entry.item.id]);
+  await db.meta.put({ key: `acked:${sourceId}`, value: true }).catch(() => undefined);
+  invalidateInboxReadOnly();
+  return { txId };
 }
 
 export function meetsAutoConfidence(
@@ -1837,6 +1995,7 @@ export async function processInboxOnStartup(): Promise<{ booked: number; pending
   await enrichAmbiguousInboxWithAi(autoReady);
   await checkInboxFxRates(autoReady).catch(() => undefined);
   await matchInboxDebts(autoReady).catch(() => undefined);
+  await matchInboxRefunds(autoReady).catch(() => undefined);
   await markDuplicates(entries);
   const r = await bookInboxEntries(autoReady, { skipDuplicates: true, auto: true });
   const pending = entries.filter((e) => !r.clearedItemIds.includes(e.item.id)).length;
