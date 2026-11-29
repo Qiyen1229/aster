@@ -24,6 +24,9 @@ export function RemindersSheet({ open, onClose }: { open: boolean; onClose: () =
   const navigate = useNavigate();
   const list = useLiveQuery(() => db.reminders.orderBy('dueAt').reverse().filter((r) => !r.cleared).limit(60).toArray(), []) ?? [];
   const support = notificationSupport();
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const inboxList = list.filter((r) => r.kind === 'inbox');
+  const otherList = list.filter((r) => r.kind !== 'inbox');
   // 重新檢查：按下去立刻有回饋（轉圈 → 打勾，並說明找到幾則新的），不然看不出有沒有按到
   const [check, setCheck] = useState<{ phase: 'idle' | 'busy' | 'done'; found: number }>({ phase: 'idle', found: 0 });
   const timer = useRef<number>();
@@ -59,10 +62,92 @@ export function RemindersSheet({ open, onClose }: { open: boolean; onClose: () =
       <AttentionCard onGo={onClose} />
       {list.length === 0 ? <EmptyState emoji="🔕" title="目前沒有提醒" text="帳單到期、預算警示、訂閱續約、到價提醒都會出現在這裡。" /> : (
         <div className="list">
-          {list.map((r, i) => (
+          {inboxList.length > 0 && (
+            <>
+              <div
+                className="row"
+                role="button"
+                tabIndex={0}
+                aria-expanded={inboxOpen}
+                style={{ cursor: 'pointer' }}
+                onClick={() => setInboxOpen((v) => !v)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setInboxOpen((v) => !v);
+                  }
+                }}
+              >
+                <span aria-hidden="true" style={{ fontSize: 22 }}>📥</span>
+                <div className="row-main">
+                  <div className="row-title" style={{ fontWeight: inboxList.some((r) => !r.done) ? 600 : 400 }}>
+                    收件匣有新項目（{inboxList.length} 則）
+                  </div>
+                  <div className="row-sub">
+                    {new Date(inboxList[0].dueAt).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' })} · 點此{inboxOpen ? '收合' : '展開'}明細
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="accent"
+                  style={{ minHeight: 36, fontSize: '0.82rem', whiteSpace: 'nowrap' }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void Promise.all(inboxList.map((r) => db.reminders.update(r.id, { done: 1 })));
+                    onClose();
+                    navigate('/inbox');
+                  }}
+                >
+                  前往
+                </button>
+                <Icon name={inboxOpen ? 'chevronD' : 'chevronR'} size={16} />
+              </div>
+              {inboxOpen && (
+                <>
+                  {inboxList.map((r) => (
+                    <SwipeRow
+                      key={r.id}
+                      flat
+                      onDelete={() => void clearReminder(r.id).then(() => snackUndo(`已清除「${r.title}」`, async () => { await db.reminders.update(r.id, { cleared: undefined }); }))}
+                      onTap={() => { void db.reminders.update(r.id, { done: 1 }); onClose(); if (r.refId.startsWith('/')) navigate(r.refId); }}
+                    >
+                      <div className="row row-sep" style={{ paddingLeft: 18 }}>
+                        <span aria-hidden="true" style={{ fontSize: 20 }}>📥</span>
+                        <div className="row-main">
+                          <div className="row-title" style={{ fontWeight: r.done ? 400 : 600 }}>{r.title}</div>
+                          <div className="row-sub" style={{ whiteSpace: 'normal' }}>{r.body}</div>
+                        </div>
+                        <span className="row-sub">{new Date(r.dueAt).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' })}</span>
+                      </div>
+                    </SwipeRow>
+                  ))}
+                  {inboxList.length > 1 && (
+                    <div className="row row-sep" style={{ paddingLeft: 18, justifyContent: 'flex-end' }}>
+                      <button
+                        type="button"
+                        className="accent"
+                        style={{ minHeight: 36, fontSize: '0.82rem' }}
+                        onClick={() => {
+                          const ids = inboxList.map((r) => r.id);
+                          void Promise.all(ids.map((id) => clearReminder(id))).then(() =>
+                            snackUndo(`已清除 ${ids.length} 則收件匣通知`, async () => {
+                              await Promise.all(ids.map((id) => db.reminders.update(id, { cleared: undefined })));
+                            }),
+                          );
+                        }}
+                      >
+                        清除全部收件匣通知
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          )}
+          {otherList.map((r, i) => (
             <SwipeRow key={r.id} flat onDelete={() => void clearReminder(r.id).then(() => snackUndo(`已清除「${r.title}」`, async () => { await db.reminders.update(r.id, { cleared: undefined }); }))}
               onTap={() => { void db.reminders.update(r.id, { done: 1 }); onClose(); if (r.refId.startsWith('/')) navigate(r.refId); }}>
-              <div className={i ? 'row row-sep' : 'row'}>
+              <div className={i || inboxList.length > 0 ? 'row row-sep' : 'row'}>
                 <span aria-hidden="true" style={{ fontSize: 22 }}>{ICON[r.kind] ?? '🔔'}</span>
                 <div className="row-main">
                   <div className="row-title" style={{ fontWeight: r.done ? 400 : 600 }}>{r.title}</div>

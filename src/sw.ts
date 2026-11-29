@@ -46,6 +46,9 @@ self.addEventListener('push', (event) => {
   event.waitUntil(processPushNotification(msg, (t, opt) => self.registration.showNotification(t, opt), msg.db));
 });
 
+const NAV_CACHE = 'aster-nav';
+const NAV_KEY = '/__pending_nav';
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const rawUrl = (event.notification.data as { url?: string } | undefined)?.url ?? '/';
@@ -53,17 +56,33 @@ self.addEventListener('notificationclick', (event) => {
   const sameOrigin = parsed.origin === self.location.origin;
   const targetUrl = sameOrigin ? parsed.href : self.location.origin + '/';
   const targetPath = sameOrigin ? (parsed.pathname + parsed.search + parsed.hash) : '/';
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (list) => {
-      for (const c of list) {
-        if ('focus' in c) {
-          const wc = c as WindowClient;
-          await wc.navigate(targetUrl).catch(() => undefined);
-          wc.postMessage({ type: 'aster:navigate', url: targetPath });
-          return wc.focus();
-        }
+  event.waitUntil((async () => {
+    // 先把目標路徑寫入 Cache API（iOS Safari PWA 在背景休眠時常拒絕 wc.navigate 並遺失早於 focus 的 postMessage）
+    await caches.open(NAV_CACHE).then((c) =>
+      c.put(
+        NAV_KEY,
+        new Response(JSON.stringify({ url: targetPath, ts: Date.now() }), {
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
+    ).catch(() => undefined);
+
+    const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of list) {
+      if ('focus' in c) {
+        const wc = c as WindowClient;
+        // 先 focus 喚醒 WebView，再送 postMessage（並於 250ms 後補送一次以防 JS 主執行緒剛解凍）
+        await wc.focus().catch(() => undefined);
+        wc.postMessage({ type: 'aster:navigate', url: targetPath });
+        await new Promise<void>((resolve) => {
+          setTimeout(() => {
+            try { wc.postMessage({ type: 'aster:navigate', url: targetPath }); } catch { /* 忽略 */ }
+            resolve();
+          }, 250);
+        });
+        return wc;
       }
-      return self.clients.openWindow(targetUrl);
-    }),
-  );
+    }
+    return self.clients.openWindow(targetUrl);
+  })());
 });

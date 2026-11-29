@@ -264,18 +264,51 @@ export default function App() {
   const fullscreen = FULLSCREEN.some((r) => r.test(location.pathname));
   const nav = useNavDirection(location.pathname);
 
-  // 通知點擊跳轉：Web SW postMessage 與原生 Capacitor 通知點擊皆導向指定頁（如 /inbox）
+  // 通知點擊跳轉：Web SW postMessage、Cache API（iOS PWA 休眠喚醒補救）與原生 Capacitor 通知點擊皆導向指定頁（如 /inbox）
   useEffect(() => {
+    const NAV_CACHE = 'aster-nav';
+    const NAV_KEY = '/__pending_nav';
     const go = (raw?: string) => {
       if (!raw || typeof raw !== 'string') return;
       const path = raw.startsWith('/') ? raw : '/';
       navigate(path);
     };
+    const clearPendingNav = async () => {
+      if (typeof caches === 'undefined') return;
+      await caches.open(NAV_CACHE).then((c) => c.delete(NAV_KEY)).catch(() => undefined);
+    };
+    const consumePendingNav = async () => {
+      if (typeof caches === 'undefined') return;
+      try {
+        const cache = await caches.open(NAV_CACHE);
+        const res = await cache.match(NAV_KEY);
+        if (!res) return;
+        await cache.delete(NAV_KEY);
+        const data = (await res.json()) as { url?: string; ts?: number };
+        if (typeof data?.url === 'string' && typeof data?.ts === 'number' && Date.now() - data.ts < 30_000) {
+          go(data.url);
+        }
+      } catch {
+        // 忽略快取讀取失敗
+      }
+    };
     const onSwMsg = (e: MessageEvent) => {
       const d = e.data as { type?: string; url?: string } | undefined;
-      if (d?.type === 'aster:navigate') go(d.url);
+      if (d?.type === 'aster:navigate') {
+        void clearPendingNav();
+        go(d.url);
+      }
     };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void consumePendingNav();
+    };
+    const onFocusOrShow = () => { void consumePendingNav(); };
+
+    void consumePendingNav();
     if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', onSwMsg);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocusOrShow);
+    window.addEventListener('pageshow', onFocusOrShow);
 
     const cleanups: (() => void)[] = [];
     void import('@capacitor/core').then(({ Capacitor }) => {
@@ -296,6 +329,9 @@ export default function App() {
 
     return () => {
       if ('serviceWorker' in navigator) navigator.serviceWorker.removeEventListener('message', onSwMsg);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocusOrShow);
+      window.removeEventListener('pageshow', onFocusOrShow);
       cleanups.forEach((fn) => fn());
     };
   }, [navigate]);
