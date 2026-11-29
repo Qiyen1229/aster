@@ -16,6 +16,8 @@
   --text-2: rgba(60, 60, 67, 0.72);
   --text-3: rgba(60, 60, 67, 0.68);
   --sep: rgba(60, 60, 67, 0.14);
+  --card-border: rgba(15, 23, 42, 0.12);
+  --divider: rgba(15, 23, 42, 0.13);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
   --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.16);
   --backdrop: rgba(0, 0, 0, 0.32);
@@ -51,6 +53,8 @@
   --text-2: rgba(235, 235, 245, 0.66);
   --text-3: rgba(235, 235, 245, 0.58);
   --sep: rgba(84, 84, 88, 0.5);
+  --card-border: rgba(255, 255, 255, 0.14);
+  --divider: rgba(255, 255, 255, 0.12);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
   --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.6);
   --backdrop: rgba(0, 0, 0, 0.55);
@@ -1229,22 +1233,23 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
 /* ---------- 卡片、清單 ---------- */
 .card {
   background: var(--surface); border-radius: var(--radius);
+  border: 1px solid var(--card-border);
   box-shadow: var(--shadow); padding: 16px; margin-bottom: 12px;
 }
 .card.glass {
   background: color-mix(in srgb, var(--surface) 72%, transparent);
   -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
-  border: 0.5px solid var(--glass-border);
+  border: 1px solid var(--card-border);
 }
 .section-title { font-size: 0.8rem; font-weight: 600; color: var(--text-2); margin: 20px 16px 6px; text-transform: uppercase; letter-spacing: 0.02em; }
-.list { background: var(--surface); border-radius: var(--radius); overflow: hidden; margin-bottom: 12px; box-shadow: var(--shadow); }
+.list { background: var(--surface); border-radius: var(--radius); border: 1px solid var(--card-border); overflow: hidden; margin-bottom: 12px; box-shadow: var(--shadow); }
 .row {
   position: relative; display: flex; align-items: center; gap: 12px;
   min-height: 52px; padding: 10px 16px; width: 100%; text-align: left;
   background: var(--surface);
 }
 .list > .row + .row::before, .list > * + .row::before, .row-sep::before {
-  content: ''; position: absolute; top: 0; left: 16px; right: 0; height: 0.5px; background: var(--sep);
+  content: ''; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--divider);
 }
 .row.with-icon + .row.with-icon::before { left: 64px; }
 button.row:active, a.row:active { background: var(--surface-2); }
@@ -1297,7 +1302,7 @@ a { color: inherit; text-decoration: none; }
 .btn-row { display: flex; gap: 10px; }
 
 .field { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 16px; position: relative; background: var(--surface); }
-.list > .field + .field::before { content: ''; position: absolute; top: 0; left: 16px; right: 0; height: 0.5px; background: var(--sep); }
+.list > .field + .field::before, .list > * + .field::before { content: ''; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--divider); }
 /* 標籤依文字寬度；放不下時（大字級、長選項）值會換到下一行並佔滿整列，而不是被裁掉 */
 .field { flex-wrap: wrap; column-gap: 12px; row-gap: 0; }
 .field label, .field .label { width: auto; min-width: 4.5em; max-width: 100%; flex: 0 0 auto; color: var(--text); }
@@ -1327,7 +1332,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
   text-align: right;
 }
 .input {
-  width: 100%; min-height: 46px; padding: 0 14px; border-radius: 12px; border: 0;
+  width: 100%; min-height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--card-border);
   background: var(--surface-2); outline: none; font-size: 1rem;
 }
 .input:focus { box-shadow: 0 0 0 2px var(--accent); }
@@ -1345,7 +1350,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 
 .segmented {
   position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
-  background: var(--surface-2); border-radius: 10px; padding: 2px; min-height: 36px;
+  background: var(--surface-2); border: 1px solid var(--card-border); border-radius: 10px; padding: 2px; min-height: 36px;
 }
 /* 分段控制後面緊接內容時，保留呼吸空間（最後一個子元素或加記一筆面板內的緊湊版不加） */
 .segmented:not(:last-child) { margin-bottom: 12px; }
@@ -1978,10 +1983,10 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 .day-head-all { display: inline-flex; align-items: center; gap: 2px; font-size: 0.85rem; font-weight: 600; color: var(--accent-text); min-height: 32px; }
 
 /* 需要你看一下：同一種樣式的列，沒事就整張不出現 */
-.attn-card { margin: var(--gap-m) 0 var(--gap-l); padding: 4px 14px 6px; border-radius: var(--radius); background: var(--surface); border: 0.5px solid var(--glass-border); box-shadow: var(--shadow); }
+.attn-card { margin: var(--gap-m) 0 var(--gap-l); padding: 4px 14px 6px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--card-border); box-shadow: var(--shadow); }
 .attn-title { padding: 10px 0 2px; font-size: 0.78rem; font-weight: 600; color: var(--text-2); letter-spacing: 0.02em; }
 .attn-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; text-align: left; color: var(--text); font-size: 0.95rem; }
-.attn-row + .attn-row, .attn-more { border-top: 0.5px solid var(--sep); }
+.attn-row + .attn-row, .attn-more { border-top: 1px solid var(--divider); }
 .attn-row.danger .attn-text { color: var(--danger); }
 .attn-row.warn .attn-text { color: var(--text); }
 .attn-ico { flex: none; width: 22px; display: grid; place-items: center; }
@@ -2014,7 +2019,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 .home-lower {
   margin: 26px 0 var(--gap-l); padding: 10px 10px 2px; border-radius: calc(var(--radius) + 6px);
   background: color-mix(in srgb, var(--text) 4.5%, transparent);
-  border: 0.5px solid var(--sep);
+  border: 1px solid var(--card-border);
 }
 .home-lower { overflow: hidden; }
 .home-lower:empty { display: none; }
@@ -2030,6 +2035,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 .tx-row { min-height: 64px; }
 .tx-amount { font-size: 1.05rem; font-weight: 600; }
 .swipe { position: relative; overflow: hidden; border-radius: var(--radius); margin-bottom: 8px; background: var(--surface-2); }
+.swipe:not(.flat) { border: 1px solid var(--card-border); }
 .swipe-content { position: relative; z-index: 1; background: var(--surface); border-radius: var(--radius); will-change: transform; touch-action: pan-y; }
 .swipe.flat { margin-bottom: 0; border-radius: 0; }
 .swipe.flat > .swipe-content { border-radius: 0; }
@@ -2047,12 +2053,12 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 .swipe[data-dir='r'] .swipe-action.right, .swipe[data-dir='l'] .swipe-action.left { visibility: hidden; }
 .swipe-action svg { width: 22px; height: 22px; }
 /* 包在 .list 裡的 SwipeRow：維持列與列之間的細分隔線 */
-.list > .swipe + .swipe > .swipe-content > .row::before { content: ''; position: absolute; top: 0; left: 16px; right: 0; height: 0.5px; background: var(--sep); }
+.list > .swipe + .swipe > .swipe-content > .row::before { content: ''; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--divider); }
 .list > .swipe + .swipe > .swipe-content > .row.with-icon::before { left: 58px; }
 /* 卡片型（預算／目標／心願／耐用品）：外殼承接卡片原本的間距與陰影，收合動畫才裁得到 */
 .swipe:has(> .swipe-content > .card) { margin-bottom: 12px; box-shadow: var(--shadow); }
 .swipe:has(> .swipe-content > .card) > .swipe-content { background: transparent; }
-.swipe:has(> .swipe-content > .card) > .swipe-content > .card { margin-bottom: 0; box-shadow: none; }
+.swipe:has(> .swipe-content > .card) > .swipe-content > .card { margin-bottom: 0; box-shadow: none; border: none; }
 /* 電腦滑鼠：停在可刪除的列上先偷看 14px 刪除邊，提示可以左滑 */
 @media (hover: hover) and (pointer: fine) {
   .swipe:not([data-active]):has(> .swipe-action.right:not(.neutral)) > .swipe-content { transition: transform 220ms var(--ease); }
@@ -2078,13 +2084,14 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
   position: fixed; z-index: 61; left: 0; right: 0; bottom: 0;
   max-width: 640px; margin: 0 auto; max-height: calc(100dvh - var(--safe-t) - 12px);
   display: flex; flex-direction: column;
-  background: var(--bg-elev); border-radius: 22px 22px 0 0;
+  background: var(--bg-elev); border-top: 1px solid var(--card-border); border-radius: 22px 22px 0 0;
   box-shadow: var(--shadow-lg);
   padding-bottom: var(--safe-b);
   animation: sheet-in 380ms var(--ease) both;
   will-change: transform;
 }
 :root[data-theme='light'] .sheet { background: var(--bg); --surface-2: #ffffff; --surface-3: #e5e5ea; }
+:root[data-theme='dark'] .sheet { background: var(--bg); }
 .sheet.closing { animation: sheet-out 200ms var(--ease) both; pointer-events: none; }
 .sheet.full { height: calc(100dvh - var(--safe-t) - 12px); }
 .sheet-grab { flex: none; padding: 8px 0 4px; touch-action: none; cursor: grab; }
