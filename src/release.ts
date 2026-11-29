@@ -10,4 +10,3 @@
 import rel from './release.json';
 
 export const FEATURE_RELEASE: string = rel.featureRelease;
-export const FEATURE_HEADLINE: string = rel.headline;

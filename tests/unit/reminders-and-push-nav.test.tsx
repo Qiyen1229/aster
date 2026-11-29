@@ -43,8 +43,13 @@ describe('RemindersSheet 收件匣通知預設摺疊', () => {
           <RemindersSheet open onClose={() => {}} />
         </MemoryRouter>,
       );
-      await new Promise((r) => setTimeout(r, 80));
     });
+    const deadline = Date.now() + 2000;
+    while (!(document.body.textContent ?? '').includes('收件匣有新項目（2 則）') && Date.now() < deadline) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 25));
+      });
+    }
 
     const textBefore = document.body.textContent ?? '';
     expect(textBefore).toContain('收件匣有新項目（2 則）');

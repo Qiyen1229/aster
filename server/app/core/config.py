@@ -45,7 +45,6 @@ class Settings(BaseSettings):
 
     # 財政部電子發票應用 API（手機條碼載具自動記帳）：需向財政部申請 AppID；自 112 年起僅受理通過 ISO 27001 等認證的企業組織
     einvoice_app_id: str = ""
-    einvoice_api_key: str = ""
     einvoice_api_base: str = "https://api.einvoice.nat.gov.tw"
 
     # ── AI 功能（OpenAI 相容的第三方模型；管理員共用一把 Key，每位使用者有日／週／月免費額度）──

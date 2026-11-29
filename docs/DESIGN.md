@@ -10,7 +10,7 @@
 
 | # | 假設 |
 |---|------|
-| A1 | 單一使用者、單一裝置；不做雲端同步（跨裝置靠 JSON 備份/還原）。 |
+| A1 | 本機優先（IndexedDB 為主真相來源），可選擇啟用多使用者帳號與端對端加密雲端同步（亦保留 JSON 備份/還原）。 |
 | A2 | 主幣別預設 TWD；金額以「該幣別 ISO 4217 最小單位整數」儲存（TWD/USD=2 位、JPY=0 位）。顯示小數位數另由設定控制。 |
 | A3 | 股價、股數、匯率、費率等「非貨幣金額」一律以 **decimal 字串** 儲存，運算用 `decimal.js`。美股允許碎股（股數有小數）。 |
 | A4 | 台股股票清單（代號/名稱/市場/產業/是否 ETF）由代理在每日首次請求時從 TWSE/TPEx OpenAPI 取得並快取；美股搜尋走 Yahoo 搜尋 API（經代理）。 |
@@ -56,7 +56,7 @@ Aster/
 │  └─ fonts/                 PDF 用中文字型子集
 ├─ scripts/
 │  ├─ gen-icons.mjs          SVG → 各尺寸 PNG + iOS splash（sharp）
-│  └─ gen-tw-holidays.mjs    更新台股休市日表
+│  └─ make-shortcuts.py      產生 iPhone 自動記帳捷徑檔
 ├─ assets/icon.svg           App 圖標原稿
 ├─ src/
 │  ├─ main.tsx / App.tsx
@@ -366,7 +366,7 @@ docker/
 │                        /proxy/ 反向代理到 quote-proxy（同源，免 CORS）
 ├─ docker-compose.yml    services: web(9122:9122)、quote-proxy(內部)、restart: unless-stopped、healthcheck
 ├─ .env.example          PROXY_ACCESS_TOKEN、TZ=Asia/Taipei
-└─ README-NAS.md         Synology / QNAP / Unraid 部署步驟、HTTPS 反向代理設定
+└─ docs/OPERATIONS.md    部署步驟、HTTPS 反向代理與維運設定
 ```
 
 > ⚠️ **重要平台限制（誠實說明）**：Service Worker 與「加入主畫面」完整 PWA 功能**只在 HTTPS 或 localhost 生效**。用 `http://NAS-IP:9122` 在 iPhone 開啟時：可以使用與加入主畫面，但**沒有離線、沒有更新提示、沒有推播、WebAuthn 也無法使用**。正式使用請在 NAS 上套 HTTPS（Synology 反向代理 + Let's Encrypt、或 Tailscale HTTPS / Cloudflare Tunnel），README 會附三種做法。

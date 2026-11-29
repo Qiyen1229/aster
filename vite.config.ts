@@ -38,6 +38,20 @@ function htmlVersion(): Plugin {
   return { name: 'aster-html-version', transformIndexHtml: { order: 'pre', handler: (html) => html.replaceAll('%APP_VERSION%', pkg.version) } };
 }
 
+/** 移除 VitePWA 自動注入的無版本號 manifest link，保留 index.html 內帶 ?v=%APP_VERSION% 的那一條 */
+function dedupeManifestLink(): Plugin {
+  return {
+    name: 'aster-dedupe-manifest',
+    enforce: 'post',
+    generateBundle(_opts, bundle) {
+      const asset = bundle['index.html'];
+      if (asset && asset.type === 'asset' && typeof asset.source === 'string') {
+        asset.source = asset.source.replace('<link rel="manifest" href="/manifest.webmanifest">', '');
+      }
+    },
+  };
+}
+
 /** 建置時輸出 /release.json：舊版 App 偵測到新版本時讀它，判斷這次更新有沒有新功能（「有新功能可用」提示） */
 function releaseJson(): Plugin {
   return { name: 'aster-release-json', generateBundle() { this.emitFile({ type: 'asset', fileName: 'release.json', source: JSON.stringify({ version: pkg.version, ...release }) }); } };
@@ -62,7 +76,7 @@ export default defineConfig({
         manualChunks(id: string) {
           if (!id.includes('node_modules')) return undefined;
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|@remix-run|use-sync-external-store|zustand)[\\/]/.test(id)) return 'vendor-react';
-          if (/[\\/]node_modules[\\/](dexie|dexie-react-hooks|decimal\.js|date-fns)[\\/]/.test(id)) return 'vendor-data';
+          if (/[\\/]node_modules[\\/](dexie|dexie-react-hooks|decimal\.js)[\\/]/.test(id)) return 'vendor-data';
           return undefined;
         },
       },
@@ -71,6 +85,7 @@ export default defineConfig({
   plugins: [
     asterProxy(),
     htmlVersion(),
+    dedupeManifestLink(),
     releaseJson(),
     react(),
     VitePWA({
@@ -111,6 +126,6 @@ export default defineConfig({
   ],
   test: {
     environment: 'node',
-    include: ['tests/**/*.test.ts'],
+    include: ['tests/**/*.test.{ts,tsx}'],
   },
 } as any);

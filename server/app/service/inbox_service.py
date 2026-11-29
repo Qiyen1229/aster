@@ -170,10 +170,6 @@ class InboxService:
         except IntegrityError:
             return False
 
-    def receive(self, user: User, token: InboxToken, body: HookItem) -> InboxItem | None:
-        item, _ = self.receive_with_status(user, token, body)
-        return item
-
     def receive_with_status(self, user: User, token: InboxToken, body: HookItem) -> tuple[InboxItem | None, str]:
         if is_noise_notification(body):
             return None, "noise"
@@ -233,10 +229,6 @@ class InboxService:
         token.use_count = (token.use_count or 0) + 1
         self.db.flush()
         return item, "created"
-
-    def items(self, user: User) -> list[InboxItem]:
-        rows, _ = self.items_with_meta(user)
-        return rows
 
     def items_with_meta(self, user: User) -> tuple[list[InboxItem], int]:
         now = utcnow()

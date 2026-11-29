@@ -96,10 +96,6 @@ def generate_temporary_password(length: int = 14) -> str:
             return pw
 
 
-def new_csrf_token() -> str:
-    return secrets.token_urlsafe(32)
-
-
 def create_email_verify_token(email: str, code: str) -> str:
     s = get_settings()
     secret = s.resolved_jwt_secret()

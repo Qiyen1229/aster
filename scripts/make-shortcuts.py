@@ -137,58 +137,14 @@ def dict_value(items: list[dict]) -> dict:
     return {"Value": {"WFDictionaryFieldValueItems": items}, "WFSerializationType": "WFDictionaryFieldValue"}
 
 
-def _show_hook_message(req_id: str) -> list[dict]:
-    """安全解析捷徑 HTTP 回應：先轉純文字再檢查是否為 JSON 物件，避免伺服器或代理回傳 HTML（RTF）時在「取得辭典值」崩潰。"""
-    resp_text_id, cond_id, msg_id = (str(uuid.uuid4()).upper() for _ in range(3))
-    return [
-        {"WFWorkflowActionIdentifier": "is.workflow.actions.gettext",
-         "WFWorkflowActionParameters": {
-             "UUID": resp_text_id,
-             "WFTextActionText": var_text(output(req_id, "URL 的內容")),
-         }},
-        {"WFWorkflowActionIdentifier": "is.workflow.actions.conditional",
-         "WFWorkflowActionParameters": {
-             "GroupingIdentifier": cond_id,
-             "WFCondition": 8,  # Begins With
-             "WFConditionalActionString": "{",
-             "WFControlFlowMode": 0,
-             "WFInput": variable(output(resp_text_id, "文字")),
-         }},
-        {"WFWorkflowActionIdentifier": "is.workflow.actions.getvalueforkey",
-         "WFWorkflowActionParameters": {
-             "UUID": msg_id,
-             "WFDictionaryKey": "message",
-             "WFInput": {"Value": output(resp_text_id, "文字"), "WFSerializationType": "WFTextTokenAttachment"},
-         }},
-        {"WFWorkflowActionIdentifier": "is.workflow.actions.showresult",
-         "WFWorkflowActionParameters": {"Text": var_text(output(msg_id, "字典值"))}},
-        {"WFWorkflowActionIdentifier": "is.workflow.actions.conditional",
-         "WFWorkflowActionParameters": {
-             "GroupingIdentifier": cond_id,
-             "WFControlFlowMode": 1,
-         }},
-        {"WFWorkflowActionIdentifier": "is.workflow.actions.showresult",
-         "WFWorkflowActionParameters": {
-             "Text": text("無法連線到 Aster 伺服器，請確認連結碼與網路是否正常"),
-         }},
-        {"WFWorkflowActionIdentifier": "is.workflow.actions.conditional",
-         "WFWorkflowActionParameters": {
-             "UUID": cond_id,
-             "GroupingIdentifier": cond_id,
-             "WFControlFlowMode": 2,
-         }},
-    ]
-
-
 def build(
     body: list[dict],
     extra_actions: list[dict] | None = None,
-    speak_result: bool = False,
     before: list[dict] | None = None,
     types: list[str] | None = None,
     triggers: list[dict] | None = None,
 ) -> dict:
-    """連結碼（匯入時填）→ 其他前置動作 → POST JSON → （Siri）唸出伺服器回覆"""
+    """連結碼（匯入時填）→ 其他前置動作 → POST JSON"""
     code_id, req_id = (str(uuid.uuid4()).upper() for _ in range(2))
     actions = [
         {"WFWorkflowActionIdentifier": "is.workflow.actions.gettext",
@@ -209,8 +165,6 @@ def build(
              "WFJSONValues": dict_value(body),
          }},
     ]
-    if speak_result:
-        actions += _show_hook_message(req_id)
     actions += extra_actions or []
     wf: dict = {
         "WFWorkflowClientVersion": "2607.0.1",

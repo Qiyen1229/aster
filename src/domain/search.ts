@@ -254,15 +254,3 @@ export function isAggregationQuestion(input: string): boolean {
 export function preferPlainSearch(input: string, q: ParsedSearch): boolean {
   return q.terms.some((t) => t.kind === 'num' || t.kind === 'range') && !isAggregationQuestion(input);
 }
-
-export interface AiSearchPlan {
-  keywords: string[];
-  category: string | null;
-  account: string | null;
-  tag: string | null;
-  type: 'expense' | 'income' | 'transfer' | null;
-  date_start: string | null;
-  date_end: string | null;
-  min: number | null;
-  max: number | null;
-}
