@@ -1,5 +1,5 @@
 /** 對話裡的「現金流預測」檢視卡：未來 N 天可動用的錢、最低點、哪天哪個帳戶會不夠付（和現金流頁同一套算法） */
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { currencyInfo, formatMoney } from '@/domain/money';
 import { todayKey } from '@/domain/period';
@@ -7,7 +7,7 @@ import { buildCashflow, type CashflowData } from '@/services/cashflow';
 import { chartTheme, useChartTheme } from '@/features/reports/chart-theme';
 import type { ViewSpec } from '@/domain/agent/plan';
 
-const EChart = lazy(() => import('@/features/reports/EChart'));
+import EChart from '@/features/reports/LazyEChart';
 const short = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
 
 export function CashflowView({ params, refreshKey }: { params: ViewSpec['params']; refreshKey?: string }) {

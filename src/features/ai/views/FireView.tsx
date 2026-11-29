@@ -3,7 +3,7 @@
  * 兩根拉桿（退休年齡、每年可存）只影響這張卡，隨時重算、不改你的設定；沒有任何 AI 呼叫。
  * 傳入 params 時（例如「如果 55 歲退休」）拉桿從那個值開始。
  */
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { simulateFire } from '@/domain/fire';
@@ -13,7 +13,7 @@ import { useSettings } from '@/stores/settings';
 import { chartTheme, useChartTheme } from '@/features/reports/chart-theme';
 import type { ViewSpec } from '@/domain/agent/plan';
 
-const EChart = lazy(() => import('@/features/reports/EChart'));
+import EChart from '@/features/reports/LazyEChart';
 
 export function FireView({ params, refreshKey }: { params: ViewSpec['params']; refreshKey?: string }) {
   const navigate = useNavigate();

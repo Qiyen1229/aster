@@ -34,10 +34,7 @@ export async function saveBudget(input: BudgetInput, id?: string): Promise<strin
 }
 
 export async function deleteBudget(id: string) {
-  await db.transaction('rw', [db.budgets, db.budget_periods], async () => {
-    await db.budgets.delete(id);
-    await db.budget_periods.where('budgetId').equals(id).delete();
-  });
+  await db.budgets.delete(id);
 }
 
 /** 預算是否涵蓋這筆帳目 */

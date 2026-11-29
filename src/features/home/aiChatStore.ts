@@ -48,7 +48,3 @@ export const useChat = create<ChatState>((set) => ({
   patch: (id, p) => set((s) => ({ msgs: s.msgs.map((m) => (m.id === id ? ({ ...m, ...p } as Msg) : m)) })),
   clear: () => set({ msgs: [], lastQuery: undefined, lastBooked: undefined }),
 }));
-
-
-/** 開啟對話視窗（輸入框會自動取得焦點） */
-export const openAiChat = () => useChat.getState().setOpen(true);

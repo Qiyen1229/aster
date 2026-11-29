@@ -2,7 +2,7 @@
  * 資金流向桑基圖：錢從哪裡來、流到哪裡去（收入來源 → 總收入 → 必要／非必要／投資／淨儲蓄 → 分類／帳戶）。
  * 資料轉換在 domain/sankey.ts；這裡只負責排版與互動：切換「主分類／含子分類」、調整哪些主分類算必要支出、點分類看明細。
  */
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import type { Account, Category, Transaction } from '@/db/types';
 import { buildSankey, DEFAULT_ESSENTIAL_MAIN_IDS } from '@/domain/sankey';
 import { formatMoney } from '@/domain/money';
@@ -12,7 +12,7 @@ import { CatIcon, Icon } from '@/ui/Icon';
 import { Sheet } from '@/ui/Sheet';
 import { chartTheme, useChartTheme } from './chart-theme';
 
-const EChart = lazy(() => import('./EChart'));
+import EChart from './LazyEChart';
 
 const escHtml = (v: unknown) =>
   String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');

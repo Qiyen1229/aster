@@ -23,9 +23,6 @@ export interface CreditCardInfo {
 }
 
 export interface BrokerageInfo {
-  feeDiscountDec: string;
-  minFeeMinor: number;
-  oddLotMinFeeMinor: number;
   settlementAccountId?: string;
 }
 
@@ -275,7 +272,6 @@ export interface Installment extends BaseRow {
 
 export interface Person extends BaseRow {
   name: string;
-  avatar?: string;
 }
 
 export interface Debt extends BaseRow {

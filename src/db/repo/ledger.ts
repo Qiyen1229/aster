@@ -463,28 +463,6 @@ export async function restoreTransactions(ids: string[]): Promise<void> {
   });
 }
 
-/** 批次修改（分類、帳戶、日期…）；帳戶變更時一併搬移餘額影響 */
-export async function batchUpdate(ids: string[], patch: Partial<Pick<Transaction, 'categoryId' | 'accountId' | 'date' | 'projectId' | 'tagIds'>>): Promise<void> {
-  await db.transaction('rw', db.transactions, db.accounts, db.durables, async () => {
-    for (const id of ids) {
-      const tx = await db.transactions.get(id);
-      if (!tx || tx.deletedAt || tx.transferId) continue;
-      if (patch.accountId && patch.accountId !== tx.accountId) {
-        const [from, to] = await Promise.all([db.accounts.get(tx.accountId), db.accounts.get(patch.accountId)]);
-        // 跨幣別帳戶間批次搬移會改變金額語意，跳過以保資料正確
-        if (!from || !to || from.currency !== to.currency) continue;
-        await bump(tx.accountId, -txEffect(tx));
-        await bump(patch.accountId, txEffect(tx));
-      }
-      const tsNow = Date.now();
-      await db.transactions.update(id, { ...patch, updatedAt: tsNow });
-      if (patch.date && patch.date !== tx.date) {
-        await db.durables.where('txId').equals(id).filter((d) => !d.deletedAt).modify({ purchaseDate: patch.date, updatedAt: tsNow });
-      }
-    }
-  });
-}
-
 // ───────────── 轉帳 ─────────────
 
 export interface TransferInput {

@@ -64,7 +64,7 @@ export interface AgentOpLog {
 }
 
 /** 執行與還原都會動到的資料表（同一個 Dexie 交易） */
-const txTables = () => [db.transactions, db.transfers, db.accounts, db.attachments, db.durables, db.budgets, db.budget_periods, db.recurring_rules, db.goals, db.rules,
+const txTables = () => [db.transactions, db.transfers, db.accounts, db.attachments, db.durables, db.budgets, db.recurring_rules, db.goals, db.rules,
   db.debts, db.people, db.stocks, db.stock_trades, db.settings, db.meta, db.categories, db.projects, db.tags, db.wishes, db.installments, db.dividends, db.watchlist, db.exchange_rates, db.templates];
 
 const settingsRevision = () => {
@@ -73,7 +73,7 @@ const settingsRevision = () => {
 };
 
 async function stateRevision(): Promise<string> {
-  const tables = txTables().filter((t) => !['meta', 'attachments', 'budget_periods'].includes(t.name));
+  const tables = txTables().filter((t) => !['meta', 'attachments'].includes(t.name));
   const rows = await Promise.all(tables.map(async (t) => [t.name, await t.toArray()]));
   const digest = await Dexie.waitFor(crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(rows))));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');

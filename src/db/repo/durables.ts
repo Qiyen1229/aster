@@ -27,10 +27,6 @@ export async function deleteDurable(id: string) {
   await db.durables.update(id, { deletedAt: now(), updatedAt: now() });
 }
 
-export async function restoreDurable(id: string) {
-  await db.durables.update(id, { deletedAt: null, updatedAt: now() });
-}
-
 /** 用了一次（只有開啟「追蹤使用次數」的物品） */
 export async function addUse(id: string, n = 1) {
   const d = await db.durables.get(id);

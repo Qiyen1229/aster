@@ -1785,8 +1785,6 @@ export async function confirmInboxEntry(entry: InboxEntry, opts: ConfirmInboxEnt
   return { ...res, decisionId: entry.decisionId };
 }
 
-export const bookSingleEntry = confirmInboxEntry;
-
 /** 略過收件匣項目並記錄明確的原因回饋訊號（非交易／重複／忽略） */
 export async function skipInboxEntry(
   entry: InboxEntry,

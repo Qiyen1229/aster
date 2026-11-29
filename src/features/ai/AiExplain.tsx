@@ -11,9 +11,8 @@ import { useCategories } from '@/app/hooks';
 import { periodToAi } from '@/domain/aisummary';
 import { currencyInfo } from '@/domain/money';
 import { todayKey, type DateKey } from '@/domain/period';
-import { aiExplain, aiInsights, quotaLabel, type AiQuota, type InsightsValue } from '@/services/ai';
+import { aiInsights, quotaLabel, type AiQuota, type InsightsValue } from '@/services/ai';
 import { loadSummary, summaryRange, summaryTitle, type SummaryUnit } from '@/services/summary';
-import { AUTH_ENABLED } from '@/stores/auth';
 import { useSettings } from '@/stores/settings';
 import { Hint } from '@/ui/Hint';
 
@@ -61,15 +60,6 @@ function ExplainShell({ title, hint, offHint, runLabel, run, resetKey, margin, f
         </div>
       )}
     </section>
-  );
-}
-
-export function AiExplainCard({ subject, build, hint }: { subject: string; build: () => Promise<object>; hint?: string }) {
-  if (!AUTH_ENABLED) return null;
-  const text = hint ?? '讓 Cilo 用幾句話說明重點與建議。';
-  return (
-    <ExplainShell title={<><AiMark /> Cilo 解說</>} hint={`${text}同樣的資料結果會快取，不會重複扣額度。`} offHint={text} runLabel="請 Cilo 解說"
-      resetKey={subject} margin="bottom" footer="Cilo 的解說僅供參考。" run={async (force) => aiExplain(subject, await build(), force)} />
   );
 }
 

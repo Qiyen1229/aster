@@ -1,10 +1,10 @@
 /**
- * IndexedDB 結構（Dexie）。版本 1 即建立全部資料表，後續階段只加功能、不改結構；
- * 若未來需要變更索引，新增 db.version(n).stores(...).upgrade(...)，切勿修改已發布的版本。
+ * IndexedDB 結構（Dexie）。
+ * 若需要變更索引或刪除廢棄資料表，請新增 db.version(n).stores(...)，切勿修改已發布的歷史版本。
  */
 import Dexie, { type Table } from 'dexie';
 import type {
-  Account, AppErrorLog, Attachment, AutoDecision, Budget, CategoryRule, BudgetPeriod, Category, Debt, Dividend, Durable, ExchangeRate, FeedbackSignal, Goal,
+  Account, AppErrorLog, Attachment, AutoDecision, Budget, CategoryRule, Category, Debt, Dividend, Durable, ExchangeRate, FeedbackSignal, Goal,
   Installment, MerchantAlias, Person, PortfolioSnapshot, PriceCache, PriceHistory, Project, RecurringRule,
   Reminder, SavedFilter, SettingRow, Stock, StockTrade, Tag, Template, Transaction, Transfer, WatchItem, Wish,
 } from './types';
@@ -18,7 +18,6 @@ export class AsterDB extends Dexie {
   attachments!: Table<Attachment, string>;
   templates!: Table<Template, string>;
   budgets!: Table<Budget, string>;
-  budget_periods!: Table<BudgetPeriod, string>;
   projects!: Table<Project, string>;
   tags!: Table<Tag, string>;
   saved_filters!: Table<SavedFilter, string>;
@@ -119,6 +118,10 @@ export class AsterDB extends Dexie {
       auto_decisions: 'id, ts, source, sourceEventId, txId, inboxItemId, outcome, parserVersion',
       feedback_signals: 'id, ts, decisionId, ruleId, signalType, field',
       merchant_aliases: 'id, rawKey, alias, updatedAt',
+    });
+    // v9：移除已改為即時計算的廢棄 budget_periods 資料表
+    this.version(9).stores({
+      budget_periods: null,
     });
     this.use(syncTracking);
   }

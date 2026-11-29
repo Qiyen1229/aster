@@ -34,13 +34,6 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
   );
 }
 
-/** 使用目前設定（小數位、千分位、隱藏金額）格式化 */
-export function useMoneyFormat() {
-  const { decimals, thousands, hideAmounts } = useSettings();
-  return (minor: number, currency: string, opts: FormatOptions = {}) =>
-    hideAmounts ? '••••' : formatMoney(minor, currency, { decimals, thousands, ...opts });
-}
-
 const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** 數字滾動動畫（整數插值＋滾輪脈衝回饋，最終值保證精確） */
@@ -85,12 +78,13 @@ export function Amount({ minor, currency, tone, animate, opts, className = '' }:
   opts?: FormatOptions;
   className?: string;
 }) {
-  const fmt = useMoneyFormat();
+  const { decimals, thousands, hideAmounts } = useSettings();
   const { value: shown, dir } = useAnimatedInt(minor, animate ? 420 : 0);
   const value = animate ? shown : minor;
   const t = tone === 'auto' ? (minor > 0 ? 'pos' : minor < 0 ? 'neg' : '') : tone === 'none' || !tone ? '' : tone;
   const animCls = animate && dir ? ` amount-tick-${dir}` : '';
-  return <span className={`amount ${t}${animCls} ${className}`}>{fmt(value, currency, opts)}</span>;
+  const text = hideAmounts ? '••••' : formatMoney(value, currency, { decimals, thousands, ...opts });
+  return <span className={`amount ${t}${animCls} ${className}`}>{text}</span>;
 }
 
 export function EmptyState({ emoji, title, text, action }: { emoji: string; title: string; text?: ReactNode; action?: ReactNode }) {

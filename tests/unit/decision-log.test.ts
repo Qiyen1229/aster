@@ -105,7 +105,7 @@ describe('DecisionLog & Rule Lifecycle (Wave 1A)', () => {
 
       const v8 = new AsterDB(upgradeDbName);
       await v8.open();
-      expect(v8.verno).toBe(8);
+      expect(v8.verno).toBeGreaterThanOrEqual(8);
       const legacy = await v8.rules.get('legacy-rule-1');
       expect(legacy).toBeDefined();
       expect(legacy?.status).toBeUndefined();

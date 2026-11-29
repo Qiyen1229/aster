@@ -97,7 +97,7 @@ describe('中／低優先稽核修復驗證 (#11-#13, #28-#31)', () => {
     expect(report.variances[0].reason).not.toBe('refund');
   });
 
-  it('#29 deleteBudget 會在單一交易中同時刪除 budgets 與 budget_periods', async () => {
+  it('#29 deleteBudget 會刪除 budgets 中的對應預算', async () => {
     const bid = await saveBudget({
       name: '餐飲預算',
       periodType: 'month',
@@ -110,10 +110,8 @@ describe('中／低優先稽核修復驗證 (#11-#13, #28-#31)', () => {
       alertPercents: [80],
       active: 1,
     });
-    await db.budget_periods.add({ id: 'bp1', budgetId: bid, periodKey: '2026-11', limitMinor: 100000, rolloverMinor: 0, spentMinor: 0, updatedAt: 1 } as never);
     await deleteBudget(bid);
     expect(await db.budgets.get(bid)).toBeUndefined();
-    expect(await db.budget_periods.where('budgetId').equals(bid).count()).toBe(0);
   });
 
   it('#30 scaleMinor 使用 BigInt 精確四捨五入', () => {

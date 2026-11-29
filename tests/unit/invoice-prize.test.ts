@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { drawSchedule, invoiceDigits, matchInvoice, parsePrizeRss, periodLabel, periodOf, periodRange, type PrizeDraw } from '@/domain/invoice-prize';
+import { drawSchedule, invoiceDigits, matchInvoice, parsePrizeRss, periodLabel, periodRange, type PrizeDraw } from '@/domain/invoice-prize';
 
 const draw: PrizeDraw = { period: '2026-07', label: '', special: '89996565', grand: '91098182', firsts: ['54348835', '44991397', '06595111'], extraSixth: [] };
 
 describe('統一發票對獎', () => {
   it('期別：單雙月合併，標籤用民國年', () => {
-    expect(periodOf('2026-07-15')).toBe('2026-07');
-    expect(periodOf('2026-08-31')).toBe('2026-07');
-    expect(periodOf('2026-01-01')).toBe('2026-01');
-    expect(periodOf('2026-12-31')).toBe('2026-11');
     expect(periodLabel('2026-07')).toBe('115 年 07～08 月');
     expect(periodRange('2026-07')).toEqual({ start: '2026-07-01', end: '2026-08-31' });
     expect(periodRange('2028-01')).toEqual({ start: '2028-01-01', end: '2028-02-29' });

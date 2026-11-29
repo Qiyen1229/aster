@@ -12,15 +12,6 @@ import { CustomDateInput, CustomSelect, type SelectOption } from './CustomSelect
 
 export { CustomDateInput, CustomSelect, type SelectOption };
 
-export function FieldRow({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
-  return (
-    <div className="field" title={hint}>
-      <span className="label">{label}</span>
-      {children}
-    </div>
-  );
-}
-
 export function TextField({ label, value, onChange, placeholder, maxLength = 60, type = 'text', inputMode }: {
   label: string; value: string; onChange: (v: string) => void; placeholder?: string; maxLength?: number; type?: string; inputMode?: 'decimal' | 'numeric' | 'text';
 }) {

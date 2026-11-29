@@ -45,13 +45,6 @@ export interface PrizeHit {
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** 日期（YYYY-MM-DD）所屬的發票期別，回傳第一個月 YYYY-MM */
-export function periodOf(date: string): string {
-  const y = Number(date.slice(0, 4));
-  const m = Number(date.slice(5, 7));
-  return `${y}-${pad(m % 2 === 1 ? m : m - 1)}`;
-}
-
 export function periodLabel(period: string): string {
   const y = Number(period.slice(0, 4));
   const m = Number(period.slice(5, 7));

@@ -4,7 +4,7 @@
  * 配置圓餅（個股／產業／市場／幣別）、資產與損益曲線（每日快照）、持股列表、損益排行、已出清、免責聲明。
  */
 import { ExplainButton } from '@/ui/Explain';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { MARKET_STATE_LABEL, marketState } from '@/domain/invest/market-hours';
@@ -25,7 +25,7 @@ import { MARKET_LABEL } from './StockSearch';
 import { TradeSheet } from './TradeSheet';
 import { useScreenDetail } from '@/stores/screenContext';
 
-const EChart = lazy(() => import('../reports/EChart'));
+import EChart from '../reports/LazyEChart';
 
 export const pct = (v: number) => {
   if (!Number.isFinite(v)) return '—';

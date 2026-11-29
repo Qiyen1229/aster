@@ -16,7 +16,7 @@ export const OUTBOX = 'sync_outbox';
 
 /** 需跨裝置同步的資料表（含壓縮後的收據照片 attachments；單筆超過 250KB 會由同步引擎安全略過） */
 export const SYNCED_TABLES = [
-  'accounts', 'categories', 'transactions', 'transfers', 'templates', 'budgets', 'budget_periods', 'projects', 'tags',
+  'accounts', 'categories', 'transactions', 'transfers', 'templates', 'budgets', 'projects', 'tags',
   'saved_filters', 'recurring_rules', 'installments', 'people', 'debts', 'goals', 'exchange_rates', 'stocks',
   'stock_trades', 'dividends', 'watchlist', 'portfolio_snapshots', 'wishes', 'durables', 'settings', 'rules', 'attachments',
 ] as const;

@@ -4,7 +4,7 @@ import { db } from '@/db/schema';
 import { buildDefaultCategories } from '@/db/seed/categories';
 import { addAccount, recomputeBalances } from '@/db/repo/accounts';
 import {
-  addTransaction, addTransfer, batchUpdate, deleteTransactions, deleteTransfers, listLedger,
+  addTransaction, addTransfer, deleteTransactions, deleteTransfers, listLedger,
   restoreTransactions, restoreTransfers, updateTransaction,
 } from '@/db/repo/ledger';
 import { totals } from '@/domain/ledger';
@@ -73,16 +73,6 @@ describe('ledger repo：帳目與餘額一致性', () => {
     await addTransaction({ ...base, type: 'adjust', accountId: a.id, categoryId: 'sys-adjust', amountMinor: -300 });
     expect(await bal(a.id)).toBe(700);
     expect(totals(await db.transactions.toArray()).count).toBe(0);
-  });
-
-  it('批次改帳戶搬移餘額', async () => {
-    const a = await acc('A', 0);
-    const b = await acc('B', 0);
-    const t1 = await addTransaction({ ...base, type: 'expense', accountId: a.id, categoryId: 'exp-food', amountMinor: 100 });
-    const t2 = await addTransaction({ ...base, type: 'expense', accountId: a.id, categoryId: 'exp-food', amountMinor: 200 });
-    await batchUpdate([t1.id, t2.id], { accountId: b.id, categoryId: 'exp-transport' });
-    expect([await bal(a.id), await bal(b.id)]).toEqual([0, -300]);
-    expect((await db.transactions.get(t1.id))!.categoryId).toBe('exp-transport');
   });
 
   it('非主幣別帳戶缺少對主幣別匯率時拋出明確錯誤，不靜默以 1:1 計', async () => {

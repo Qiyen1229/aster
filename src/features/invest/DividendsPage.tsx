@@ -20,12 +20,12 @@ import { AccountField, AmountField, DateField, SelectField, SwitchField } from '
 import { Icon } from '@/ui/Icon';
 import { Sheet } from '@/ui/Sheet';
 import { SwipeRow } from '@/ui/SwipeRow';
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { dividendCalendar } from '@/domain/dividend-calendar';
 import { usePortfolio } from '@/services/portfolio';
 import { chartTheme, useChartTheme } from '../reports/chart-theme';
 
-const EChart = lazy(() => import('../reports/EChart'));
+import EChart from '../reports/LazyEChart';
 
 /**
  * 股利行事曆：1～12 月已領（實心）與預估（淡色）堆疊長條圖，點月份看明細。

@@ -8,7 +8,7 @@
  * 預計期末花費沿用 domain/budget.projectSpend（有歷史就參考過去各期同一天之後的花費節奏）。
  * 每個預警附白話說明：預計哪天用完、每天最多還能花多少才守得住。
  */
-import { eachDay, fromDateKey, addDays, type DateKey, type Range } from './period';
+import { eachDay, addDays, type DateKey, type Range } from './period';
 
 export type WarnLevel = 'early' | 'critical' | 'over';
 
@@ -90,6 +90,3 @@ export function forecastAll(items: BudgetLite[], fmt: (minor: number) => string)
     .filter((w): w is BudgetWarning => !!w)
     .sort((a, b) => LEVEL_RANK[a.level] - LEVEL_RANK[b.level] || b.projected / b.limit - a.projected / a.limit);
 }
-
-/** 期間內剩幾天（含今天以外）——給 UI 顯示用 */
-export const daysUntil = (from: DateKey, to: DateKey) => Math.round((fromDateKey(to).getTime() - fromDateKey(from).getTime()) / 86400000);

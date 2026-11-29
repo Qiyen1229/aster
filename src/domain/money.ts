@@ -64,13 +64,6 @@ export function fromMinor(minor: number, currency: string): Decimal {
   return new Decimal(minor).div(Decimal.pow(10, currencyInfo(currency).exp));
 }
 
-/** 整數加總（每一步都檢查安全整數） */
-export function sumMinor(values: Iterable<number>): number {
-  let total = 0;
-  for (const v of values) total = assertSafe(total + v);
-  return total;
-}
-
 /**
  * 跨幣別換算：minor(from) × rate → minor(to)。
  * rate 的意義：1 單位 from = rate 單位 to。

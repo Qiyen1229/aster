@@ -11,7 +11,7 @@ import Decimal from 'decimal.js';
 import { db, uid } from '../schema';
 import type { Dividend, Stock, StockTrade, WatchItem } from '../types';
 import { addTransaction, deleteTransactions, restoreTransactions } from './ledger';
-import { currencyInfo, toMinor } from '@/domain/money';
+import { toMinor } from '@/domain/money';
 import type { StockMeta } from '@/services/quotes/search';
 import { getSetting } from './settings';
 import { getRate } from '@/services/fx';
@@ -265,5 +265,3 @@ export async function checkPriceAlerts(): Promise<{ id: string; title: string; b
   }
   return hits;
 }
-
-export const stockUnit = (s: Pick<Stock, 'currency'>) => Decimal.pow(10, currencyInfo(s.currency).exp);

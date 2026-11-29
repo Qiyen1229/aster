@@ -2,9 +2,7 @@
  * 開啟 App 時的補算任務（不阻塞首屏；網路類與本機類並行，較重的偵測排在瀏覽器閒置時一個接一個做）：
  *  ① 週期帳目到期展開 ② 分期期數入帳 ③ 匯率（>12h）④ 股價更新 ⑤ 到價提醒
  *  ⑥ 每日快照補齊 ⑦ 本地提醒（帳單、預算、訂閱、備份、週報／月報）⑧ 電子發票載具 ⑨ 收件匣
- * 盤中且畫面可見時，每 N 秒自動刷新股價（useQuoteAutoRefresh）。
  */
-import { useEffect } from 'react';
 import { db } from '@/db/schema';
 import { processInstallments, processRecurring } from '@/db/repo/plan';
 import { checkPriceAlerts } from '@/db/repo/invest';
@@ -193,21 +191,4 @@ export function startAutoRefresh(): () => void {
   const id = setInterval(() => void tick(), 5000);
   document.addEventListener('visibilitychange', onVis);
   return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVis); };
-}
-
-/** 盤中自動刷新（hook 版本） */
-export function useQuoteAutoRefresh() {
-  const sec = useSettings((s) => s.quote.refreshSec);
-  useEffect(() => {
-    if (!sec || sec < 15) return;
-    const tick = async () => {
-      if (document.visibilityState !== 'visible' || !navigator.onLine) return;
-      const stocks = await trackedStocks();
-      if (stocks.some((s) => marketState(s.market) === 'open')) await updateAllQuotes({ silent: true });
-    };
-    const id = setInterval(() => void tick(), sec * 1000);
-    const onVis = () => { if (document.visibilityState === 'visible') void tick(); };
-    document.addEventListener('visibilitychange', onVis);
-    return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVis); };
-  }, [sec]);
 }

@@ -2,7 +2,7 @@
  * 財務自由試算：以目前淨資產、近 12 個月收支（可手動覆蓋）與報酬假設，跑 1,000 次蒙地卡羅模擬。
  */
 import { ExplainButton } from '@/ui/Explain';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { currencyInfo, formatMoney, fromMinor, toMinor } from '@/domain/money';
@@ -14,7 +14,7 @@ import { EmptyState, SkeletonRows } from '@/ui/controls';
 import { Icon } from '@/ui/Icon';
 import { chartTheme, useChartTheme } from './chart-theme';
 
-const EChart = lazy(() => import('./EChart'));
+import EChart from './LazyEChart';
 
 function NumField({ label, value, onChange, suffix }: { label: string; value: number; onChange: (v: number) => void; suffix?: string; step?: number }) {
   const id = `fire-${label}`;

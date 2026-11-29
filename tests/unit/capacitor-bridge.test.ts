@@ -234,10 +234,9 @@ describe('Capacitor 原生橋接與 Web 雙路徑', () => {
   });
 
   it('haptics: 原生環境呼叫 @capacitor/haptics，Web 環境呼叫 navigator.vibrate', async () => {
-    const { haptic, isHapticsSupported, PATTERNS } = await import('@/services/haptics');
+    const { haptic, PATTERNS } = await import('@/services/haptics');
 
     mockState.isNative = true;
-    expect(isHapticsSupported()).toBe(true);
     haptic('light');
     haptic('success');
     expect(mockState.hapticImpact).toHaveBeenCalledWith({ style: 'LIGHT' });

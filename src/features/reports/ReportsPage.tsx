@@ -7,7 +7,7 @@
  *  - 比較：本期 vs 上期、本期 vs 去年同期
  *  - 年度回顧、列印／PDF
  */
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { useScreenDetail } from '@/stores/screenContext';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -29,7 +29,7 @@ import { LedgerRow } from '../ledger/LedgerRow';
 import { chartTheme, useChartTheme } from './chart-theme';
 import { SankeyCard } from './SankeyCard';
 
-const EChart = lazy(() => import('./EChart'));
+import EChart from './LazyEChart';
 
 interface RFilter { accountIds: string[]; projectIds: string[]; tagIds: string[]; currencies: string[] }
 

@@ -6,6 +6,7 @@
  * - 同日多杯保護：時間間隔 > 30 分鐘或具有同日多筆消費習慣者，不判為 strong 封鎖
  */
 import { fromDateKey } from './period';
+import { normalizeMerchantAlias } from './merchantAlias';
 
 export interface DupCandidate {
   id: string;
@@ -79,9 +80,10 @@ const CHAIN_ALIASES: [RegExp, string][] = [
   [/momo購物|富邦momo/gi, 'momo'],
 ];
 
-/** 比對用的店名：套用中英文別名，並去掉空白、數字、標點與通用字 */
+/** 比對用的店名：先經 merchantAlias 剝除金流前綴與門市尾碼，再套用中英文別名並去掉空白、數字、標點與通用字 */
 export function normalizeShop(s: string): string {
-  let out = s.toLowerCase();
+  const { alias } = normalizeMerchantAlias(s);
+  let out = (alias || s).toLowerCase();
   for (const [re, canonical] of CHAIN_ALIASES) out = out.replace(re, canonical);
   return out.replace(NOISE, '');
 }

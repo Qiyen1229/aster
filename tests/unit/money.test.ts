@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allocate, convertMinor, formatMoney, fromMinor, sumMinor, toMinor } from '@/domain/money';
+import { allocate, convertMinor, formatMoney, fromMinor, toMinor } from '@/domain/money';
 
 describe('money', () => {
   it('toMinor 依幣別精度轉整數並四捨五入', () => {
@@ -12,10 +12,6 @@ describe('money', () => {
   it('fromMinor 還原', () => {
     expect(fromMinor(123456, 'TWD').toString()).toBe('1234.56');
     expect(fromMinor(1500, 'JPY').toString()).toBe('1500');
-  });
-  it('sumMinor 拒絕超出安全整數', () => {
-    expect(sumMinor([1, 2, 3])).toBe(6);
-    expect(() => sumMinor([Number.MAX_SAFE_INTEGER, 1])).toThrow();
   });
   it('convertMinor：USD 10.00 × 32.15 = TWD 321.50', () => {
     expect(convertMinor(1000, 'USD', 'TWD', '32.15')).toBe(32150);

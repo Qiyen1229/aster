@@ -50,12 +50,6 @@ export function dividendTaxOf(totalDividend: number, p: TaxParams): { tax: numbe
 export const incrementalTax = (otherDividend: number, gross: number, p: TaxParams): number =>
   dividendTaxOf(otherDividend + gross, p).tax - dividendTaxOf(otherDividend, p).tax;
 
-/** 邊際稅率（依綜合所得淨額加上全年股利落在哪一級） */
-export function marginalRate(income: number, p: TaxParams): number {
-  for (const b of p.brackets) if (income <= b.upTo) return b.rate;
-  return p.brackets[p.brackets.length - 1].rate;
-}
-
 export interface TradeCosts { sellFee: number; sellTax: number; buyFee: number }
 
 export interface DivAnalysis {

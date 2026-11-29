@@ -400,6 +400,3 @@ export function detectInsights(input: DetectInput, dismissed: ReadonlySet<string
   const rank = (f: Finding) => (f.severity === 'warn' ? 0 : 1);
   return all.filter((f) => !dismissed.has(f.id)).sort((a, b) => rank(a) - rank(b) || b.amountMinor - a.amountMinor);
 }
-
-/** 訂閱的年化總額（只算「新發現」的那幾項，給摘要用） */
-export const yearlyOf = (f: Finding) => (f.subscription ? f.subscription.amountMinor * PER_YEAR[f.subscription.period] : 0);

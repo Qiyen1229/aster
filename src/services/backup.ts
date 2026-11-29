@@ -133,7 +133,7 @@ function validateRows(data: unknown): asserts data is BackupRows {
     rules: ['keyword', 'match', 'kind', 'categoryId', 'enabled', 'priority'],
     attachments: ['transactionId', 'blob', 'thumb', 'mime'],
     settings: ['value'], templates: ['name', 'payload'], projects: ['name', 'status', 'currency', 'start'], tags: ['name'],
-    people: ['name'], saved_filters: ['name', 'filter'], budget_periods: ['budgetId', 'start', 'end', 'limitMinor', 'spentMinor', 'carryOverMinor'],
+    people: ['name'], saved_filters: ['name', 'filter'],
     exchange_rates: ['base', 'quote', 'rateDec', 'updatedAt'], price_cache: ['stockId', 'priceDec', 'updatedAt'],
     price_history: ['stockId', 'date', 'closeDec'], portfolio_snapshots: ['date', 'netWorthMinor', 'byAccount', 'byStock'],
     watchlist: ['stockId', 'alerts'], reminders: ['kind', 'dueAt', 'title'],

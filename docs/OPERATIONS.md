@@ -36,16 +36,16 @@ sudo docker exec -t <postgres 容器名> pg_dump -U clure -Fc clure > aster-$(da
 
 1. **先停 API**，避免還原時還有人在寫入：
    ```bash
-   sudo docker compose -p aster stop api
+   sudo docker compose -p clure stop api
    ```
 2. 驗證備份檔，然後還原（原本的資料庫會另存為 `clure.db.before-restore`；`--entrypoint` 是因為 api 容器的預設進入點會直接啟動伺服器）：
    ```bash
-   sudo docker compose -p aster run --rm --no-deps --entrypoint /opt/venv/bin/python api -m app.cli verify-backup /data/backups/aster-20261031-030000.db.gz
-   sudo docker compose -p aster run --rm --no-deps --entrypoint /opt/venv/bin/python api -m app.cli restore /data/backups/aster-20261031-030000.db.gz --yes
+   sudo docker compose -p clure run --rm --no-deps --entrypoint /opt/venv/bin/python api -m app.cli verify-backup /data/backups/aster-20261031-030000.db.gz
+   sudo docker compose -p clure run --rm --no-deps --entrypoint /opt/venv/bin/python api -m app.cli restore /data/backups/aster-20261031-030000.db.gz --yes
    ```
 3. 啟動 API，確認就緒：
    ```bash
-   sudo docker compose -p aster up -d
+   sudo docker compose -p clure up -d
    curl -s http://127.0.0.1:9122/api/health/ready
    ```
 4. 各裝置打開 App 會自動與伺服器同步；裝置上多出來的資料會重新上傳，不會遺失。
@@ -54,9 +54,9 @@ sudo docker exec -t <postgres 容器名> pg_dump -U clure -Fc clure > aster-$(da
 
 ## 3. 升級與回復
 
-- 升級：把新的 `aster-nas.zip` 傳到 NAS，`unzip -o` 覆蓋後 `sudo docker compose -p aster up -d`；前端自動重新建置，後端自動套用資料庫遷移。
+- 升級：把新的 `aster-nas.zip` 傳到主機（`PVE VM 106`），`unzip -o` 覆蓋後執行 `bash ~/deploy-aster.sh` 或 `sudo docker compose -p clure up -d`；前端自動重新建置，後端自動套用資料庫遷移。
 - **升級前先備份**（`app.cli backup`）。遷移是往前的，回復舊版本前請先還原升級前的備份。
-- 如果容器卻看不到新檔案（Synology 解壓縮會重建資料夾，容器還掛著舊的）：`sudo docker compose -p aster up -d --force-recreate`。
+- 如果容器卻看不到新檔案：`sudo docker compose -p clure up -d --force-recreate`。
 
 ## 4. 監控
 

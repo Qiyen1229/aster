@@ -100,9 +100,3 @@ export async function searchStocks(q: string): Promise<StockMeta[]> {
   const seen = new Set(local.map((s) => `${s.market}:${s.symbol}`));
   return [...local, ...remote.filter((r) => !seen.has(`${r.market}:${r.symbol}`))].slice(0, 30);
 }
-
-/** 補產業別（從名單） */
-export async function lookupIndustry(market: Market, symbol: string): Promise<string | undefined> {
-  const tw = await twList().catch(() => []);
-  return tw.find((s) => s.symbol === symbol && s.market === market)?.industry;
-}

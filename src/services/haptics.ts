@@ -27,15 +27,6 @@ export const PATTERNS: Record<HapticStyle, number | number[]> = {
 
 let lastTick = 0;
 
-/** 檢查當前運行環境是否具備震動或觸覺回饋硬體 API */
-export function isHapticsSupported(): boolean {
-  if (Capacitor.isNativePlatform()) return true;
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
-  if (typeof navigator.vibrate === 'function') return true;
-  if (typeof (window as any).webkit?.messageHandlers?.haptics?.postMessage === 'function') return true;
-  return false;
-}
-
 export function haptic(style: HapticStyle = 'light'): void {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return;
   const now = performance.now();

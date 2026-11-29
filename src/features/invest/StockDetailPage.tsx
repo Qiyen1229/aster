@@ -2,7 +2,7 @@
  * 個股頁：現價與漲跌、市場狀態、走勢（1D/1W/1M/3M/1Y/ALL，標示平均成本）、持倉計算、
  * 「若今天賣出」扣除費稅後淨損益、成本／現價殖利率、交易與股利紀錄、手動輸入現價、加入觀察清單。
  */
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import Decimal from 'decimal.js';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -27,7 +27,7 @@ import { DividendSheet } from './DividendsPage';
 import { fmtXirr, pct, StaleBadge } from './InvestTab';
 import { useScreenDetail } from '@/stores/screenContext';
 
-const EChart = lazy(() => import('../reports/EChart'));
+import EChart from '../reports/LazyEChart';
 const TYPE_LABEL: Record<StockTrade['type'], string> = { buy: '買進', sell: '賣出', stock_dividend: '配股', split: '分割' };
 
 export default function StockDetailPage() {

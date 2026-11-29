@@ -2,7 +2,7 @@
  * 現金流預測：未來 30／90／180 天「可動用的錢」會怎麼變化。
  * 最低點、哪一天哪個帳戶不夠付卡費、接下來的固定收支清單。
  */
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { formatMoney } from '@/domain/money';
 import { shortDate } from '@/domain/nlp';
@@ -12,7 +12,7 @@ import { Segmented, SkeletonRows, Switch } from '@/ui/controls';
 import { CatIcon, Icon } from '@/ui/Icon';
 import { chartTheme, useChartTheme } from './chart-theme';
 
-const EChart = lazy(() => import('./EChart'));
+import EChart from './LazyEChart';
 const KIND_ICON = { recurring: '🔁', card: '💳', installment: '🧾', loan: '🏦' } as const;
 
 export default function CashflowPage() {

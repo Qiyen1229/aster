@@ -719,6 +719,13 @@ function goalDepositTool(a: Record<string, unknown>, d: AgentData, W: Work): Res
   };
 }
 
+function resolveBrokerageAccount(d: AgentData, requestedAccount: string) {
+  const broker = d.accounts.find((x) => x.id === d.defaultBrokerageId && usableAcc(x)) ?? d.accounts.find((x) => usableAcc(x) && x.type === 'brokerage');
+  const settle = broker?.brokerage?.settlementAccountId ? d.accounts.find((x) => x.id === broker.brokerage!.settlementAccountId && usableAcc(x)) : undefined;
+  const acc = (requestedAccount ? findAccount(d.accounts, requestedAccount) : undefined) ?? settle ?? broker ?? d.accounts.find((x) => usableAcc(x) && x.type === 'bank');
+  return { broker, acc };
+}
+
 /** 買進（扣款）與賣出（入帳）共用：賣出會檢查持股夠不夠（含這份計畫前面步驟的買賣），並算出手續費與證交稅、實拿金額 */
 function tradeStockTool(side: 'buy' | 'sell', a: Record<string, unknown>, d: AgentData, W: Work): ResolvedStep {
   const buy = side === 'buy';
@@ -738,9 +745,7 @@ function tradeStockTool(side: 'buy' | 'sell', a: Record<string, unknown>, d: Age
   const price = priceGiven > 0 ? new Decimal(priceGiven) : stock.priceDec ? new Decimal(stock.priceDec) : null;
   if (!price || price.lte(0)) return blockedStep(tool, title, `沒有「${stock.symbol}」的報價，請說明成交價（例如「${buy ? '買' : '賣'} 1000 股 0050，價格 180」）`);
   // 證券戶：投資設定的預設證券戶，沒有就用第一個證券帳戶（和投資頁的交易表單一樣）；扣款帳戶：你說的 → 證券戶的交割帳戶 → 證券戶本身
-  const broker = d.accounts.find((x) => x.id === d.defaultBrokerageId && usableAcc(x)) ?? d.accounts.find((x) => usableAcc(x) && x.type === 'brokerage');
-  const settle = broker?.brokerage?.settlementAccountId ? d.accounts.find((x) => x.id === broker.brokerage!.settlementAccountId && usableAcc(x)) : undefined;
-  const acc = (str(a.account) ? findAccount(d.accounts, str(a.account)) : undefined) ?? settle ?? broker ?? d.accounts.find((x) => usableAcc(x) && x.type === 'bank');
+  const { broker, acc } = resolveBrokerageAccount(d, str(a.account));
   if (!acc) return blockedStep(tool, title, str(a.account) ? `找不到帳戶「${str(a.account)}」` : `請說明${buy ? '從' : '轉入'}哪個帳戶`);
   if (!baseOnly(acc, d)) return blockedStep(tool, title, `${buy ? '扣款' : '入帳'}帳戶是外幣帳戶，請到投資頁記錄${buy ? '買進' : '賣出'}`);
   const sharesD = new Decimal(shares);
@@ -1250,9 +1255,7 @@ function addDividendTool(a: Record<string, unknown>, d: AgentData, W: Work): Res
     : new Decimal(W.shares.get(stock.id) ?? d.holdings?.[stock.id] ?? 0);
   if (held.lte(0)) return blockedStep(tool, title, `除息日前沒有「${stock.symbol}」的持股，請確認除息日與歷史交易`);
   const status = payDate > d.today ? 'announced' : 'paid';
-  const broker = d.accounts.find((x) => x.id === d.defaultBrokerageId && usableAcc(x)) ?? d.accounts.find((x) => usableAcc(x) && x.type === 'brokerage');
-  const settle = broker?.brokerage?.settlementAccountId ? d.accounts.find((x) => x.id === broker.brokerage!.settlementAccountId && usableAcc(x)) : undefined;
-  const acc = (str(a.account) ? findAccount(d.accounts, str(a.account)) : undefined) ?? settle ?? broker ?? d.accounts.find((x) => usableAcc(x) && x.type === 'bank');
+  const { acc } = resolveBrokerageAccount(d, str(a.account));
   if (!acc) return blockedStep(tool, title, str(a.account) ? `找不到帳戶「${str(a.account)}」` : '請說明現金入帳帳戶');
   if (acc.currency !== stock.currency) return blockedStep(tool, title, `入帳帳戶幣別和標的不同（需要匯率），請到投資頁記錄`);
   const cur = stock.currency;

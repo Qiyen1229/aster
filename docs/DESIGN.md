@@ -35,12 +35,12 @@
 | 虛擬捲動 | **@tanstack/react-virtual** | 1 萬筆以上流暢；分組 header 一併虛擬化。 |
 | 精確運算 | **decimal.js**（股票）＋自寫 `Money`（BigInt-safe 整數，金額） | 禁用浮點直接運算金額。 |
 | 圖表 | **ECharts 5（按需引入 + 路由懶載入）** | 下鑽、深淺色主題、進場動畫、點擊事件取明細；懶載入不影響首屏。 |
-| 日期 | **date-fns** + `date-fns-tz`（台北/紐約時區判斷市場狀態） | |
+| 日期 | 自寫 `src/domain/period.ts`（純本地 YYYY-MM-DD 日期鍵＋市場時區換算） | |
 | 多語系 | 無（3.6.5 已移除 i18next；目前只提供繁體中文，見 KNOWN_LIMITS） | |
-| 手勢/動效 | 自寫 Pointer Events 手勢 hook + CSS transform/transition，`framer-motion` 僅用於頁面轉場與 bottom sheet（可 tree-shake） | 確保 60fps；`prefers-reduced-motion` 全域降級。 |
-| 匯入匯出 | PapaParse（CSV）、SheetJS（xlsx，懶載入）、jsPDF + autotable（PDF，懶載入，內嵌思源黑體子集） | |
+| 手勢/動效 | 自寫 Pointer Events 手勢 hook + CSS transform/transition | 確保 60fps；`prefers-reduced-motion` 全域降級。 |
+| 匯入匯出 | 自寫 CSV／XLSX 解析與匯出 | |
 | 圖片壓縮 | `browser-image-compression`（WebWorker，長邊 1600px、WebP/JPEG 0.75） | |
-| 測試 | **Vitest**（單元：平均成本/FIFO/損益/XIRR/費稅/預算/週期規則）+ **Playwright**（E2E 冒煙，WebKit 引擎） | |
+| 測試 | **Vitest**（單元：平均成本/FIFO/損益/XIRR/費稅/預算/週期規則）+ 零依賴 E2E 冒煙測試 | |
 | 代理 | Cloudflare Worker（`proxy/worker.ts`）＋同邏輯 Node 版（`proxy/node-server.ts`，給 NAS Docker） | |
 | 程式碼品質 | ESLint + Prettier + TS strict | |
 
@@ -111,7 +111,7 @@ Aster/
 │  ├─ Dockerfile.proxy       （階段 4）
 │  ├─ nginx.conf             SPA fallback、SW 不快取、gzip、/healthz
 │  └─ security-headers.conf  CSP 與安全標頭
-├─ tests/                    unit（vitest）、e2e（playwright）
+├─ tests/                    unit（vitest）、e2e（零依賴冒煙測試）
 └─ package.json / vite.config.ts / tsconfig.json
 ```
 
@@ -389,7 +389,7 @@ docker/
 
 ## v1.0 實作備註（與原設計的差異）
 
-- `budget_periods`：預算各期結果改為即時計算（`computeBudgets`，含結轉鏈），不落地，避免與帳目不同步；資料表保留供未來快取。
+- `budget_periods`：預算各期結果改為即時計算（`computeBudgets`，含結轉鏈），已於 Dexie v9 正式移除該空表，避免與帳目不同步。
 - 投資交易同步記帳：成交金額記為「股票買進／賣出」系統分類（不計入收支統計），手續費與證交稅另記一筆「交易手續費」支出（計入統計）；投資市值另外計入淨資產。
 - 分帳：帳目保留全額（帳戶餘額正確），`split.myShareMinor` 讓所有統計只計「我的份額」；對方還款入帳時不計入收入。
 - 應收／應付帳款（記帳面板的「應收」「應付」）：沿用 `debts` 表；借出／借入時建立系統分類 `sys-debt-out`／`sys-debt-in` 的帳目（excludeFromStats＋excludeFromBudget），並記在 `debts.loanTxId`；結清時同樣不計入收支。不選帳戶則只記欠款。

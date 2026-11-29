@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { haptic, isHapticsSupported, PATTERNS } from '@/services/haptics';
+import { haptic, PATTERNS } from '@/services/haptics';
 
 describe('haptics 觸覺回饋', () => {
   const origVibrate = navigator.vibrate;
@@ -14,7 +14,6 @@ describe('haptics 觸覺回饋', () => {
     const vibrateMock = vi.fn();
     Object.defineProperty(navigator, 'vibrate', { value: vibrateMock, configurable: true, writable: true });
 
-    expect(isHapticsSupported()).toBe(true);
     haptic('medium');
     expect(vibrateMock).toHaveBeenCalledWith(PATTERNS.medium);
   });
@@ -22,7 +21,6 @@ describe('haptics 觸覺回饋', () => {
   it('iOS Safari / 不支援震動時安全降級不報錯', () => {
     Object.defineProperty(navigator, 'vibrate', { value: undefined, configurable: true, writable: true });
 
-    expect(isHapticsSupported()).toBe(false);
     expect(() => haptic('selection')).not.toThrow();
   });
 
@@ -37,7 +35,6 @@ describe('haptics 觸覺回饋', () => {
       },
     };
 
-    expect(isHapticsSupported()).toBe(true);
     haptic('success');
     expect(postMessageMock).toHaveBeenCalledWith({ style: 'success' });
   });
