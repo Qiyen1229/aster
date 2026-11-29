@@ -161,7 +161,7 @@ export async function bookDrafts(list: ResolvedDraft[], opts: { sourceId?: strin
   const prepared: (
     | { kind: 'tx'; input: TxInput; amounts: Awaited<ReturnType<typeof resolveAmounts>>; rules: string[] }
     | { kind: 'transfer'; input: TransferInput; rules: string[] }
-    | { kind: 'installment'; input: { name: string; accountId: string; categoryId: string; principalMinor: number; currency: string; periods: number; aprDec: '0'; feeMinor: 0; feeMode: 'first'; firstDate: string }; rules: string[] }
+    | { kind: 'installment'; input: { id?: string; name: string; accountId: string; categoryId: string; principalMinor: number; currency: string; periods: number; aprDec: '0'; feeMinor: 0; feeMode: 'first'; firstDate: string }; rules: string[] }
   )[] = [];
   const now = new Date();
   const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -186,7 +186,7 @@ export async function bookDrafts(list: ResolvedDraft[], opts: { sourceId?: strin
       prepared.push({
         kind: 'installment',
         input: {
-          name: d.note || '分期付款', accountId: acc.id, categoryId: d.categoryId!, principalMinor,
+          id, name: d.note || '分期付款', accountId: acc.id, categoryId: d.categoryId!, principalMinor,
           currency, periods: d.installmentPeriods, aprDec: '0', feeMinor: 0, feeMode: 'first', firstDate: d.date,
         },
         rules,
@@ -247,7 +247,7 @@ export function isScheduled(d: Pick<DraftEntry, 'kind' | 'date' | 'time'>, now =
 
 /** 把草稿建成「單次排程」：到那天（那個時間）通知你；預設在收件匣按一下才入帳，auto=true 則到時候由 App 直接記下（要開啟 App 才會寫入）；回傳規則 id 供復原 */
 export async function scheduleDrafts(list: ResolvedDraft[], opts: { auto?: boolean } = {}): Promise<string[]> {
-  const { saveRecurring } = await import('@/db/repo/plan');
+  const { addInstallment, saveRecurring } = await import('@/db/repo/plan');
   const accounts = new Map((await db.accounts.toArray()).map((a) => [a.id, a]));
   const ids: string[] = [];
   for (const d of list) {
@@ -256,6 +256,21 @@ export async function scheduleDrafts(list: ResolvedDraft[], opts: { auto?: boole
     if (d.kind === 'transfer') throw new Error('轉帳不能排程，請直接記帳');
     const cat = d.categoryId ? await db.categories.get(d.categoryId) : undefined;
     const currency = d.currency ?? acc.currency;
+    if (d.kind === 'expense' && d.installmentPeriods && d.installmentPeriods >= 2 && d.installmentPeriods <= 60) {
+      ids.push(await addInstallment({
+        name: (d.note || cat?.name || '分期付款').slice(0, 30),
+        accountId: acc.id,
+        categoryId: d.categoryId ?? 'exp-other_exp',
+        principalMinor: toMinor(d.amount, currency),
+        currency,
+        periods: d.installmentPeriods,
+        aprDec: '0',
+        feeMinor: 0,
+        feeMode: 'first',
+        firstDate: d.date,
+      }));
+      continue;
+    }
     ids.push(await saveRecurring({
       kind: 'normal', name: (d.note || cat?.name || '排程記帳').slice(0, 30), mode: opts.auto ? 'auto' : 'confirm', remindDaysBefore: 0, active: 1,
       startDate: d.date, rule: { freq: 'day', interval: 1, count: 1 }, ...(d.time ? { at: d.time } : {}),

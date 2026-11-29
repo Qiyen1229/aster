@@ -125,6 +125,7 @@ export const useAuth = create<AuthState>((set, get) => ({
       throw new Error(`仍有 ${res.remaining} 筆資料尚未同步到伺服器`);
     }
     await api('/auth/logout', { method: 'POST' }).catch(() => undefined);
+    void import('@/services/inbox').then((m) => m.clearNativeHookCredentials()).catch(() => undefined);
     saveSession(null);
     set({ status: 'anon', user: null });
     // 重新載入，清除記憶體中的資料與設定
@@ -144,6 +145,7 @@ setUnauthorizedHandler(() => {
   if (s.status === 'authed' || s.status === 'offline') {
     saveSession(null);
     clearAuthTokens();
+    void import('@/services/inbox').then((m) => m.clearNativeHookCredentials()).catch(() => undefined);
     void import('@/services/sync').then((m) => m.stopSync()).catch(() => undefined);
     location.replace('/login?expired=1');
   }

@@ -56,7 +56,6 @@ struct AsterLogNotificationIntent: AppIntent {
         var payload: [String: String] = [
             "source": source.isEmpty ? "notify" : source,
             "date": isoDate,
-            "source_event_id": "\(isoDate)-\(UUID().uuidString)",
         ]
         if let text, !text.isEmpty { payload["text"] = text }
         if let amount, !amount.isEmpty { payload["amount"] = amount }

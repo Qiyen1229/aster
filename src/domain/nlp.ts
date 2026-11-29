@@ -9,6 +9,7 @@ import { addDays, fromDateKey, toDateKey, type DateKey } from './period';
 import { CURRENCY_WORDS, detectCurrency, findAmounts, toHalfWidth, type AmountHit } from './nlp-amount';
 import { extractClock, extractDate } from './nlp-date';
 import { findAccounts, matchCategory, type CategoryMatch, type NlpAccount, type NlpCategory } from './nlp-entities';
+import { isNonCompletedRefund } from './sourceTemplates';
 
 // 舊的匯入路徑（@/domain/nlp）維持可用：數字、金額、日期、帳戶／分類的函式都從這裡轉出
 export * from './nlp-amount';
@@ -71,7 +72,16 @@ function segment(text: string, accounts?: NlpAccount[]): Segment[] {
     // 有標記的金額優先：標記「前面」沒標記的數字多半是數量或卡號末四碼，忽略；
     // 標記「後面」又說了一筆夠大的（「早餐 100 塊 手搖飲 230」）視為另一筆
     const marked = amounts.filter((a) => a.marked);
-    const list = marked.length && marked.length < amounts.length ? amounts.filter((a) => a.marked || Math.abs(a.value) >= 10) : amounts;
+    const list = marked.length && marked.length < amounts.length
+      ? amounts.filter((a, idx) => {
+          if (a.marked || Math.abs(a.value) >= 10) return true;
+          const prevEnd = idx > 0 ? amounts[idx - 1].index + amounts[idx - 1].length : 0;
+          const before = chunk.slice(prevEnd, a.index).replace(/[\s,，、。;；:：\-—]/g, '');
+          const next = amounts[idx + 1];
+          const between = next ? chunk.slice(a.index + a.length, next.index).replace(/[\s,，、。;；:：\-—]/g, '') : '';
+          return before.length > 0 && between.length > 0;
+        })
+      : amounts;
     let from = 0;
     list.forEach((a, i) => {
       if (a.index < from) return;
@@ -130,6 +140,7 @@ export function parseEntries(input: string, ctx: ParseContext): DraftEntry[] {
   const segs = segment(text, ctx.accounts);
   const drafts: DraftEntry[] = [];
   const allAccounts = findAccounts(text, ctx.accounts);
+  const oneChunk = text.split(SEPARATORS).filter((x) => x.trim()).length <= 1;
   const globalCurrency = detectCurrency(text);
   const datesFound: DateKey[] = [];
 
@@ -176,13 +187,16 @@ export function parseEntries(input: string, ctx: ParseContext): DraftEntry[] {
       rest = `${before} ${rest.slice(h.index + h.term.length).replace(/^(信用卡|金融卡|卡|銀行|帳戶)/, '')}`;
     }
     rest = rest.replace(/刷卡|信用卡/g, ' ');
-    // 4. 類型：「收到您的刷卡消費通知／已收到付款／回饋點數將於次月入帳／退款須知」是消費通知，不是本人收到收入
+    // 4. 類型：「收到您的刷卡消費通知／已收到付款／回饋點數將於次月入帳／退款須知／退款處理中／退款取消」不是本人已收到收入
     const incomeText = seg.text
       .replace(/(?:點數|回饋|紅利|LINE\s*POINTS)[^。\n]{0,16}入帳/gi, '')
       .replace(/(?:退款|退貨)(?:須知|說明|規定|辦法|政策)/g, '');
-    const hasCoreIncome = /薪水|薪資|月薪|領薪|發薪|收入|進帳|入帳|領到|拿到|賺了|賺到|獎金|年終|收紅包|紅包收入|退款|退費|退稅|退刷|退貨|刷退|折讓|利息|股利|中獎|報帳|還我|還錢給我|還款/.test(incomeText);
-    const isPaymentNotice = /(?:通知|消費|刷卡|扣款|付款|帳單|發票|訂單)/.test(incomeText);
-    let kind: EntryKind = (INCOME_RE.test(incomeText) && !(isPaymentNotice && !hasCoreIncome)) ? 'income' : 'expense';
+    const effectiveIncomeText = isNonCompletedRefund(incomeText)
+      ? incomeText.replace(/退款|退費|退刷|退貨|刷退/g, ' ')
+      : incomeText;
+    const hasCoreIncome = /薪水|薪資|月薪|領薪|發薪|收入|進帳|入帳|領到|拿到|賺了|賺到|獎金|年終|收紅包|紅包收入|退款|退費|退稅|退刷|退貨|刷退|折讓|利息|股利|中獎|報帳|還我|還錢給我|還款/.test(effectiveIncomeText);
+    const isPaymentNotice = /(?:通知|消費|刷卡|扣款|付款|帳單|發票|訂單)/.test(effectiveIncomeText);
+    let kind: EntryKind = (INCOME_RE.test(effectiveIncomeText) && !(isPaymentNotice && !hasCoreIncome)) ? 'income' : 'expense';
     let accountId: string | undefined = accs[0]?.id;
     let toAccountId: string | undefined;
     if (TRANSFER_RE.test(seg.text)) {
@@ -205,7 +219,9 @@ export function parseEntries(input: string, ctx: ParseContext): DraftEntry[] {
       kind = 'income';
     }
     if (a.value < 0 && kind === 'expense') kind = 'income';
-    const currency = a.currency ?? detectCurrency(seg.text) ?? globalCurrency;
+    const hasLocalTwdMarker = /(?:元|塊|圓|台幣|臺幣|新台幣|新臺幣|NT\$|NTD|TWD)/i.test(seg.text);
+    const allowGlobalCurrency = !hasLocalTwdMarker && (oneChunk || /都|全部|皆為|統一/.test(text));
+    const currency = a.currency ?? detectCurrency(seg.text) ?? (allowGlobalCurrency ? globalCurrency : undefined);
     for (const [re] of CURRENCY_WORDS) rest = rest.replace(re, ' ');
     const rawNote = cleanNote(rest.replace(TRANSFER_RE, kind === 'transfer' ? ' ' : '$&'));
     const match = kind === 'transfer' ? undefined : matchCategory(rawNote || seg.text, ctx.categories, kind);
@@ -222,7 +238,6 @@ export function parseEntries(input: string, ctx: ParseContext): DraftEntry[] {
   // 只寫一次的日期、帳戶套用到沒寫的那幾筆（「昨天 早餐 60 午餐 120 都刷玉山」）
   const distinctDates = [...new Set(datesFound)];
   // 帳戶只在「都／全部」或整句沒有逗號分隔時才套用到每一筆（「午餐 150 刷玉山卡，全聯 356」的全聯另外判斷）
-  const oneChunk = text.split(SEPARATORS).filter((x) => x.trim()).length <= 1;
   const sharedAccount = allAccounts.length === 1 && (oneChunk || /都|全部|一起|統一/.test(text)) ? allAccounts[0].id : undefined;
   for (const d of drafts) {
     if (!d.dateGiven && distinctDates.length === 1) { d.date = distinctDates[0]; d.dateGiven = true; }

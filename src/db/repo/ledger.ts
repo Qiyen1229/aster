@@ -369,8 +369,12 @@ export async function deleteTransactions(ids: string[], opts?: { skipUndoFeedbac
         if (debts.some((d) => d!.settled)) throw new Error('請先取消結清相關欠款，再刪除分帳帳目');
         for (const d of debts) await db.debts.update(d!.id, { deletedAt: now, updatedAt: now });
       }
-      // 若刪除的是還款／收款結清帳目，自動將對應欠款恢復為「未結清」，讓應收／應付頁面重新出現
-      for (const d of await db.debts.filter((x) => !x.deletedAt && x.settled === 1 && x.settleTransferId === id).toArray()) {
+      // 若刪除的是還款／收款結清帳目，先保存快照於帳目本身以便還原交易時同步恢復已結清狀態，再將欠款恢復為「未結清」
+      const settledDebts = await db.debts.filter((x) => !x.deletedAt && x.settled === 1 && x.settleTransferId === id).toArray();
+      const undoSettledDebts = settledDebts.length
+        ? settledDebts.map((d) => ({ debtId: d.id, settledAt: d.settledAt ?? now }))
+        : undefined;
+      for (const d of settledDebts) {
         await db.debts.update(d.id, { settled: 0, settledAt: undefined, settleTransferId: undefined, updatedAt: now });
       }
       // 若刪除的是股票交易連動的主要帳目，一併軟刪除對應股票交易與手續費帳目
@@ -387,7 +391,7 @@ export async function deleteTransactions(ids: string[], opts?: { skipUndoFeedbac
           }
         }
       }
-      await db.transactions.update(id, { deletedAt: now, updatedAt: now });
+      await db.transactions.update(id, { deletedAt: now, updatedAt: now, ...(undoSettledDebts ? { undoSettledDebts } : {}) });
       await bump(tx.accountId, -txEffect(tx));
       await durablesOnTxDelete(id, now);
       if (!opts?.skipUndoFeedback && tx.decisionId && now - tx.createdAt <= UNDO_DELETE_WINDOW_MS) {
@@ -441,8 +445,17 @@ export async function restoreTransactions(ids: string[]): Promise<void> {
           }
         }
       }
-      await db.transactions.update(id, { deletedAt: null, updatedAt: Date.now() });
+      await db.transactions.update(id, { deletedAt: null, undoSettledDebts: undefined, updatedAt: Date.now() });
       await bump(tx.accountId, txEffect(tx));
+      if (Array.isArray(tx.undoSettledDebts) && tx.undoSettledDebts.length) {
+        const ts = Date.now();
+        for (const s of tx.undoSettledDebts) {
+          const d = await db.debts.get(s.debtId);
+          if (d && !d.deletedAt && !d.settled) {
+            await db.debts.update(d.id, { settled: 1, settledAt: s.settledAt ?? ts, settleTransferId: id, updatedAt: ts });
+          }
+        }
+      }
       await durablesOnTxRestore(id);
     }
   });

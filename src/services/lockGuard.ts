@@ -48,6 +48,7 @@ export async function wipeLocalData(opts: { logout?: boolean; redirect?: string 
     try { await api('/auth/logout', { method: 'POST', timeoutMs: 5_000 }); } catch { /* 沒網路也照清 */ }
   }
   clearAuthTokens();
+  await import('@/services/inbox').then((m) => m.clearNativeHookCredentials()).catch(() => undefined);
   db.close();
   try { await db.delete(); } catch { /* 忽略 */ }
   try {

@@ -210,8 +210,12 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
   const account = accMap.get(accountId);
   const toAccount = accMap.get(toAccountId);
   const loan = isLoanMode(mode);
-  // 借出／借入直接以帳戶幣別記錄，不做換匯
-  const txCurrency = loan && loanViaAccount && account ? account.currency : currency || account?.currency || settings.baseCurrency;
+  // 借出／借入直接以帳戶幣別記錄；結清欠款強制使用債務幣別，避免跨幣別最小單位錯比
+  const txCurrency = loan && loanSettle && selectedDebt
+    ? selectedDebt.currency
+    : loan && loanViaAccount && account
+      ? account.currency
+      : currency || account?.currency || settings.baseCurrency;
   const exp = currencyInfo(txCurrency).exp;
 
   // ── 初始值：預設帳戶、深層連結分類、編輯載入 ──
@@ -445,7 +449,7 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
         const who = personMap.get(selectedDebt.personId)?.name ?? '';
         const paidAmt = Math.min(amt, selectedDebt.amountMinor);
         const targetId = await settleDebt(selectedDebt.id, loanViaAccount ? account!.id : undefined, {
-          date, ts, note: note.trim() || undefined, amountMinor: paidAmt,
+          date, ts, note: note.trim() || undefined, amountMinor: paidAmt, currency: txCurrency,
         });
         if (editTxId) {
           await deleteTransactions([editTxId], { skipUndoFeedback: true });
@@ -478,7 +482,7 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
         }
         const who = personName.trim();
         notify = () => snackUndo(mode === 'receivable' ? `已記下 ${who} 欠你 ${formatMoney(amt, txCurrency)}` : `已記下你欠 ${who} ${formatMoney(amt, txCurrency)}`,
-          () => removeLoan(res.debtId));
+          async () => { await removeLoan(res.debtId); if (editTxId) await restoreTransactions([editTxId]); });
       } else if (mode === 'transfer') {
         if (!toAccount) throw new Error('請選擇轉入帳戶');
         if (toAccount.id === account!.id) throw new Error('轉出與轉入帳戶不能相同');
@@ -500,7 +504,7 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
             const orig = editOriginRef.current;
             if (orig?.decisionId) pendingEdits.push({ field: 'type', beforeValue: orig.type, afterValue: 'transfer' });
           }
-          notify = () => snackUndo('已新增轉帳', () => deleteTransfers([tr.id]));
+          notify = () => snackUndo('已新增轉帳', async () => { await deleteTransfers([tr.id]); if (editTxId) await restoreTransactions([editTxId]); });
         }
       } else {
         const acc = account!;
@@ -606,11 +610,9 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
         if (!editing) setSplit({ mode: split.mode, people: [] });
         const origDecisionId = editOriginRef.current?.decisionId;
         if (editTxId && origDecisionId && pendingEdits.length > 0) {
-          await Promise.all(
-            pendingEdits.map((ed) =>
-              recordFeedback({ decisionId: origDecisionId, txId: editTxId, signalType: 'edit_field', field: ed.field, beforeValue: ed.beforeValue, afterValue: ed.afterValue }).catch(() => undefined),
-            ),
-          );
+          for (const ed of pendingEdits) {
+            await recordFeedback({ decisionId: origDecisionId, txId: editTxId, signalType: 'edit_field', field: ed.field, beforeValue: ed.beforeValue, afterValue: ed.afterValue }).catch(() => undefined);
+          }
         }
         if (pendingLearn) {
           await learnImplicitMapping(pendingLearn).catch(() => undefined);

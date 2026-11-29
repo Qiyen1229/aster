@@ -14,11 +14,47 @@ import type { ParsedRow } from './importer';
 import type { StatementEntry } from './ai';
 import type { Account, Category } from '@/db/types';
 
-/** CSV 解析後的列 → 帳單明細（只收支出／收入；金額視為帳戶幣別） */
-export function stmtFromCsv(rows: ParsedRow[], accountCurrency: string): StmtRow[] {
+/** CSV 解析後的列 → 帳單明細（依列幣別換算為帳戶幣別；缺匯率時丟出明確錯誤） */
+export function stmtFromCsv(rows: ParsedRow[], accountCurrency: string, rates?: Map<string, string | number>): StmtRow[] {
   return rows.filter((r) => !r.error && (r.kind === 'expense' || r.kind === 'income') && r.date)
-    .map((r, i) => ({ id: `c${i}`, date: r.date, amountMinor: toMinor(r.amount.abs(), accountCurrency), kind: r.kind as 'expense' | 'income', text: r.note || r.merchant || '' }))
+    .map((r, i) => {
+      const stmtCur = (r.currency || accountCurrency).toUpperCase();
+      let amountMinor: number;
+      let foreignInfo: { foreignMinor?: number; foreignCurrency?: string } = {};
+      if (stmtCur === accountCurrency) {
+        amountMinor = toMinor(r.amount.abs(), accountCurrency);
+      } else {
+        const rate = rates?.get(`${stmtCur}>${accountCurrency}`);
+        if (!rate) throw new Error(`缺少 ${stmtCur}→${accountCurrency} 匯率，無法將 ${stmtCur} 帳單換算為 ${accountCurrency}`);
+        const stmtMinor = toMinor(r.amount.abs(), stmtCur);
+        amountMinor = convertMinor(stmtMinor, stmtCur, accountCurrency, rate);
+        foreignInfo = { foreignMinor: stmtMinor, foreignCurrency: stmtCur };
+      }
+      return {
+        id: `c${i}`,
+        date: r.date,
+        amountMinor,
+        kind: r.kind as 'expense' | 'income',
+        text: r.note || r.merchant || '',
+        ...foreignInfo,
+      };
+    })
     .filter((r) => r.amountMinor > 0);
+}
+
+/** 非同步版 CSV 帳單轉換：自動查詢缺少的匯率，缺匯率時回傳 missingFx 供 UI 提示阻擋 */
+export async function resolveStmtFromCsv(rows: ParsedRow[], accountCurrency: string): Promise<{ rows: StmtRow[]; missingFx: string[] }> {
+  const valid = rows.filter((r) => !r.error && (r.kind === 'expense' || r.kind === 'income') && r.date);
+  const needed = [...new Set(valid.map((r) => (r.currency || accountCurrency).toUpperCase()).filter((c) => c !== accountCurrency))];
+  const rates = new Map<string, string | number>();
+  const missingFx: string[] = [];
+  for (const cur of needed) {
+    const r = await getRate(cur, accountCurrency);
+    if (!r) missingFx.push(cur);
+    else rates.set(`${cur}>${accountCurrency}`, r.toString());
+  }
+  if (missingFx.length) return { rows: [], missingFx };
+  return { rows: stmtFromCsv(rows, accountCurrency, rates), missingFx: [] };
 }
 
 /** AI 讀出的截圖明細 → 帳單明細（依明細幣別或預設 TWD 換算為帳戶幣別；缺匯率時丟出明確錯誤） */
@@ -92,17 +128,18 @@ export async function loadLedgerRows(accountId: string, stmt: StmtRow[]): Promis
     }
     rows.push({ id: t.id, date: t.date, accountMinor: Math.abs(t.accountAmountMinor), origMinor: Math.abs(t.amountMinor), origCurrency: t.currency, kind: t.type === 'income' ? 'income' : 'expense', text: `${t.note} ${t.merchant ?? ''}`.trim() });
   }
-  // 先前對帳補的差額併回原本那筆：優先用完整 reconcileTargetId → 末 10 碼 id → 名稱＋日期最近，且同一筆原帳目不重複配
-  const used = new Set<string>();
+  // 先前對帳補的差額併回原本那筆：有明確 targetId 或末 10 碼 id 時允許同一原帳目累加多筆調整；
+  // 僅在退回舊版名稱＋日期比對時才限制每筆原帳目只配一次
+  const legacyUsed = new Set<string>();
   for (const a of adjustments) {
-    let target = a.targetId ? rows.find((r) => !used.has(r.id) && r.id === a.targetId) : undefined;
-    if (!target && a.id8) target = rows.find((r) => !used.has(r.id) && r.id.endsWith(a.id8!));
+    let target = a.targetId ? rows.find((r) => r.id === a.targetId) : undefined;
+    if (!target && a.id8) target = rows.find((r) => r.id.endsWith(a.id8!));
     if (!target) {
-      target = rows.filter((r) => !used.has(r.id) && (r.text.trim() === a.base || (!r.text.trim() && !a.base)))
+      target = rows.filter((r) => !legacyUsed.has(r.id) && (r.text.trim() === a.base || (!r.text.trim() && !a.base)))
         .sort((x, y) => Math.abs(Date.parse(x.date) - Date.parse(a.date)) - Math.abs(Date.parse(y.date) - Date.parse(a.date)))[0];
+      if (target) legacyUsed.add(target.id);
     }
     if (!target) continue;
-    used.add(target.id);
     // 差額方向和原帳目同向（支出對支出、收入對收入）＝金額變大；反向＝變小
     target.accountMinor += (a.kind === target.kind ? 1 : -1) * a.amount;
   }

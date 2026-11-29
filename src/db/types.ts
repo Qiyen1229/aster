@@ -115,6 +115,7 @@ export interface Transaction extends BaseRow {
   reconcileTargetId?: string;
   decisionId?: string;
   split?: { myShareMinor: number; debtIds: string[] };
+  undoSettledDebts?: Array<{ debtId: string; settledAt?: number }>;
   excludeFromBudget?: boolean;
   excludeFromStats?: boolean;
 }
@@ -573,6 +574,7 @@ export interface AutoDecision {
   rawHash: string;
   snippet: string;
   matchedRuleId?: string;
+  matchedAccountRuleId?: string;
   confidence?: number;
   confidenceLevel?: ConfidenceLevel;
   candidates?: AutoDecisionCandidate[];

@@ -179,7 +179,7 @@ class EmailForwardService:
 
         msg_id = (payload.message_id or "").strip()
         if msg_id:
-            dedupe_key = f"email:wh:msgid:{hashlib.sha256(msg_id.encode('utf-8', errors='replace')).hexdigest()}"
+            dedupe_key = f"email:msgid:{hashlib.sha256(msg_id.lower().encode('utf-8', errors='replace')).hexdigest()}"
         else:
             fp_raw = f"{binding.forward_address}|{sender}|{payload.subject[:160]}|{payload.text[:200]}"
             dedupe_key = f"email:wh:fp:{hashlib.sha256(fp_raw.encode('utf-8', errors='replace')).hexdigest()}"

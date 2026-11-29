@@ -4,6 +4,7 @@
  * 且原始通知只保存雜湊（rawHash）與 <= 160 字元摘要（snippet），不留存完整原文。
  */
 import { db, uid } from '@/db/schema';
+import { invalidateAutocat } from './autocat';
 import type {
   AutoDecision,
   AutoDecisionCandidate,
@@ -80,6 +81,7 @@ export interface RecordDecisionInput {
   rawHash?: string;
   snippet?: string;
   matchedRuleId?: string;
+  matchedAccountRuleId?: string;
   confidence?: number;
   confidenceLevel?: ConfidenceLevel;
   candidates?: AutoDecisionCandidate[];
@@ -121,6 +123,7 @@ export async function recordDecision(input: RecordDecisionInput): Promise<AutoDe
     rawHash,
     snippet,
     matchedRuleId: input.matchedRuleId,
+    matchedAccountRuleId: input.matchedAccountRuleId,
     confidence: input.confidence,
     confidenceLevel: input.confidenceLevel,
     candidates: input.candidates,
@@ -200,116 +203,159 @@ function emptyStats(): RuleStats {
   };
 }
 
+/** 累計規則曝光或自動入帳次數（讓信心分數具備正確的曝光分母） */
+export async function recordRuleExposure(
+  ruleId: string,
+  opts: { shown?: boolean; autoBooked?: boolean; ts?: number } = {},
+): Promise<void> {
+  if (!ruleId || (!opts.shown && !opts.autoBooked)) return;
+  const ts = opts.ts ?? Date.now();
+  let changed = false;
+  await db.transaction('rw', [db.rules], async () => {
+    const rule = await db.rules.get(ruleId);
+    if (!rule || rule.deletedAt) return;
+    const stats: RuleStats = { ...emptyStats(), ...rule.stats };
+    if (opts.shown) stats.shown += 1;
+    if (opts.autoBooked) stats.autoBooked += 1;
+    stats.lastMatchedAt = Math.max(stats.lastMatchedAt ?? 0, ts);
+    await db.rules.put({ ...rule, stats, updatedAt: ts });
+    changed = true;
+  });
+  if (changed) invalidateAutocat();
+}
+
 /** 記錄回饋訊號，並依規則統計更新規則生命週期（觀察期自動啟用／高修正率自動暫停） */
 export async function recordFeedback(input: RecordFeedbackInput): Promise<RecordFeedbackResult> {
   const ts = input.ts ?? Date.now();
   const weight = input.weight ?? SIGNAL_WEIGHTS[input.signalType];
 
-  let ruleId = input.ruleId;
-  if (!ruleId && input.decisionId) {
-    const decision = await db.auto_decisions.get(input.decisionId);
-    if (decision?.matchedRuleId) ruleId = decision.matchedRuleId;
-  }
+  let outSignal!: FeedbackSignal;
+  let outRule: CategoryRule | undefined;
+  let ruleChanged = false;
 
-  const signal: FeedbackSignal = {
-    id: input.id ?? uid(),
-    ts,
-    decisionId: input.decisionId,
-    ruleId,
-    txId: input.txId,
-    signalType: input.signalType,
-    field: input.field,
-    weight,
-    beforeValue: input.beforeValue,
-    afterValue: input.afterValue,
-    note: input.note,
-  };
-
-  await db.feedback_signals.put(signal);
-
-  if (!ruleId) {
-    return { signal };
-  }
-
-  const rule = await db.rules.get(ruleId);
-  if (!rule) {
-    return { signal };
-  }
-
-  const stats: RuleStats = { ...emptyStats(), ...rule.stats };
-  let status: RuleStatus = rule.status ?? 'active';
-  let statusReason = rule.statusReason;
-  let statsChanged = false;
-
-  if (input.signalType === 'confirm_clean') {
-    stats.cleanAccepted += 1;
-    stats.lastMatchedAt = ts;
-    statsChanged = true;
-
-    const totalEdits = stats.editedCategory + stats.editedAccount + stats.editedAmount;
-    if (status === 'shadow' && stats.cleanAccepted >= 2 && totalEdits === 0) {
-      status = 'active';
-      statusReason = '觀察期通過自動啟用';
+  await db.transaction('rw', [db.auto_decisions, db.feedback_signals, db.rules], async () => {
+    let ruleId = input.ruleId;
+    if (!ruleId && input.decisionId) {
+      const decision = await db.auto_decisions.get(input.decisionId);
+      if (input.signalType === 'edit_field' && input.field === 'account') {
+        ruleId = decision?.matchedAccountRuleId;
+      } else if (decision?.matchedRuleId) {
+        ruleId = decision.matchedRuleId;
+      }
     }
-  } else if (input.signalType === 'edit_field') {
-    if (input.field === 'category') stats.editedCategory += 1;
-    else if (input.field === 'account') stats.editedAccount += 1;
-    else if (input.field === 'amount') stats.editedAmount += 1;
-    stats.lastMatchedAt = ts;
-    statsChanged = true;
-  } else if (input.signalType === 'undo_delete') {
-    stats.rejected += 1;
-    stats.lastMatchedAt = ts;
-    statsChanged = true;
-  }
-  // skip_non_tx / skip_duplicate / merge_duplicate / skip_ignore / external_*:
-  // 不對規則的分類／帳戶準確率計負分（僅記錄訊號供去重或雜訊分析）
 
-  if (
-    (input.signalType === 'edit_field' || input.signalType === 'undo_delete') &&
-    status === 'active'
-  ) {
-    const recentSince = ts - 30 * DAY_MS;
-    const allRuleSignals = await db.feedback_signals.where('ruleId').equals(ruleId).toArray();
-    const recentRuleSignals = allRuleSignals.filter((s) => s.ts >= recentSince && s.ts <= ts);
-    const hasOlderSignals = allRuleSignals.some((s) => s.ts < recentSince);
-
-    const recentEditsAndRejects = recentRuleSignals.filter(
-      (s) => s.signalType === 'edit_field' || s.signalType === 'undo_delete',
-    ).length;
-    const recentUndoDeletes = recentRuleSignals.filter(
-      (s) => s.signalType === 'undo_delete',
-    ).length;
-
-    const statsEditsAndRejects =
-      stats.editedCategory + stats.editedAccount + stats.editedAmount + stats.rejected;
-    const effectiveEditsAndRejects = hasOlderSignals
-      ? recentEditsAndRejects
-      : Math.max(recentEditsAndRejects, statsEditsAndRejects);
-    const effectiveUndoDeletes = hasOlderSignals
-      ? recentUndoDeletes
-      : Math.max(recentUndoDeletes, stats.rejected);
-
-    const { score } = computeRuleConfidence({ stats }, ts);
-    if ((effectiveEditsAndRejects >= 3 && score < 0.6) || effectiveUndoDeletes >= 2) {
-      status = 'paused';
-      statusReason = '近期修正率過高，已轉為待確認';
-    }
-  }
-
-  if (statsChanged || status !== (rule.status ?? 'active') || statusReason !== rule.statusReason) {
-    const updated: CategoryRule = {
-      ...rule,
-      stats,
-      status,
-      statusReason,
-      updatedAt: ts,
+    const signal: FeedbackSignal = {
+      id: input.id ?? uid(),
+      ts,
+      decisionId: input.decisionId,
+      ruleId,
+      txId: input.txId,
+      signalType: input.signalType,
+      field: input.field,
+      weight,
+      beforeValue: input.beforeValue,
+      afterValue: input.afterValue,
+      note: input.note,
     };
-    await db.rules.put(updated);
-    return { signal, rule: updated };
-  }
+    outSignal = signal;
+    await db.feedback_signals.put(signal);
 
-  return { signal, rule };
+    if (!ruleId) return;
+    const rule = await db.rules.get(ruleId);
+    if (!rule) return;
+
+    const stats: RuleStats = { ...emptyStats(), ...rule.stats };
+    let status: RuleStatus = rule.status ?? 'active';
+    let statusReason = rule.statusReason;
+    let statsChanged = false;
+
+    if (
+      input.signalType === 'confirm_clean' ||
+      input.signalType === 'external_reconcile' ||
+      input.signalType === 'external_einvoice'
+    ) {
+      stats.cleanAccepted += 1;
+      stats.lastMatchedAt = ts;
+      statsChanged = true;
+
+      const totalEdits = stats.editedCategory + stats.editedAccount + stats.editedAmount;
+      if (status === 'shadow' && stats.cleanAccepted >= 2 && totalEdits === 0) {
+        status = 'active';
+        statusReason = '觀察期通過自動啟用';
+      }
+    } else if (input.signalType === 'edit_field') {
+      if (input.field === 'category') stats.editedCategory += 1;
+      else if (input.field === 'account') stats.editedAccount += 1;
+      else if (input.field === 'amount') stats.editedAmount += 1;
+      stats.lastMatchedAt = ts;
+      statsChanged = true;
+    } else if (input.signalType === 'undo_delete') {
+      stats.rejected += 1;
+      stats.lastMatchedAt = ts;
+      statsChanged = true;
+    }
+
+    if (
+      (input.signalType === 'edit_field' || input.signalType === 'undo_delete') &&
+      status === 'active'
+    ) {
+      const recentSince = ts - 30 * DAY_MS;
+      const allRuleSignals = await db.feedback_signals.where('ruleId').equals(ruleId).toArray();
+      const recentRuleSignals = allRuleSignals.filter((s) => s.ts >= recentSince && s.ts <= ts);
+      const hasOlderSignals = allRuleSignals.some((s) => s.ts < recentSince);
+
+      const recentEditsAndRejects = recentRuleSignals.filter(
+        (s) => s.signalType === 'edit_field' || s.signalType === 'undo_delete',
+      ).length;
+      const recentUndoDeletes = recentRuleSignals.filter(
+        (s) => s.signalType === 'undo_delete',
+      ).length;
+
+      const statsEditsAndRejects =
+        stats.editedCategory + stats.editedAccount + stats.editedAmount + stats.rejected;
+      const effectiveEditsAndRejects = hasOlderSignals
+        ? recentEditsAndRejects
+        : Math.max(recentEditsAndRejects, statsEditsAndRejects);
+      const effectiveUndoDeletes = hasOlderSignals
+        ? recentUndoDeletes
+        : Math.max(recentUndoDeletes, stats.rejected);
+
+      const { score } = computeRuleConfidence({ stats }, ts);
+      const recentClean = recentRuleSignals.filter(
+        (s) =>
+          s.signalType === 'confirm_clean' ||
+          s.signalType === 'external_reconcile' ||
+          s.signalType === 'external_einvoice',
+      ).length;
+      const recentScore = hasOlderSignals
+        ? (recentClean + 2) / (recentClean + recentEditsAndRejects + 4)
+        : score;
+      const effectiveScore = Math.min(score, recentScore);
+
+      if ((effectiveEditsAndRejects >= 3 && effectiveScore < 0.6) || effectiveUndoDeletes >= 2) {
+        status = 'paused';
+        statusReason = '近期修正率過高，已轉為待確認';
+      }
+    }
+
+    if (statsChanged || status !== (rule.status ?? 'active') || statusReason !== rule.statusReason) {
+      const updated: CategoryRule = {
+        ...rule,
+        stats,
+        status,
+        statusReason,
+        updatedAt: ts,
+      };
+      await db.rules.put(updated);
+      outRule = updated;
+      ruleChanged = true;
+    } else {
+      outRule = rule;
+    }
+  });
+
+  if (ruleChanged) invalidateAutocat();
+  return { signal: outSignal, rule: outRule };
 }
 
 export interface HealthMetrics {

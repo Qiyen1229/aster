@@ -7,7 +7,7 @@ import { categoryLabel, useAccounts, useCategories } from '@/app/hooks';
 import { deleteTransactions } from '@/db/repo/ledger';
 import { fromMinor, formatMoney, toMinor } from '@/domain/money';
 import { reconcile, REASON_LABEL, summarizeReport, type LedgerRow, type StmtRow } from '@/domain/reconcile';
-import { applyFixes, loadLedgerRows, resolveStmtFromAi, stmtFromCsv, suggestForMissing } from '@/services/reconcile';
+import { applyFixes, loadLedgerRows, resolveStmtFromAi, resolveStmtFromCsv, suggestForMissing } from '@/services/reconcile';
 import type { StatementEntry } from '@/services/ai';
 import type { ParsedRow } from '@/services/importer';
 import { snackUndo, useUI } from '@/stores/ui';
@@ -47,13 +47,9 @@ export function ReconcilePanel({ csvRows, aiEntries, printedTotal, defaultAccoun
   // 帳單金額依明細幣別換算為選定帳戶的幣別；缺匯率時提示並阻擋 1:1 誤記
   useEffect(() => {
     if (!accCur) return;
-    if (!aiEntries) {
-      setFxError(null);
-      setRows(stmtFromCsv(csvRows ?? [], accCur));
-      return;
-    }
     let cancelled = false;
-    void resolveStmtFromAi(aiEntries, accCur).then(({ rows: nextRows, missingFx }) => {
+    const job = aiEntries ? resolveStmtFromAi(aiEntries, accCur) : resolveStmtFromCsv(csvRows ?? [], accCur);
+    void job.then(({ rows: nextRows, missingFx }) => {
       if (cancelled) return;
       if (missingFx.length) {
         setFxError(`帳單幣別（${missingFx.join('、')}）與帳戶幣別（${accCur}）不同，且缺少匯率，請先更新匯率或切換至 ${missingFx[0]} 帳戶`);

@@ -6,7 +6,7 @@
  *
  * - 入帳成功後才清除通知；固定來源 ID 與本機收據讓失敗重試不重複扣款
  * - 帳戶：學到的卡片對應 → 文字裡的帳戶名稱 → 規則／商家記憶 → 收件匣預設帳戶 → 上次使用的帳戶
- * - 暫存在伺服器上的內容沒有端對端加密（捷徑沒有你的加密密碼）；處理後立即刪除，24 小時未處理自動清除
+ * - 暫存在伺服器上的內容沒有端對端加密（捷徑沒有你的加密密碼）；處理後立即刪除，3 天未處理自動清除
  */
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
@@ -17,14 +17,14 @@ import { detectCurrency } from '@/domain/nlp-amount';
 import { findDuplicate, normalizeShopWithAliases, type DupCandidate, type FindDupOptions } from '@/domain/dedupe';
 import { formatMoney, toMinor } from '@/domain/money';
 import { addDays, toDateKey, todayKey } from '@/domain/period';
-import { detectTemplateDrift, parseSourceTemplate, SOURCE_TEMPLATES, TEMPLATE_VERSION, type ParsedSourceTx, type SourceId, type TemplateParseRecord } from '@/domain/sourceTemplates';
+import { detectTemplateDrift, isNonCompletedRefund, parseSourceTemplate, SOURCE_TEMPLATES, TEMPLATE_VERSION, type ParsedSourceTx, type SourceId, type TemplateParseRecord } from '@/domain/sourceTemplates';
 import { db } from '@/db/schema';
 import type { AutoDecisionCandidate, ConfidenceLevel, FeedbackField } from '@/db/types';
 import { useSettings } from '@/stores/settings';
 import { notifyUser } from './notify';
 import { AUTH_ENABLED, useAuth } from '@/stores/auth';
 import { evaluateDraftContext, suggestAccount, learnImplicitMapping } from './autocat';
-import { attachDecisionToTx, recordDecision, recordFeedback } from './decisionLog';
+import { attachDecisionToTx, recordDecision, recordFeedback, recordRuleExposure } from './decisionLog';
 import { getRate } from './fx';
 import { settleDebt } from '@/db/repo/plan';
 import { bookDrafts, fallbackAccount, parseContext, resolveDraft, type ResolvedDraft } from './quickentry';
@@ -309,7 +309,7 @@ async function syncNativeHookCredentials(code: string): Promise<void> {
   } catch { /* 非原生或外掛尚未註冊時略過 */ }
 }
 
-async function clearNativeHookCredentials(): Promise<void> {
+export async function clearNativeHookCredentials(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   try {
     const cap = await import('@capacitor/core');
@@ -896,15 +896,12 @@ async function analyzeNoticeTemplateAndDrift(
 
   let refundReview: string | undefined;
   if (
-    tpl.refundStatus === 'pending' ||
-    /退款申請|申請退款|退款處理中|退款審核中|退貨處理中|預計退款|將於[^，。\n]*退款/.test(item.text)
-  ) {
-    refundReview = '退款處理中，尚未入帳，請確認後再記帳';
-  } else if (
     tpl.refundStatus === 'cancelled' ||
-    /退款取消|取消退款|退刷取消|退貨取消|退款失敗|退款撤回/.test(item.text)
+    /退款取消|取消退款|退刷取消|退貨取消|退款失敗|退刷失敗|退款撤銷|撤銷退款|退款撤回/.test(item.text)
   ) {
     refundReview = '退款已取消，請確認是否需要記帳';
+  } else if (tpl.refundStatus === 'pending' || isNonCompletedRefund(item.text)) {
+    refundReview = '退款處理中，尚未入帳，請確認後再記帳';
   }
 
   let driftWarning: string | undefined;
@@ -1021,6 +1018,9 @@ async function attachDecisionContext(
         ? (await db.auto_decisions.where('inboxItemId').equals(String(e.item.id)).toArray().catch(() => [])).find((x) => !x.txId)
         : undefined;
 
+      const matchedAccountRuleId = evalRes?.primary?.rule.accountId
+        ? evalRes.primary.rule.id
+        : d?.ruleIds?.find((id) => id !== evalRes?.primary?.rule.id);
       const outcome = e.dup?.level === 'strong' ? 'skipped_duplicate' : 'review';
       const dec = await recordDecision({
         id: existingDec?.id,
@@ -1031,6 +1031,7 @@ async function attachDecisionContext(
         parserVersion: tpl && tpl.templateId !== 'unknown' ? `${tpl.templateId}@${tpl.templateVersion}` : TEMPLATE_VERSION,
         rawText,
         matchedRuleId: evalRes?.primary?.rule.id,
+        matchedAccountRuleId,
         confidence: evalRes?.primary ? Math.min(1, evalRes.primary.score / 100) : 0.3,
         confidenceLevel: evalRes?.confidence ?? 'low',
         candidates: candidates.length ? candidates : undefined,
@@ -1050,6 +1051,14 @@ async function attachDecisionContext(
         e.decisionId = dec.id;
         for (const draft of e.drafts) {
           draft.decisionId = dec.id;
+        }
+        if (!existingDec) {
+          if (dec.matchedRuleId) {
+            await recordRuleExposure(dec.matchedRuleId, { shown: true }).catch(() => undefined);
+          }
+          if (dec.matchedAccountRuleId && dec.matchedAccountRuleId !== dec.matchedRuleId) {
+            await recordRuleExposure(dec.matchedAccountRuleId, { shown: true }).catch(() => undefined);
+          }
         }
       }
     }
@@ -1234,13 +1243,22 @@ export async function getChannelHealthSummary(
   });
 }
 
+/** 依通知實際內容推算健康儀表板歸屬通道（合併捷徑的 Wallet 觸發器固定帶 source=notify 但僅有 amount+merchant、text 為空，應歸類為 applepay） */
+export function effectiveChannelSource(item: Pick<InboxRaw, 'source' | 'amount' | 'merchant' | 'text'>): string {
+  if (item.source === 'applepay') return 'applepay';
+  if (item.source === 'notify' && item.amount.trim().length > 0 && item.merchant.trim().length > 0 && !item.text.trim()) {
+    return 'applepay';
+  }
+  return item.source;
+}
+
 async function updateChannelHealth(entries: InboxEntry[], nowMs = Date.now()): Promise<void> {
   if (!entries.length) return;
   const row = await db.meta.get('inbox.channelHealth').catch(() => undefined);
   const map: Record<string, ChannelHealthRecord> = { ...((row?.value as Record<string, ChannelHealthRecord>) ?? {}) };
   const batchUnparsed: Record<string, number> = {};
   for (const e of entries) {
-    const src = e.item.source;
+    const src = effectiveChannelSource(e.item);
     if (!MONITORED_SOURCES.has(src)) continue;
     const evMs = itemEventMs(e.item) ?? nowMs;
     const prev = map[src] ?? { lastSeenAt: 0, unparsed: 0, lastCheckedAt: nowMs };
@@ -1255,7 +1273,7 @@ async function updateChannelHealth(entries: InboxEntry[], nowMs = Date.now()): P
   }
   for (const [src, rec] of Object.entries(map)) {
     if (batchUnparsed[src] !== undefined) rec.unparsed = batchUnparsed[src];
-    else if (entries.some((e) => e.item.source === src && e.drafts.length > 0 && !e.driftWarning)) rec.unparsed = 0;
+    else if (entries.some((e) => effectiveChannelSource(e.item) === src && e.drafts.length > 0 && !e.driftWarning)) rec.unparsed = 0;
   }
   await db.meta.put({ key: 'inbox.channelHealth', value: map }).catch(() => undefined);
 }
@@ -1431,7 +1449,7 @@ export async function settleInboxEntryWithDebt(
   const date = draft?.date ?? itemDate(entry.item);
   const ts = itemEventMs(entry.item) ?? Date.now();
   const note = (draft?.note || entry.item.merchant || '').trim() || undefined;
-  await settleDebt(debtId, accountId, { date, ts, note });
+  await settleDebt(debtId, accountId, { date, ts, note, requireUnsettled: true });
   if (entry.decisionId) {
     await db.auto_decisions.update(entry.decisionId, { outcome: 'confirmed' }).catch(() => undefined);
     await recordFeedback({
@@ -1509,14 +1527,12 @@ export async function bookInboxEntries(
         await attachDecisionToTx(e.decisionId, res.txIds[0]).catch(() => undefined);
         if (opts.auto) {
           await db.auto_decisions.update(e.decisionId, { outcome: 'auto_booked' }).catch(() => undefined);
-          // 影子規則若與自動入帳結果一致，一樣計入一次乾淨接受以便順利轉正
-          if (!opts.skipFeedback && e.shadowMatch && e.drafts[0]?.categoryId === e.shadowMatch.categoryId) {
-            await recordFeedback({
-              decisionId: e.decisionId,
-              ruleId: e.shadowMatch.ruleId,
-              txId: res.txIds[0],
-              signalType: 'confirm_clean',
-            }).catch(() => undefined);
+          const dec = await db.auto_decisions.get(e.decisionId).catch(() => undefined);
+          if (dec?.matchedRuleId) {
+            await recordRuleExposure(dec.matchedRuleId, { autoBooked: true }).catch(() => undefined);
+          }
+          if (dec?.matchedAccountRuleId && dec.matchedAccountRuleId !== dec.matchedRuleId) {
+            await recordRuleExposure(dec.matchedAccountRuleId, { autoBooked: true }).catch(() => undefined);
           }
         } else if (!opts.skipFeedback) {
           await recordFeedback({

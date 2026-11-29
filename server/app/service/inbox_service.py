@@ -3,7 +3,7 @@
 - 權杖格式 clr_ 加 32 個隨機字元，資料庫只存 SHA-256；建立時回傳一次，之後只顯示末四碼
 - 權杖只能「送進收件匣」，不能讀取任何帳目
 - 確認（ack）時才刪除，並回傳實際刪除的 id；帳目寫入與防重複由客戶端處理
-- 24 小時沒處理的項目自動清除；每人最多 500 筆待處理、10 組權杖
+- 3 天沒處理的項目自動清除；每人最多 500 筆待處理、10 組權杖
 """
 from __future__ import annotations
 
@@ -28,8 +28,8 @@ from app.service.errors import ServiceError
 TOKEN_PREFIX = "clr_"
 MAX_TOKENS = 10
 MAX_PENDING = 500
-RETENTION = timedelta(hours=24)
-RETRY_DEDUPE_WINDOW = timedelta(seconds=60)
+RETENTION = timedelta(days=3)
+RETRY_DEDUPE_WINDOW = timedelta(minutes=5)
 
 _HARD_NOISE_RE = re.compile(
     r"驗證碼|動態密碼|安全碼|驗證密碼|\bOTP\b|登入成功|成功登入|登入通知|裝置登入|密碼變更|修改密碼",
@@ -136,9 +136,10 @@ class InboxService:
     def _dedupe_key_for_hook(body: HookItem) -> tuple[str, timedelta]:
         if body.source_event_id and not InboxService._RANDOM_SHORTCUT_EVENT_RE.match(body.source_event_id.strip()):
             return f"event:{body.source_event_id}", RETENTION
+        day = (body.date or "")[:10]
         payload = "|".join([
-            body.source, body.text, body.amount, body.merchant, body.card, body.date,
-            body.currency or "", body.event_at or "",
+            body.source, body.text, body.amount, body.merchant, body.card, day,
+            body.currency or "",
         ])
         fp = hashlib.sha256(payload.encode()).hexdigest()
         return f"retry:{fp}", RETRY_DEDUPE_WINDOW

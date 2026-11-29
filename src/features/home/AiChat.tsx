@@ -331,8 +331,12 @@ function EntriesBubble({ m }: { m: Extract<Msg, { kind: 'entries' }> }) {
         if (r.txIds.length) await deleteTransactions(r.txIds);
         if (r.transferIds.length) await deleteTransfers(r.transferIds);
         if (ruleIds.length) {
-          const { deleteRecurringRule } = await import('@/db/repo/plan');
-          for (const id of ruleIds) await deleteRecurringRule(id);
+          const { deleteInstallment, deleteRecurringRule } = await import('@/db/repo/plan');
+          const { db } = await import('@/db/schema');
+          for (const id of ruleIds) {
+            if (await db.installments.get(id)) await deleteInstallment(id);
+            else await deleteRecurringRule(id);
+          }
         }
         useChat.getState().patch(m.id, { booked: false, scheduled: false } as Partial<Msg>);
       });

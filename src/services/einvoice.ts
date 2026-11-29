@@ -267,7 +267,7 @@ export async function importInvoices(list: Invoice[], opts: { defaultAccountId: 
         if (!amtOk) return false;
         const tShop = (t.merchant || t.note || '').trim();
         if (tShop && invShop && !shopSimilar(tShop, invShop)) return false;
-        if (p.suggestedAcc && t.currency === p.account.currency && t.accountId !== p.suggestedAcc.accountId) return false;
+        if (p.suggestedAcc && t.accountId !== p.suggestedAcc.accountId) return false;
         return true;
       });
       if (matches.length === 1) {

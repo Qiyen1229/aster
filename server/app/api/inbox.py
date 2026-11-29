@@ -113,7 +113,8 @@ def hook(body: HookItem, background_tasks: BackgroundTasks, client: ClientInfo =
         return HookResult(message="已略過非消費通知")
     if status == "duplicate" or item is None:
         return HookResult(message="已收到（重複通知略過）")
-    # 改由背景工作發送推播，讓捷徑立即收到 200 回應不逾時
+    # 先提交交易再排程背景推播，避免背景工作早於 request commit 讀取或出現失敗交易的幽靈推播
+    db.commit()
     background_tasks.add_task(_dispatch_inbox_push, user.id, item.id)
     if body.source == "siri" and body.text:
         return HookResult(message=f"已記進 Aster 收件匣：{body.text[:40]}")

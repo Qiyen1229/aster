@@ -310,11 +310,15 @@ export async function skipPending(ruleId: string, date: string) {
 
 // ───────────── 分期 ─────────────
 
-export type InstallmentInput = Pick<Installment, 'name' | 'accountId' | 'categoryId' | 'principalMinor' | 'currency' | 'periods' | 'aprDec' | 'feeMinor' | 'feeMode' | 'firstDate'>;
+export type InstallmentInput = Pick<Installment, 'name' | 'accountId' | 'categoryId' | 'principalMinor' | 'currency' | 'periods' | 'aprDec' | 'feeMinor' | 'feeMode' | 'firstDate'> & { id?: string };
 
 export async function addInstallment(input: InstallmentInput): Promise<string> {
+  if (input.id) {
+    const existing = await db.installments.get(input.id);
+    if (existing) return existing.id;
+  }
   const schedule = buildSchedule(input);
-  const row: Installment = { ...input, id: uid(), schedule, status: 'active', createdAt: now(), updatedAt: now() };
+  const row: Installment = { ...input, id: input.id ?? uid(), schedule, status: 'active', createdAt: now(), updatedAt: now() };
   await db.installments.add(row);
   await processInstallments(todayKey(), row.id);
   return row.id;
@@ -456,11 +460,17 @@ export async function removeLoan(debtId: string) {
 export async function settleDebt(
   id: string,
   accountId?: string,
-  opts?: { date?: string; ts?: number; note?: string; amountMinor?: number },
+  opts?: { date?: string; ts?: number; note?: string; amountMinor?: number; currency?: string; requireUnsettled?: boolean },
 ): Promise<string> {
   return db.transaction('rw', [db.debts, db.people, db.transactions, db.accounts, db.attachments, db.settings, db.exchange_rates], async () => {
     const d = await db.debts.get(id);
-    if (!d || d.settled) return id;
+    if (!d || d.settled) {
+      if (opts?.requireUnsettled) throw new Error('這筆欠款已結清，請重新整理收件匣');
+      return id;
+    }
+    if (opts?.currency && opts.currency.toUpperCase() !== d.currency.toUpperCase()) {
+      throw new Error(`還款金額幣別（${opts.currency}）與欠款幣別（${d.currency}）不符`);
+    }
     const settleMinor = opts?.amountMinor !== undefined && opts.amountMinor > 0 && opts.amountMinor < d.amountMinor
       ? opts.amountMinor
       : d.amountMinor;

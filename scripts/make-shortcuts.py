@@ -238,7 +238,8 @@ def build(
 
 
 def auto() -> dict:
-    """Aster 自動記帳：合併銀行／行動支付／簡訊通知與 Apple Pay 錢包交易雙觸發器"""
+    """Aster 自動記帳：合併銀行／行動支付／簡訊通知與 Apple Pay 錢包交易雙觸發器。
+    Wallet 觸發器固定帶 source=notify，但僅填 amount+merchant（text 為空），用戶端健康儀表板會據此歸類為 applepay。"""
     return build(
         [
             field("source", text("notify")),

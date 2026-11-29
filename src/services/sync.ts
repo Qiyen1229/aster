@@ -161,6 +161,25 @@ export async function applyRemoteChanges(changes: SyncChange[]): Promise<Set<str
         await table.delete(key as string);
       } else if (c.payload) {
         let nextPayload = c.payload;
+        if (c.table === 'rules') {
+          const local = (await table.get(key as string)) as Record<string, unknown> | undefined;
+          const ls = local?.stats as Record<string, number | undefined> | undefined;
+          const rs = c.payload.stats as Record<string, number | undefined> | undefined;
+          if (ls || rs) {
+            const mergedStats: Record<string, number | undefined> = {
+              shown: Math.max(ls?.shown ?? 0, rs?.shown ?? 0),
+              autoBooked: Math.max(ls?.autoBooked ?? 0, rs?.autoBooked ?? 0),
+              cleanAccepted: Math.max(ls?.cleanAccepted ?? 0, rs?.cleanAccepted ?? 0),
+              editedCategory: Math.max(ls?.editedCategory ?? 0, rs?.editedCategory ?? 0),
+              editedAccount: Math.max(ls?.editedAccount ?? 0, rs?.editedAccount ?? 0),
+              editedAmount: Math.max(ls?.editedAmount ?? 0, rs?.editedAmount ?? 0),
+              rejected: Math.max(ls?.rejected ?? 0, rs?.rejected ?? 0),
+            };
+            const last = Math.max(ls?.lastMatchedAt ?? 0, rs?.lastMatchedAt ?? 0);
+            if (last > 0) mergedStats.lastMatchedAt = last;
+            nextPayload = { ...c.payload, stats: mergedStats };
+          }
+        }
         if (pending && c.table === 'transactions') {
           const local = (await table.get(key as string)) as Record<string, unknown> | undefined;
           if (local) {

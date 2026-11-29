@@ -315,6 +315,8 @@ export async function learnImplicitMapping(opts: {
   categoryId?: string;
   kind?: CategoryKind;
   accountId?: string;
+  card?: string;
+  source?: string;
 }): Promise<boolean> {
   const kw = (opts.rawKeyword ?? '').trim().slice(0, 40);
   if (kw.length < 2) return false;
@@ -326,8 +328,18 @@ export async function learnImplicitMapping(opts: {
     : '';
   if (!renameNote && !validCat) return false;
 
+  const targetCard = opts.card ?? '';
+  const targetSource = opts.source ?? '';
   const existing = (await db.rules.toArray()).find(
-    (r) => !r.deletedAt && r.kind === kind && r.keyword.trim().toLowerCase() === kw.toLowerCase(),
+    (r) =>
+      !r.deletedAt &&
+      r.kind === kind &&
+      r.keyword.trim().toLowerCase() === kw.toLowerCase() &&
+      (r.card ?? '') === targetCard &&
+      (r.source ?? '') === targetSource &&
+      !r.currency &&
+      r.minAmount === undefined &&
+      r.maxAmount === undefined,
   );
   if (existing) {
     await saveRule({

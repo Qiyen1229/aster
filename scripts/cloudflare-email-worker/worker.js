@@ -35,7 +35,10 @@ export default {
       return;
     }
 
-    const webhookUrl = (env.ASTER_WEBHOOK_URL || 'https://aster.qiyen.me/api/hook/email').trim();
+    const webhookUrl = (env.ASTER_WEBHOOK_URL || '').trim();
+    if (!webhookUrl) {
+      throw new Error('ASTER_WEBHOOK_URL is not configured');
+    }
     const webhookSecret = (env.ASTER_WEBHOOK_SECRET || '').trim();
     if (!webhookSecret) {
       throw new Error('ASTER_WEBHOOK_SECRET is not configured');

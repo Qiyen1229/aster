@@ -173,8 +173,15 @@ function extractDates(text: string, referenceYear: number): { txDate?: string; a
   return { txDate, authDate, postDate };
 }
 
+export const NON_COMPLETED_REFUND_RE =
+  /退款申請|申請退款|退款處理中|退款審核中|退貨處理中|預計退款|將於[^，。\n]*退款|退款取消|取消退款|退刷取消|退貨取消|退款失敗|退刷失敗|退款撤銷|撤銷退款|退款撤回/;
+
+export function isNonCompletedRefund(text: string): boolean {
+  return NON_COMPLETED_REFUND_RE.test(text);
+}
+
 function extractRefundStatus(text: string): RefundStatus {
-  if (/退款取消|取消退款|退刷取消|退貨取消|退款失敗|退款撤回/.test(text)) {
+  if (/退款取消|取消退款|退刷取消|退貨取消|退款失敗|退刷失敗|退款撤銷|撤銷退款|退款撤回/.test(text)) {
     return 'cancelled';
   }
   if (/退款申請|申請退款|退款處理中|退款審核中|退貨處理中|預計退款|將於[^，。\n]*退款/.test(text)) {

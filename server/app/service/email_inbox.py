@@ -107,7 +107,7 @@ def _extract_uidvalidity(imap: imaplib.IMAP4_SSL) -> str:
 def _email_dedupe_key(parsed: Message, folder: str, uidvalidity: str, uid: bytes, sender: str, subject: str, body: str) -> str:
     msg_id = (parsed.get("Message-ID") or "").strip()
     if msg_id:
-        return f"email:msgid:{hashlib.sha256(msg_id.encode('utf-8', errors='replace')).hexdigest()}"
+        return f"email:msgid:{hashlib.sha256(msg_id.lower().encode('utf-8', errors='replace')).hexdigest()}"
     uid_str = uid.decode("ascii", errors="replace")
     fp_raw = f"{folder}|{uidvalidity}|{uid_str}|{sender}|{subject}|{body[:200]}"
     return f"email:fp:{hashlib.sha256(fp_raw.encode('utf-8', errors='replace')).hexdigest()}"
