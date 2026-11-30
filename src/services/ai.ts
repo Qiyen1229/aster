@@ -330,3 +330,69 @@ export async function aiStatement(file: File): Promise<{ entries: StatementEntry
 export async function aiTranscribe(audioBase64: string, format: 'mp4' | 'webm' | 'ogg' | 'wav' | 'mp3' | 'aac'): Promise<{ text: string; quota: AiQuota }> {
   return aiPost<{ text: string; quota: AiQuota }>('/ai/transcribe', { audio_b64: audioBase64, format });
 }
+
+const catCache = new Map<string, string>();
+const catInflight = new Map<string, Promise<Map<number, string>>>();
+
+/**
+ * 依備註／商家名稱請 AI 建議分類（後端不計入額度）：
+ * - 離線、未登入、未啟用 Cilo 或失敗時靜默回傳空 Map，不阻斷記帳流程
+ * - 同一「類型 + 餐別時段 + 名稱」在本機記憶體快取，避免重複請求
+ */
+export async function aiCategorizeNotes(
+  notes: string[],
+  categories: string[],
+  kind: 'expense' | 'income',
+  hour?: number,
+): Promise<Map<number, string>> {
+  const out = new Map<number, string>();
+  if (!aiEnabledLocally() || !notes.length || !categories.length) return out;
+  const h = hour ?? new Date().getHours();
+  const mealBand = h >= 5 && h < 11 ? 'b' : h >= 11 && h < 16 ? 'l' : 'd';
+  const missingIdx: number[] = [];
+  const missingNotes: string[] = [];
+  for (let i = 0; i < notes.length; i++) {
+    const raw = notes[i]?.trim();
+    if (!raw) continue;
+    const key = `${kind}:${mealBand}:${raw}`;
+    const hit = catCache.get(key);
+    if (hit) out.set(i, hit);
+    else {
+      missingIdx.push(i);
+      missingNotes.push(raw.slice(0, 60));
+    }
+  }
+  if (!missingNotes.length) return out;
+  const batchKey = `${kind}:${mealBand}:${missingNotes.join('\u0001')}`;
+  let p = catInflight.get(batchKey);
+  if (!p) {
+    p = (async () => {
+      const m = new Map<number, string>();
+      try {
+        const res = await aiPost<{ items: { index: number; category: string }[] }>('/ai/categorize', {
+          notes: missingNotes,
+          categories: categories.slice(0, 120),
+          kind,
+          hour: h,
+        });
+        for (const item of res.items ?? []) {
+          const origIdx = missingIdx[item.index];
+          const note = missingNotes[item.index];
+          if (origIdx !== undefined && note && item.category) {
+            catCache.set(`${kind}:${mealBand}:${note}`, item.category);
+            m.set(origIdx, item.category);
+          }
+        }
+      } catch {
+        // 靜默退回規則／預設分類
+      } finally {
+        catInflight.delete(batchKey);
+      }
+      return m;
+    })();
+    catInflight.set(batchKey, p);
+  }
+  const fetched = await p;
+  for (const [k, v] of fetched) out.set(k, v);
+  return out;
+}

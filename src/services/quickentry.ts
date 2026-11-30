@@ -58,7 +58,7 @@ export async function resolveDraft(d: DraftEntry, fallbackAccountId: string, mat
   const kind = d.kind === 'income' ? 'income' : 'expense';
   const query = matchText?.trim() || d.note;
   const memQuery = memoryText?.trim() || d.note;
-  const ctx: AutocatContext | undefined = context ?? (d.currency ? { currency: d.currency } : undefined);
+  const ctx: AutocatContext = { ...(context ?? (d.currency ? { currency: d.currency } : {})), hour: context?.hour ?? new Date().getHours() };
   let categoryId = d.categoryId;
   let note = d.note;
   let tagIds: string[] = [];
@@ -80,9 +80,14 @@ export async function resolveDraft(d: DraftEntry, fallbackAccountId: string, mat
   if (!categoryId && d.kind !== 'transfer') categoryId = kind === 'income' ? 'inc-other_inc' : 'exp-other_exp';
   let accountId = d.accountId;
   let accountSource: ResolvedDraft['accountSource'] = accountId ? 'text' : 'default';
-  if (!accountId && query) {
-    const acc = await suggestAccount(query, kind, d.amount, memQuery, ctx).catch(() => undefined);
-    if (acc) { accountId = acc.accountId; accountSource = acc.source; if (acc.ruleId) ruleIds.add(acc.ruleId); }
+  if (query || ctx.card) {
+    const acc = await suggestAccount(query || ctx.card || '', kind, d.amount, memQuery, ctx).catch(() => undefined);
+    // 規則指定帳戶優先於文字／卡片推測；商家記憶只在尚未決定帳戶時使用
+    if (acc && (acc.source === 'rule' || !accountId)) {
+      accountId = acc.accountId;
+      accountSource = acc.source;
+      if (acc.ruleId) ruleIds.add(acc.ruleId);
+    }
   }
   return { ...d, note, accountId: accountId ?? fallbackAccountId, categoryId, tagIds, categorySource, accountSource, ruleIds: [...ruleIds] };
 }

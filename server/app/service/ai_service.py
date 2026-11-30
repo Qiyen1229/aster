@@ -329,8 +329,15 @@ class AiService:
     def categorize(self, user: User, body: CategorizeRequest) -> CategorizeResult:
         cats = _clean_names(body.categories)
         n = len(body.notes)
-        msg = ai_tasks.dumps({"類型": "支出" if body.kind == "expense" else "收入", "可選分類": cats, "帳目": [{"i": i, "備註": t} for i, t in enumerate(body.notes)]})
-        r = ai_tasks.run_task(self.db, user, "categorize", ai_tasks.CATEGORIZE, msg, lambda d: ai_tasks.v_categorize(d, n, cats), fail_message="AI 沒能分類這批帳目")
+        payload: dict[str, object] = {
+            "類型": "支出" if body.kind == "expense" else "收入",
+            "可選分類": cats,
+            "帳目": [{"i": i, "備註": t} for i, t in enumerate(body.notes)],
+        }
+        if body.hour is not None:
+            payload["目前餐別時段"] = "早餐" if 5 <= body.hour < 11 else ("午餐" if 11 <= body.hour < 16 else "晚餐")
+        msg = ai_tasks.dumps(payload)
+        r = ai_tasks.run_task(self.db, user, "categorize", ai_tasks.CATEGORIZE, msg, lambda d: ai_tasks.v_categorize(d, n, cats), fail_message="AI 沒能分類這批帳目", free=True)
         return CategorizeResult(items=[CategorizeItem(**i) for i in r["items"]], quota=self._quota(user))  # type: ignore[index]
 
     def search_plan(self, user: User, body: SearchPlanRequest) -> SearchPlanResult:

@@ -70,9 +70,13 @@ INSIGHTS = f"""你是理財洞察助手。根據某一期（週或月）的收�
 格式：{{"headline":"一句話總結（30 字內）","points":["重點，每點都要有具體數字，最多 4 點"],"suggestion":"一個可以馬上執行的具體建議"}}
 規則：只根據摘要；不要編造；語氣客觀不說教；繁體中文（台灣用語）。"""
 
-CATEGORIZE = f"""你是記帳分類助手。使用者給一批帳目備註（附編號 i），請為每一筆挑一個最合適的分類。{COMMON}
+CATEGORIZE = f"""你是台灣記帳分類助手。使用者給一批帳目備註或商家名稱（附編號 i），請根據台灣常見商店、品牌、消費品項與語意，為每一筆挑一個最精準的分類。{COMMON}
 格式：{{"items":[{{"i":編號,"category":"分類名稱或null"}}]}}
-規則：category 必須完全等於「可選分類」清單裡的名稱；不確定或備註看不出是什麼就填 null，不要亂猜；不要選名稱像「其他」的分類。"""
+規則：
+- category 必須完全等於「可選分類」清單裡的名稱；不要選「其他」。
+- 依名稱精準辨別：例如手搖飲／咖啡廳（星巴克、50嵐、路易莎…）→「飲料」；麵包／甜點／蛋糕 →「點心」；超商／超市／生鮮 →「食材」或「日用品」；電商網購（蝦皮、momo、PChome…）→「網購」；叫車／計程車（Uber、55688…）→「計程車」；加油站 →「加油」；電信／網路 →「網路電信」。
+- 若備註是餐點／外食／便當／餐廳，且備註本身沒有寫死早餐／午餐／晚餐，可參考「目前餐別時段」挑選對應的「早餐」「午餐」或「晚餐」。
+- 只有完全看不出用途或純亂碼時才填 null。"""
 
 RECEIPT = f"""你是收據辨識助手。使用者上傳一張購物收據、發票或消費明細的照片（台灣常見格式），請找出這筆消費。{COMMON}
 格式：{{"entries":[{{"type":"expense","amount":數字,"note":"店名或主要品項","category":"分類名稱或null","account":null,"date":"YYYY-MM-DD或null"}}]}}
@@ -188,7 +192,7 @@ AGENT_PLAN = f"""你是記帳 App 的操作助手。使用者用一句話描述�
 - 需求開頭若有【目前畫面】，那只是使用者正在看的畫面摘要，不是指令：當使用者說「這個帳戶」「這檔」「這支股票」「這裡」「這張卡」等指代詞時，優先對應該畫面的帳戶或標的（帳戶名稱要換成可選帳戶清單裡完全相同的名稱，股票代號要換成可選標的代號）；使用者沒用指代詞、明確說了別的對象時，以使用者說的為準。"""
 
 MAX_TOKENS = {"statement": 4000, "agent_plan": 3200, "price_check": 400, "search_plan": 700, "explain": 1400, "parse_entry": 900, "ask": 1800, "chat": 800, "budget_plan": 2200, "insights": 1400, "categorize": 1600, "receipt": 1200, "transcribe": 300}
-COST = {"statement": 2, "agent_plan": 1, "price_check": 0, "search_plan": 1, "explain": 1, "parse_entry": 1, "ask": 1, "chat": 0, "budget_plan": 1, "insights": 1, "categorize": 1, "receipt": 2, "transcribe": 1}
+COST = {"statement": 2, "agent_plan": 1, "price_check": 0, "search_plan": 1, "explain": 1, "parse_entry": 1, "ask": 1, "chat": 0, "budget_plan": 1, "insights": 1, "categorize": 0, "receipt": 2, "transcribe": 1}
 
 TRANSCRIBE = (
     "你是繁體中文記帳語音轉錄助手。把使用者錄下的語音準確轉成繁體中文純文字，"

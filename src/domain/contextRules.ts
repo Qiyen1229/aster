@@ -87,9 +87,13 @@ function norm(s?: string): string {
   return (s ?? '').normalize('NFKC').toLowerCase().trim();
 }
 
+function normCompact(s?: string): string {
+  return (s ?? '').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '').trim();
+}
+
 function cardMatches(ruleCard: string, inputCard?: string): boolean {
-  const rc = norm(ruleCard);
-  const ic = norm(inputCard);
+  const rc = normCompact(ruleCard);
+  const ic = normCompact(inputCard);
   if (!rc || !ic) return false;
   if (rc === ic) return true;
   if (rc.length < 2 || ic.length < 2) return false;
@@ -108,10 +112,10 @@ function keywordMatches(rule: ContextRule, rawText: string): boolean {
       return false;
     }
   }
-  const t = norm(rawText);
-  const k = norm(kw);
+  const t = normCompact(rawText);
+  const k = normCompact(kw);
   if (!k) return false;
-  return mode === 'equals' ? t === k : t.includes(k);
+  return mode === 'equals' ? rawText.split('\n').some((f) => normCompact(f) === k) : t.includes(k);
 }
 
 function evaluateSingleRule(ctx: ContextInput, rule: ContextRule): RankedCandidate | null {

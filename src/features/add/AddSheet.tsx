@@ -38,7 +38,7 @@ import { lifeLabel } from '@/domain/durable';
 import { LifeSpanSheet } from '../plan/LifeSpanSheet';
 import { addDebts, addLoan, decideWish, findOrCreatePerson, removeLoan, settleDebt, unsettleDebt } from '@/db/repo/plan';
 import { addDurable, durableOfTx, syncTxDurable } from '@/db/repo/durables';
-import { countRuleHit, learnImplicitMapping, recentNoteSuggestions, suggestCategory, type CategorySuggestion } from '@/services/autocat';
+import { countRuleHit, learnImplicitMapping, recentNoteSuggestions, suggestAccount, suggestCategory, type CategorySuggestion } from '@/services/autocat';
 import { recordFeedback } from '@/services/decisionLog';
 import { findPinned, listPinned, pinTransaction, touchPinned, unpin } from '@/db/repo/pinned';
 import { haptic } from '@/services/haptics';
@@ -136,6 +136,7 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
   const requestCloseRef = useRef<() => void>(() => {});
   /** 使用者是否已手動選過分類（是的話不再自動分類） */
   const catTouched = useRef(!!prefill?.categoryId);
+  const accTouched = useRef(!!prefill?.accountId);
   const catPickedByKind = useRef<{ expense: boolean; income: boolean }>({
     expense: !!(editing || prefill?.categoryId),
     income: !!(editing || prefill?.categoryId),
@@ -654,25 +655,45 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
     if (row && el) row.scrollTo?.({ left: el.offsetLeft - row.clientWidth / 2 + el.clientWidth / 2, behavior: 'smooth' });
   }, [categoryId, mainOpen]);
 
-  // ── 自動分類：備註停止輸入 300ms 後查詢 ──
+  // ── 自動分類與帳戶規則：備註停止輸入 300ms 後查詢 ──
   useEffect(() => {
-    if (editing || catTouched.current || (mode !== 'expense' && mode !== 'income')) return;
+    if (editing || (mode !== 'expense' && mode !== 'income')) return;
     const text = note.trim();
     if (text.length < 2) return;
     let alive = true;
+    const hour = new Date().getHours();
     const t = setTimeout(() => {
-      void suggestCategory(text, kind).then((sug) => {
-        if (!alive || !sug || catTouched.current || !catMap.has(sug.categoryId)) return;
-        const c = catMap.get(sug.categoryId)!;
+      if (!accTouched.current) {
+        void suggestAccount(text, kind).then((acc) => {
+          if (!alive || accTouched.current || !acc || acc.source !== 'rule' || !accMap.has(acc.accountId)) return;
+          setAccountId(acc.accountId);
+        }).catch(() => undefined);
+      }
+      if (catTouched.current) return;
+      void suggestCategory(text, kind, undefined, undefined, { hour }).then(async (sug) => {
+        if (!alive || catTouched.current) return;
+        let finalSug = sug && catMap.has(sug.categoryId) ? sug : null;
+        if (!finalSug || !finalSug.categoryId || finalSug.categoryId === 'exp-other_exp' || finalSug.categoryId === 'inc-other_inc') {
+          const { aiCategorizeNotes } = await import('@/services/ai');
+          const candidates = [...catMap.values()].filter((c) => c.kind === kind && !c.archived && !c.deletedAt && !c.system && c.name !== '其他');
+          const res = await aiCategorizeNotes([text], candidates.map((c) => c.name), kind, hour);
+          const aiName = res.get(0);
+          const aiCat = aiName ? candidates.find((c) => c.name === aiName) : undefined;
+          if (aiCat && alive && !catTouched.current) {
+            finalSug = { categoryId: aiCat.id, tagIds: [], source: 'memory' };
+          }
+        }
+        if (!alive || !finalSug || catTouched.current || !catMap.has(finalSug.categoryId)) return;
+        const c = catMap.get(finalSug.categoryId)!;
         if (c.kind !== kind) return;
         setCatByKind((cur) => {
-          if (cur[kind] !== sug.categoryId) setAutoCat({ ...sug, prev: cur[kind] });
-          return { ...cur, [kind]: sug.categoryId };
+          if (cur[kind] !== finalSug!.categoryId) setAutoCat({ ...finalSug!, prev: cur[kind] });
+          return { ...cur, [kind]: finalSug!.categoryId };
         });
         setMainOpen(c.parentId || c.id);
         catPickedByKind.current[kind] = true;
         setCatPicking(false);
-        if (sug.tagIds.length) setTagIds((ids) => [...new Set([...ids, ...sug.tagIds.filter((x) => tagMap.has(x))])]);
+        if (finalSug.tagIds.length) setTagIds((ids) => [...new Set([...ids, ...finalSug!.tagIds.filter((x) => tagMap.has(x))])]);
       }).catch(() => undefined);
     }, 300);
     return () => { alive = false; clearTimeout(t); };
@@ -1491,7 +1512,7 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
       </Sheet>
 
       <AccountPicker open={picker === 'account'} onClose={() => setPicker(null)} accounts={accounts} value={accountId}
-        title={mode === 'transfer' ? '轉出帳戶' : mode === 'receivable' ? '從哪個帳戶借出' : mode === 'payable' ? '存入哪個帳戶' : '選擇帳戶'} onPick={(id) => { setAccountId(id); if (!editing) setFxRate(''); }} />
+        title={mode === 'transfer' ? '轉出帳戶' : mode === 'receivable' ? '從哪個帳戶借出' : mode === 'payable' ? '存入哪個帳戶' : '選擇帳戶'} onPick={(id) => { accTouched.current = true; setAccountId(id); if (!editing) setFxRate(''); }} />
       <AccountPicker open={picker === 'toAccount'} onClose={() => setPicker(null)} accounts={accounts} value={toAccountId}
         title="轉入帳戶" exclude={accountId} onPick={(id) => { setToAccountId(id); setFxRate(''); setToAmount(null); }} />
       <CurrencyPicker open={picker === 'currency'} onClose={() => setPicker(null)} value={txCurrency} onPick={(c) => { setCurrency(c); setFxRate(''); }} />

@@ -399,10 +399,12 @@ def test_insights(api: Api, monkeypatch) -> None:  # noqa: ANN001
 def test_categorize(api: Api, monkeypatch) -> None:  # noqa: ANN001
     fake(monkeypatch, lambda n, p: ok({"items": [{"i": 0, "category": "午餐"}, {"i": 1, "category": "不存在"}, {"i": 9, "category": "午餐"}, {"i": 2, "category": None}, {"i": "1", "category": "早餐"}]}))
     api.register("alice")
-    body = {"notes": ["  麥當勞 ", "亂碼", "Uber"], "categories": ["午餐", "早餐"], "kind": "expense"}
+    body = {"notes": ["  麥當勞 ", "亂碼", "Uber"], "categories": ["午餐", "早餐"], "kind": "expense", "hour": 8}
     r = api.post("/api/ai/categorize", body)
     assert r.status_code == 200, r.text
     assert r.json()["items"] == [{"index": 0, "category": "午餐"}, {"index": 1, "category": "早餐"}]
+    # categorize 不計入額度（daily.used 維持 0）
+    assert r.json()["quota"]["daily"]["used"] == 0
     assert api.post("/api/ai/categorize", {**body, "notes": ["x"] * 41}).status_code == 422
     assert api.post("/api/ai/categorize", {**body, "notes": []}).status_code == 422
 

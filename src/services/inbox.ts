@@ -705,6 +705,8 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
   const out: ResolvedDraft[] = [];
   const isNotice = it.source === 'notify' || it.source === 'sms' || it.source === 'email';
   const contextSource = tpl && tpl.templateId !== 'unknown' ? tpl.templateId : it.source;
+  const eventMs = itemEventMs(it);
+  const eventHour = eventMs !== undefined ? new Date(eventMs).getHours() : new Date().getHours();
   for (const d of drafts) {
     let targetAcc: string | undefined;
     if (it.source === 'notify') {
@@ -732,14 +734,15 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
       currency: d.currency ?? itemCurrency,
       merchant: cleanMerchant || undefined,
       projectId: useSettings.getState().travelModeProjectId || undefined,
+      hour: eventHour,
     };
     // 通知／簡訊／Email 容易夾帶銀行公告或行銷字眼（如「免管理費」、「帳單管理」），分類只採信乾淨商家／備註，不讓內文雜訊劫持
     const dKind = d.kind === 'income' ? 'income' : 'expense';
     const cleanCategoryId = isNotice && d.kind !== 'transfer'
-      ? (cleanMerchant ? matchCategory(cleanMerchant, ctx.categories, dKind)?.category.id : undefined)
+      ? (cleanMerchant ? matchCategory(cleanMerchant, ctx.categories, dKind, eventHour)?.category.id : undefined)
       : d.categoryId;
     // 使用者在自動分類規則明確「指定帳戶」時，優先於通知文字／卡片推測
-    const ruleAcc = d.kind !== 'transfer' && matchText
+    const ruleAcc = d.kind !== 'transfer' && (matchText || effectiveCard)
       ? await suggestAccount(matchText, dKind, d.amount, memoryText, autocatCtx).catch(() => undefined)
       : undefined;
     const explicitRuleAcc = ruleAcc?.source === 'rule' && ctx.accounts.some((a) => a.id === ruleAcc.accountId) ? ruleAcc.accountId : undefined;
@@ -752,6 +755,27 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
           ? { ...r, accountId: targetAcc, accountSource: 'text' }
           : r,
     );
+  }
+  // 規則與商家詞庫都判不出（落入「其他」）時，若已啟用 Cilo 則免費請 AI 依名稱＋餐別時段補上精準分類
+  const unresolved = out
+    .map((d, idx) => ({ d, idx }))
+    .filter(({ d }) => d.kind !== 'transfer' && d.categorySource === 'default' && (d.categoryId === 'exp-other_exp' || d.categoryId === 'inc-other_inc') && d.note.trim().length >= 2);
+  if (unresolved.length) {
+    const aiMod = await import('./ai');
+    if (aiMod.aiEnabledLocally?.() && aiMod.aiCategorizeNotes) {
+      for (const kind of ['expense', 'income'] as const) {
+        const sub = unresolved.filter(({ d }) => (d.kind === 'income' ? 'income' : 'expense') === kind);
+        if (!sub.length) continue;
+        const candidates = ctx.categories.filter((c) => c.kind === kind && c.name !== '其他');
+        if (!candidates.length) continue;
+        const aiMap = await aiMod.aiCategorizeNotes(sub.map(({ d }) => d.note), candidates.map((c) => c.name), kind, eventHour);
+        for (const [k, catName] of aiMap) {
+          const target = sub[k];
+          const hit = candidates.find((c) => c.name === catName);
+          if (target && hit) out[target.idx] = { ...out[target.idx], categoryId: hit.id, categorySource: 'memory' };
+        }
+      }
+    }
   }
   return out;
 }

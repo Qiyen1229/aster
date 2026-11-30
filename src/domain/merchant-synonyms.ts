@@ -10,6 +10,8 @@ export interface Synonym {
   kind: 'expense' | 'income';
   generic: string[];
   specific?: string[];
+  /** true：當透過 specific（餐廳／外送／泛餐飲詞）命中且呼叫端提供 hour 時，依時段改判早餐／午餐／晚餐 */
+  mealTimeFlexible?: boolean;
 }
 
 export const SYNONYMS: Synonym[] = [
@@ -56,6 +58,7 @@ export const SYNONYMS: Synonym[] = [
   {
     names: ['午餐', '飲食', '外食', '餐飲'],
     kind: 'expense',
+    mealTimeFlexible: true,
     generic: ['午餐', '午飯', '中餐'],
     specific: [
       // 速食／炸雞／披薩／漢堡
@@ -99,6 +102,7 @@ export const SYNONYMS: Synonym[] = [
       '便當', '自助餐', '水餃', '手工水餃', '鍋貼', '餃子', '牛肉麵', '陽春麵', '乾麵',
       '拉麵', '烏龍麵', '義大利麵', '麵店', '麵館', '炒飯', '蓋飯', '丼飯', '滷肉飯',
       '雞肉飯', '排骨飯', '雞腿飯', '咖哩', '健康餐', '輕食', '沙拉', '素食', '外送',
+      '吃飯', '用餐', '餐費', '餐點', '外食',
     ],
   },
 
@@ -106,6 +110,7 @@ export const SYNONYMS: Synonym[] = [
   {
     names: ['晚餐', '午餐', '飲食', '外食', '餐飲'],
     kind: 'expense',
+    mealTimeFlexible: true,
     generic: ['晚餐', '晚飯'],
     specific: [
       '火鍋', '小火鍋', '麻辣鍋', '涮涮鍋', '燒肉', '燒烤', '居酒屋', '壽司', '牛排',

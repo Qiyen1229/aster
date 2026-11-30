@@ -130,6 +130,7 @@ class CategorizeRequest(BaseModel):
     notes: list[str] = Field(min_length=1, max_length=40)
     categories: list[str] = Field(min_length=1, max_length=120)
     kind: Literal["expense", "income"] = "expense"
+    hour: int | None = Field(default=None, ge=0, le=23)
 
     @field_validator("notes")
     @classmethod

@@ -78,7 +78,7 @@ def insights(body: InsightsRequest, user: User = Depends(get_current_user), db: 
     return AiService(db).insights(user, body)
 
 
-@router.post("/categorize", response_model=CategorizeResult, summary="替一批帳目備註建議分類")
+@router.post("/categorize", response_model=CategorizeResult, summary="替一批帳目備註建議分類（不計額度）")
 def categorize(body: CategorizeRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> CategorizeResult:
     rate_limit(ai_limiter, str(user.id))
     return AiService(db).categorize(user, body)

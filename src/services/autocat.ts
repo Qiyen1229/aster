@@ -26,6 +26,8 @@ export interface AutocatContext {
   currency?: string;
   projectId?: string;
   merchant?: string;
+  /** 消費發生的小時（0–23），用於把「吃飯／外食／便當／麥當勞」等依時段判成早餐／午餐／晚餐 */
+  hour?: number;
 }
 
 export interface DraftContextInput {
@@ -213,9 +215,9 @@ export async function suggestCategory(
   const c = recallCategory(memory, memQuery, kind)
     ?? (merchantNorm.alias && merchantNorm.alias !== memQuery ? recallCategory(memory, merchantNorm.alias, kind) : undefined);
   if (c) return { categoryId: c, tagIds: [], source: 'memory' };
-  const builtin = matchCategory(memQuery, cats, kind)
-    ?? (merchantNorm.alias ? matchCategory(merchantNorm.alias, cats, kind) : undefined)
-    ?? (memQuery !== text ? matchCategory(text, cats, kind) : undefined);
+  const builtin = matchCategory(memQuery, cats, kind, context?.hour ?? new Date().getHours())
+    ?? (merchantNorm.alias ? matchCategory(merchantNorm.alias, cats, kind, context?.hour ?? new Date().getHours()) : undefined)
+    ?? (memQuery !== text ? matchCategory(text, cats, kind, context?.hour ?? new Date().getHours()) : undefined);
   return builtin ? { categoryId: builtin.category.id, tagIds: [], source: 'memory' } : null;
 }
 
@@ -229,16 +231,17 @@ export async function suggestAccount(
   memoryText?: string,
   context?: AutocatContext,
 ): Promise<{ accountId: string; source: 'rule' | 'memory'; ruleId?: string } | undefined> {
-  if (!text.trim() && !context?.merchant?.trim()) return undefined;
+  if (!text.trim() && !context?.merchant?.trim() && !context?.card?.trim()) return undefined;
   const { rules, accounts, aliasOverrides } = await load();
   const merchantNorm = normalizeMerchantAlias(context?.merchant?.trim() || memoryText?.trim() || text, aliasOverrides);
   const memQuery = memoryText?.trim() || merchantNorm.alias || text;
   const activeAccountRules = rules.filter((r) => r.enabled !== false && (r.status ?? 'active') === 'active' && !!r.accountId);
+  const ruleSearchText = [text, context?.card].filter((s) => s?.trim()).join('\n');
   const ctxInput: ContextInput = {
     source: context?.source,
     card: context?.card,
     merchantAlias: merchantNorm.alias || undefined,
-    rawText: text,
+    rawText: ruleSearchText,
     amount,
     currency: context?.currency,
     kind,
@@ -246,7 +249,7 @@ export async function suggestAccount(
   };
   const evalRes = evaluateContextRules(ctxInput, activeAccountRules.map(toContextRule));
   const r = (evalRes.primary ? activeAccountRules.find((x) => x.id === evalRes.primary!.rule.id) : undefined)
-    ?? matchRule(activeAccountRules.filter(isUnscopedRule), text, kind, amount);
+    ?? matchRule(activeAccountRules.filter(isUnscopedRule), ruleSearchText, kind, amount);
   if (r?.accountId) {
     const account = await db.accounts.get(r.accountId);
     if (account && !account.archived && !account.deletedAt && account.type !== 'loan') return { accountId: account.id, source: 'rule', ruleId: r.id };

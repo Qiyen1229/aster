@@ -144,7 +144,25 @@ const isBoilerplateMatch = (lower: string, index: number, len: number) => {
   return false;
 };
 
-export function matchCategory(text: string, cats: NlpCategory[], kind?: 'expense' | 'income'): CategoryMatch | undefined {
+/** 依小時（0–23）決定台灣常見三餐時段：05–10 早餐、11–15 午餐、16–04 晚餐 */
+export function mealNameByHour(hour: number): '早餐' | '午餐' | '晚餐' {
+  if (hour >= 5 && hour < 11) return '早餐';
+  if (hour >= 11 && hour < 16) return '午餐';
+  return '晚餐';
+}
+
+/** 依小時找出對應的三餐分類（找不到對應子分類時退回「飲食」） */
+export function mealCategoryByHour(hour: number, cats: NlpCategory[], kind: 'expense' | 'income' = 'expense'): NlpCategory | undefined {
+  const meal = mealNameByHour(hour);
+  const sub = (c: NlpCategory) => (c.parentId ? 1 : 0);
+  for (const name of [meal, '飲食']) {
+    const hits = cats.filter((c) => c.name === name && c.kind === kind).sort((a, b) => sub(b) - sub(a));
+    if (hits[0]) return hits[0];
+  }
+  return undefined;
+}
+
+export function matchCategory(text: string, cats: NlpCategory[], kind?: 'expense' | 'income', hour?: number): CategoryMatch | undefined {
   const lower = text.toLowerCase();
   const cands: (CategoryMatch & { index: number })[] = [];
   const sub = (c: NlpCategory) => (c.parentId ? 1 : 0);
@@ -162,9 +180,12 @@ export function matchCategory(text: string, cats: NlpCategory[], kind?: 'expense
   }
   for (const syn of SYNONYMS) {
     if (kind && syn.kind !== kind) continue;
-    const target = byName(syn.names, syn.kind);
-    if (!target) continue;
+    const baseTarget = byName(syn.names, syn.kind);
+    if (!baseTarget) continue;
     for (const [list, generic] of [[syn.generic, true], [syn.specific ?? [], false]] as const) {
+      const target = syn.mealTimeFlexible && !generic && hour !== undefined
+        ? (mealCategoryByHour(hour, cats, syn.kind) ?? baseTarget)
+        : baseTarget;
       for (const w of list) {
         const i = findTermIndex(lower, w.toLowerCase());
         if (i >= 0 && !isBoilerplateMatch(lower, i, w.length)) cands.push({ category: target, term: text.slice(i, i + w.length), generic, index: i });
