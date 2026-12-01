@@ -49,7 +49,7 @@ export const SOURCE_TEMPLATES: readonly SourceTemplateDef[] = [
     id: 'ctbc',
     name: '中國信託',
     version: TEMPLATE_VERSION,
-    detectRe: /中國信託|中信卡|中信LINE\s*Pay|CTBC|Home\s*Bank/i,
+    detectRe: /中國信託|中信卡|中信LINE\s*Pay|CTBC|Home\s*Bank|【刷卡通知】[^。\n]{0,30}簽帳金融卡消費/i,
   },
   {
     id: 'esun',
@@ -436,7 +436,8 @@ export function parseSourceTemplate(
   const refundStatus = extractRefundStatus(text);
   const dates = extractDates(text, options?.referenceYear ?? new Date().getFullYear());
   const merchant = extractMerchant(text);
-  const card = extractCard(text, template.id);
+  const BANK_TEMPLATE_IDS = new Set<SourceId>(['ctbc', 'esun', 'cathay', 'taishin', 'fubon']);
+  const card = extractCard(text, template.id) ?? (BANK_TEMPLATE_IDS.has(template.id) ? template.name : undefined);
   const transferMeta = extractTransferMetadata(text);
 
   // Determine kind carefully:

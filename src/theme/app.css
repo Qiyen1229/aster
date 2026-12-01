@@ -856,10 +856,9 @@ html {
   background: var(--bg);
   color: var(--text);
   overscroll-behavior: none;
-  overflow-x: clip;
 }
 /* color 也要跟著主題：boot.css 依「系統」深淺色把 body 設成白／黑字，手動選的主題與系統不同時（系統深色、App 選淺色）會變成白底白字 */
-body { margin: 0; background: var(--bg); color: var(--text); min-height: 100dvh; overscroll-behavior-y: none; overflow-x: clip; }
+body { margin: 0; background: var(--bg); color: var(--text); min-height: 100dvh; overscroll-behavior-y: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; }
 input, textarea, select { -webkit-appearance: none; appearance: none; }
@@ -936,6 +935,8 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
   left: 0;
   right: 0;
   bottom: 0;
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
   pointer-events: none;
   display: flex;
   justify-content: center;

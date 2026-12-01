@@ -165,6 +165,14 @@ export function findDuplicate(probe: DupProbe, existing: DupCandidate[], opts?: 
     const sameSourceOutsideRetry = sameSource && !exactEvent && !withinRetry;
     const sameAcc = !!probe.accountId && c.accountId === probe.accountId;
 
+    const genericBankNotice = (s: string) => {
+      const cleaned = normalizeShopWithAliases(s, opts?.aliases)
+        .replace(/(?:簽帳金融卡|金融卡|信用卡|刷卡|消費|付款|通知)/g, '');
+      return cleaned.length < 2;
+    };
+    const withinCrossChannel = timeDiff !== null && timeDiff <= 5 * 60_000;
+    const crossChannelGenericMatch = !sameSource && withinCrossChannel && sameAcc && (genericBankNotice(probe.text) || genericBankNotice(c.text));
+
     const strong =
       exactEvent ||
       (exactAmt &&
@@ -172,7 +180,7 @@ export function findDuplicate(probe: DupProbe, existing: DupCandidate[], opts?: 
         !farApartInTime &&
         !isHabitShop &&
         gap === 0 &&
-        sameShop &&
+        (sameShop || crossChannelGenericMatch) &&
         (!c.accountId || !probe.accountId || sameAcc));
 
     const rank =

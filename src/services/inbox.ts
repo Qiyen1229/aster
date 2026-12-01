@@ -1691,7 +1691,8 @@ export async function bookInboxEntries(
       const belowConfidence = opts.auto && !meetsAutoConfidence(e.confidence, cfg.autoBookMinConfidence);
       if (belowConfidence && !e.review) e.review = '信心度未達自動入帳門檻，請確認後入帳';
       const blockedByAutoGuard = Boolean(opts.auto && (e.review || e.ambiguous || belowConfidence || (e.shadowMatch && !hasActiveRuleMatch)));
-      if (!existing && (matchesBlacklist(e.item, cfg.blacklist ?? []) || !e.drafts.length || blockedByAutoGuard || (opts.skipDuplicates && (e.dup?.level === 'strong' || e.review || e.ambiguous)))) continue;
+      const dupBlocked = opts.skipDuplicates && (e.dup?.level === 'strong' || (opts.auto && e.dup?.level === 'weak') || e.review || e.ambiguous);
+      if (!existing && (matchesBlacklist(e.item, cfg.blacklist ?? []) || !e.drafts.length || blockedByAutoGuard || dupBlocked)) continue;
       const draftsToBook = e.decisionId ? e.drafts.map((d) => ({ ...d, decisionId: d.decisionId ?? e.decisionId })) : e.drafts;
       const res = existing ? { txIds: [], transferIds: [] } : await bookDrafts(draftsToBook, { sourceId, travelProjectId: opts.travelProjectId });
       // 保留通知原始發生時間，避免延遲開啟 App 記帳時把早上咖啡覆蓋成下午時間

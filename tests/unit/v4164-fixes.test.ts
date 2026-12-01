@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/schema';
 import { matchCategory } from '@/domain/nlp-entities';
 import { evaluateContextRules } from '@/domain/contextRules';
+import { parseSourceTemplate } from '@/domain/sourceTemplates';
+import { findDuplicate } from '@/domain/dedupe';
 import { invalidateAutocat, saveRule, suggestAccount } from '@/services/autocat';
 import { resolveDraft } from '@/services/quickentry';
 
@@ -64,5 +66,39 @@ describe('餐別時段判斷與帳戶規則優先權', () => {
       [{ id: 'r1', status: 'active', rawKeyword: '中信LINE', accountId: 'ctbc' }],
     );
     expect(res.primary?.rule.id).toBe('r1');
+  });
+
+  it('中信簽帳金融卡推播可辨識為中國信託，且同日同額跨通道於 5 分鐘內判為 strong 重複', () => {
+    const parsed = parseSourceTemplate('【刷卡通知】您於 2026/12/01 18:03 簽帳金融卡消費 $178 元');
+    expect(parsed.matched).toBe(true);
+    expect(parsed.templateId).toBe('ctbc');
+    expect(parsed.card).toBe('中國信託');
+    expect(parsed.txAmount).toBe(178);
+
+    const t0 = new Date('2026-12-01T18:03:00+08:00').getTime();
+    const hit = findDuplicate(
+      {
+        date: '2026-12-01',
+        amountMinor: 17800,
+        currency: 'TWD',
+        accountId: 'ctbc',
+        text: '2026/12/01 18:03簽帳金融卡',
+        source: 'notify',
+        eventAt: t0 + 30_000,
+      },
+      [
+        {
+          id: 'tx-linepay',
+          date: '2026-12-01',
+          amountMinor: 17800,
+          currency: 'TWD',
+          accountId: 'ctbc',
+          text: '遠東百貨板橋分公司 牛肉麵',
+          source: 'linepay',
+          eventAt: t0,
+        },
+      ],
+    );
+    expect(hit?.level).toBe('strong');
   });
 });
