@@ -105,7 +105,7 @@ export default function AccountsPage() {
               action={<button className="btn small" onClick={() => setEditing('new')}>新增帳戶</button>} />
           ) : (
             groups.map((g) => (
-              <section key={g.type}>
+              <section key={g.type} className="wallet-group">
                 <div className="section-title"><CatIcon icon={g.icon} size={18} style={{ verticalAlign: -3, marginRight: 6 }} />{g.label}</div>
                 {sorting ? (
                   <SortableList

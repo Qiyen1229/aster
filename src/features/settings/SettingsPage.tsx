@@ -531,59 +531,60 @@ export default function SettingsPage() {
       )}
 
       {/* 運作模式切換（跨裝置同步正下方）：一般模式 vs 旅遊模式 */}
-      <Group title="運作模式">
-        <div className="row set-stack">
-          {travelProjects.length === 0 ? (
+      <div className="section-title">運作模式</div>
+      {travelProjects.length === 0 ? (
+        <div className="list">
+          <div className="row set-stack">
             <div className="row-sub" style={{ whiteSpace: 'normal' }}>
               目前無進行中的旅遊專案。至「專案」新增旅遊專案即可開啟專屬旅遊模式。
             </div>
-          ) : (
-            <>
-              <Segmented
-                value={s.travelModeProjectId ? 'travel' : 'normal'}
-                onChange={(v) => {
+          </div>
+        </div>
+      ) : (
+        <div style={{ marginBottom: 12 }}>
+          <Segmented
+            value={s.travelModeProjectId ? 'travel' : 'normal'}
+            onChange={(v) => {
+              haptic('selection');
+              if (v === 'normal') {
+                s.set('travelModeProjectId', null);
+              } else {
+                const target = travelProjects.find((p) => p.id === s.travelModeProjectId) ?? travelProjects[0];
+                s.set('travelModeProjectId', target.id);
+              }
+            }}
+            ariaLabel="運作模式"
+            options={[
+              { value: 'normal', label: '一般模式' },
+              {
+                value: 'travel',
+                label: travelProjects.length === 1
+                  ? `旅遊模式（${travelProjects[0].name}）`
+                  : '旅遊模式',
+              },
+            ]}
+          />
+          {travelProjects.length > 1 && s.travelModeProjectId && (
+            <div style={{ marginTop: 8 }}>
+              <CustomSelect
+                className="input"
+                title="旅遊專案"
+                value={s.travelModeProjectId}
+                onChange={(val) => {
                   haptic('selection');
-                  if (v === 'normal') {
-                    s.set('travelModeProjectId', null);
-                  } else {
-                    const target = travelProjects.find((p) => p.id === s.travelModeProjectId) ?? travelProjects[0];
-                    s.set('travelModeProjectId', target.id);
-                  }
+                  s.set('travelModeProjectId', val);
                 }}
-                ariaLabel="運作模式"
-                options={[
-                  { value: 'normal', label: '一般模式' },
-                  {
-                    value: 'travel',
-                    label: travelProjects.length === 1
-                      ? `旅遊模式（${travelProjects[0].name}）`
-                      : '旅遊模式',
-                  },
-                ]}
+                options={travelProjects.map((p) => ({ value: p.id, label: p.name }))}
               />
-              {travelProjects.length > 1 && s.travelModeProjectId && (
-                <div style={{ marginTop: 8 }}>
-                  <CustomSelect
-                    className="input"
-                    title="旅遊專案"
-                    value={s.travelModeProjectId}
-                    onChange={(val) => {
-                      haptic('selection');
-                      s.set('travelModeProjectId', val);
-                    }}
-                    options={travelProjects.map((p) => ({ value: p.id, label: p.name }))}
-                  />
-                </div>
-              )}
-              {s.travelModeProjectId && (
-                <div className="row-sub" style={{ whiteSpace: 'normal', marginTop: 6 }}>
-                  目前處於「{travelProjects.find((p) => p.id === s.travelModeProjectId)?.name ?? ''}」旅遊模式，首頁與報表已切換為旅行專屬版面。
-                </div>
-              )}
-            </>
+            </div>
+          )}
+          {s.travelModeProjectId && (
+            <div className="row-sub" style={{ whiteSpace: 'normal', marginTop: 6, paddingLeft: 4 }}>
+              目前處於「{travelProjects.find((p) => p.id === s.travelModeProjectId)?.name ?? ''}」旅遊模式，首頁與報表已切換為旅行專屬版面。
+            </div>
           )}
         </div>
-      </Group>
+      )}
 
       {/* 1. 記帳核心 */}
       <Group title="記帳與分類">

@@ -19,6 +19,8 @@ interface Props {
   left?: ReactNode;
   right?: ReactNode;
   full?: boolean;
+  /** half：下拉選單等輕量選擇器使用，高度不超過畫面一半（50dvh） */
+  half?: boolean;
   /** rise：對話視窗用——從底部平順升起（淡入＋小幅上移），不用整片滑入的彈窗動畫 */
   variant?: 'rise';
   children: ReactNode;
@@ -61,7 +63,7 @@ export function trapTabKey(container: HTMLElement | null, e: KeyboardEvent): voi
 const stack: number[] = [];
 let nextId = 1;
 
-export function Sheet({ open, onClose, title, left, right, full, variant, children, confirmClose }: Props) {
+export function Sheet({ open, onClose, title, left, right, full, half, variant, children, confirmClose }: Props) {
   const [mounted, setMounted] = useState(open);
   const [closing, setClosing] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -275,7 +277,7 @@ export function Sheet({ open, onClose, title, left, right, full, variant, childr
     <>
       <div ref={backdropRef} className={`sheet-backdrop${closing ? ' closing' : ''}`} style={{ zIndex: z }}
         onClick={requestClose} onPointerDown={(e) => e.stopPropagation()} aria-hidden="true" />
-      <div ref={sheetRef} className={`sheet${full ? ' full' : ''}${variant ? ` ${variant}` : ''}${closing ? ' closing' : ''}`} style={{ zIndex: z + 1 }}
+      <div ref={sheetRef} className={`sheet${full ? ' full' : ''}${half ? ' half' : ''}${variant ? ` ${variant}` : ''}${closing ? ' closing' : ''}`} style={{ zIndex: z + 1 }}
         role="dialog" aria-modal="true" tabIndex={-1} aria-label={typeof title === 'string' ? title : undefined}
         onAnimationEnd={(e) => {
           if (e.target === sheetRef.current && !closing && sheetRef.current) {

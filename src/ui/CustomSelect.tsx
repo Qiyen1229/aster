@@ -59,7 +59,7 @@ export function CustomSelect<T extends string | number = string>({
         <span className="custom-select-label">{current?.label ?? placeholder}</span>
         <span className="custom-select-caret" aria-hidden="true">▾</span>
       </button>
-      <Sheet open={open} onClose={() => setOpen(false)} title={title || ariaLabel || '請選擇'}>
+      <Sheet open={open} half onClose={() => setOpen(false)} title={title || ariaLabel || '請選擇'}>
         <div className="list">
           {grouped.map((g, gi) => (
             <div key={`${g.group ?? 'default'}-${gi}`}>

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { db, uid } from '@/db/schema';
 import type { Account, Project, Tag } from '@/db/types';
 import { CURRENCIES } from '@/domain/money';
-import { addDays, fromDateKey, monthGrid, pad2, todayKey } from '@/domain/period';
+import { fromDateKey, monthGrid, pad2, todayKey } from '@/domain/period';
 import { haptic } from '@/services/haptics';
 import { useSettings } from '@/stores/settings';
 import { Sheet } from '@/ui/Sheet';
@@ -225,12 +225,6 @@ export function DatePickerSheet({ open, value, onPick, onClose }: {
   }, [open, value]);
 
   const today = todayKey();
-  const quickDays = [
-    { label: '前天', key: addDays(today, -2) },
-    { label: '昨天', key: addDays(today, -1) },
-    { label: '今天', key: today },
-  ];
-
   const shiftMonth = (delta: number) => {
     haptic('light');
     setYm((prev) => {
@@ -257,32 +251,19 @@ export function DatePickerSheet({ open, value, onPick, onClose }: {
   return (
     <Sheet open={open} onClose={onClose} title="選擇日期">
       <div className="dp-body">
-        <div className="dp-quick">
-          {quickDays.map((q) => (
-            <button
-              key={q.label}
-              type="button"
-              className={`dp-chip${value === q.key ? ' active' : ''}`}
-              onClick={() => { haptic('light'); onPick(q.key); onClose(); }}
-            >
-              {q.label}
-            </button>
-          ))}
-        </div>
-
         <div className="dp-head">
           <div style={{ display: 'flex', gap: 4 }}>
             <button type="button" className="icon-btn" aria-label="去年" onClick={() => shiftMonth(-12)} title="去年">
               «
             </button>
             <button type="button" className="icon-btn" aria-label="上個月" onClick={() => shiftMonth(-1)}>
-              <Icon name="chevLeft" size={18} />
+              <Icon name="chevronL" size={18} />
             </button>
           </div>
           <strong className="num">{ym.y} 年 {ym.m0 + 1} 月</strong>
           <div style={{ display: 'flex', gap: 4 }}>
             <button type="button" className="icon-btn" aria-label="下個月" onClick={() => shiftMonth(1)}>
-              <Icon name="chevRight" size={18} />
+              <Icon name="chevronR" size={18} />
             </button>
             <button type="button" className="icon-btn" aria-label="明年" onClick={() => shiftMonth(12)} title="明年">
               »

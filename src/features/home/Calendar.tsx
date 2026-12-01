@@ -345,7 +345,7 @@ export function Calendar({
           <button
             key={k}
             role="gridcell"
-            className={`cal-pill ${mode === 'pnl' ? 'pnl-mode' : ''} ${isSelected ? 'selected' : ''} ${isToday ? 'today' : ''} ${isWeekend ? 'weekend' : ''} ${pnlTintClass}`}
+            className={`cal-pill ${mode === 'pnl' ? 'pnl-mode' : ''} ${(mode === 'pnl' ? !hasPnl : !has) ? 'empty' : ''} ${isSelected ? 'selected' : ''} ${isToday ? 'today' : ''} ${isWeekend ? 'weekend' : ''} ${pnlTintClass}`}
             onClick={(e) => {
               if (justSwiped.current || isAnimating.current) {
                 e.preventDefault();
@@ -421,7 +421,7 @@ export function Calendar({
             return (
               <button
                 key={c.key}
-                className={`cal-grid-cell ${mode === 'pnl' ? 'pnl-mode' : ''} ${c.inMonth ? '' : 'out'} ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''} ${isWeekend ? 'weekend' : ''} ${pnlTintClass}`}
+                className={`cal-grid-cell ${mode === 'pnl' ? 'pnl-mode' : ''} ${c.inMonth ? '' : 'out'} ${(mode === 'pnl' ? !hasPnl : !has) ? 'empty' : ''} ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''} ${isWeekend ? 'weekend' : ''} ${pnlTintClass}`}
                 role="gridcell"
                 aria-selected={isSelected}
                 aria-label={`${c.key}${mode === 'pnl' ? (hasPnl ? '，有損益' : '') : has ? '，有紀錄' : ''}`}
