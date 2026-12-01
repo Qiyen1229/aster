@@ -1541,9 +1541,9 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 .cal-grid-cell.out {
   opacity: 0.35;
 }
-.cal-pill.empty:not(.selected):not(.today) .cal-pill-num,
-.cal-pill.empty:not(.selected):not(.today) .cal-pill-day,
-.cal-grid-cell.empty:not(.selected):not(.today) .cal-grid-num {
+.cal-pill.cal-empty:not(.selected):not(.today) .cal-pill-num,
+.cal-pill.cal-empty:not(.selected):not(.today) .cal-pill-day,
+.cal-grid-cell.cal-empty:not(.selected):not(.today) .cal-grid-num {
   color: var(--text-3);
   opacity: 0.55;
 }
