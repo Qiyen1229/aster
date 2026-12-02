@@ -16,6 +16,7 @@ import { Icon, type IconName } from '@/ui/Icon';
 import { holdGuard, openVoice, releaseVoice } from '@/services/voice';
 import { haptic } from '@/services/haptics';
 import { markDockNav } from './navSource';
+import { prefetchTab } from './routePrefetch';
 import { useUI } from '@/stores/ui';
 import { useUnreadCount } from '@/features/home/RemindersSheet';
 import { useInboxTotal } from '@/services/inboxCount';
@@ -68,14 +69,44 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
     x: makeSpring(), raf: 0, last: 0, dragging: false, placed: false,
     anim: null as Animation | null, track: null as SpringTrack | null, t0: 0,
   });
+  const metricsRef = useRef<{
+    capLeft: number;
+    lensW: number;
+    rects: Map<string, { x: number; w: number; cx: number }>;
+    minCx: number;
+    maxCx: number;
+  } | null>(null);
+  const lastLensWRef = useRef(0);
 
-  const rectOf = (to: string) => {
+  /** 一次量測並快取膠囊與所有分頁幾何位置，避免切頁／手勢期間反覆觸發同步重排 */
+  const measureMetrics = () => {
     const cap = capRef.current;
-    const el = tabEls.current.get(to);
-    if (!cap || !el) return null;
-    const c = cap.getBoundingClientRect();
-    const r = el.getBoundingClientRect();
-    return { x: r.left - c.left, w: r.width, cx: r.left + r.width / 2 };
+    if (!cap) return null;
+    const capRect = cap.getBoundingClientRect();
+    const rects = new Map<string, { x: number; w: number; cx: number }>();
+    let minCx = Infinity;
+    let maxCx = -Infinity;
+    for (const [to, el] of tabEls.current) {
+      const r = el.getBoundingClientRect();
+      const item = { x: r.left - capRect.left, w: r.width, cx: r.left + r.width / 2 };
+      rects.set(to, item);
+      if (item.cx < minCx) minCx = item.cx;
+      if (item.cx > maxCx) maxCx = item.cx;
+    }
+    const first = rects.get(LEFT[0].to);
+    const lensEl = lensRef.current;
+    const lensW = first ? first.w + 4 : (lensEl?.offsetWidth ?? 60);
+    if (lensEl && first && Math.abs(lastLensWRef.current - lensW) >= 0.5) {
+      lastLensWRef.current = lensW;
+      lensEl.style.width = `${lensW}px`;
+    }
+    const m = { capLeft: capRect.left, lensW, rects, minCx, maxCx };
+    metricsRef.current = m;
+    return m;
+  };
+  const rectOf = (to: string) => {
+    const m = metricsRef.current ?? measureMetrics();
+    return m?.rects.get(to) ?? null;
   };
   /** 依速度算出透鏡的拉長／壓扁（液態玻璃的黏稠感） */
   const lensTransform = (x: number, v: number) => {
@@ -132,8 +163,8 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
     freeze(); stopRaf();
     P.x.t = x;
     if (!el || typeof el.animate !== 'function') { kick(); return; }
-    // 120fps 流暢彈簧（ζ 0.82 輕柔收斂，不晃動）
-    const track = sampleSpring(P.x.p, x, P.x.v, 18, 0.82, 0.9, 120); // 120fps 取樣：ProMotion 高更新率螢幕上維持絲滑無階梯感
+    // 60fps 俐落彈簧（關鍵影格減半，off-main-thread WAAPI 純 transform 合成）
+    const track = sampleSpring(P.x.p, x, P.x.v, 22, 0.86, 0.55, 60);
     if (track.pos.length < 3) { P.x.p = x; P.x.t = x; P.x.v = 0; paint(); return; }
     const frames = track.pos.map((p, i) => ({ transform: lensTransform(p, track.vel[i]) }));
     P.track = track; P.t0 = performance.now();
@@ -148,17 +179,14 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
   };
   /** 透鏡寬度跟著分頁按鈕（固定值，位移時不改寬度，不觸發版面） */
   const sizeLens = () => {
-    const el = lensRef.current;
-    const first = tabEls.current.get(LEFT[0].to);
-    if (el && first) el.style.width = `${first.getBoundingClientRect().width + 4}px`;
+    measureMetrics();
   };
 
   const homeLensX = () => {
-    const cap = capRef.current;
-    const hr = rectOf(HOME);
-    if (!cap || !hr) return null;
-    const lensW = lensRef.current?.offsetWidth ?? 60;
-    return hr.cx - cap.getBoundingClientRect().left - lensW / 2;
+    const m = metricsRef.current ?? measureMetrics();
+    const hr = m?.rects.get(HOME);
+    if (!m || !hr) return null;
+    return hr.cx - m.capLeft - m.lensW / 2;
   };
 
   // 目前分頁改變（點選、返回、程式導覽，或背景喚醒重建導覽列）：透鏡彈到新分頁；沒有對應分頁（首頁）就滑回中央淡出
@@ -261,24 +289,16 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
         hiddenAtRef.current = 0;
         phys.current.placed = false;
         setResumeKey((k) => k + 1);
+        reanchorNav();
+        resumeTimers.current.push(
+          window.setTimeout(reanchorNav, 120),
+          window.setTimeout(reanchorNav, 360),
+        );
       }
-
-      reanchorNav();
-      resumeTimers.current.push(
-        window.setTimeout(reanchorNav, 100),
-        window.setTimeout(reanchorNav, 360),
-      );
     };
     const onViewportResize = () => {
       if (hidden || document.documentElement.classList.contains('kb-open')) return;
-      reanchorNav();
-    };
-    const onViewportScroll = () => {
-      const el = navRef.current;
-      if (!el || hidden || document.documentElement.classList.contains('kb-open')) return;
-      if (Math.abs(window.innerHeight - el.getBoundingClientRect().bottom) > 2) {
-        reanchorNav();
-      }
+      measureMetrics();
     };
 
     const vv = window.visualViewport;
@@ -286,18 +306,18 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
     window.addEventListener('pagehide', onHide);
     window.addEventListener('pageshow', onResume);
     window.addEventListener('focus', onResume);
+    window.addEventListener('orientationchange', onViewportResize);
     window.addEventListener('resize', onViewportResize);
     vv?.addEventListener('resize', onViewportResize);
-    vv?.addEventListener('scroll', onViewportScroll);
     return () => {
       clearResumeTimers();
       document.removeEventListener('visibilitychange', onResume);
       window.removeEventListener('pagehide', onHide);
       window.removeEventListener('pageshow', onResume);
       window.removeEventListener('focus', onResume);
+      window.removeEventListener('orientationchange', onViewportResize);
       window.removeEventListener('resize', onViewportResize);
       vv?.removeEventListener('resize', onViewportResize);
-      vv?.removeEventListener('scroll', onViewportScroll);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownTo, hidden]);
@@ -321,12 +341,12 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
     const tabEl = t.closest('.tab') as HTMLElement | null;
     if (t.closest('.tab-center') || !tabEl?.dataset.to) return;
     const to = tabEl.dataset.to;
+    prefetchTab(to);
     scrub.current = { x: e.clientX, moved: false, id: e.pointerId, lastX: e.clientX, lastT: performance.now(), v: 0, to };
     lift(true);
     // 不等手指移動：按下的瞬間透鏡就彈到這個分頁
     const r = rectOf(to);
     if (r) {
-      sizeLens();
       if (to !== shownTo) haptic('selection');
       if (!lensShown) {
         const hx = homeLensX();
@@ -351,20 +371,20 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
       try { capRef.current?.setPointerCapture(e.pointerId); } catch { /* 忽略 */ }
     }
     if (!st.moved) return;
-    // 透鏡中心跟著手指，限制在最左與最右分頁之間
+    const m = metricsRef.current ?? measureMetrics();
     const near = nearestTo(e.clientX);
-    const nr = near ? rectOf(near) : null;
-    const cap = capRef.current?.getBoundingClientRect();
-    if (!nr || !cap) return;
-    const rs = allTargets().map((to) => rectOf(to)!).filter(Boolean);
-    const lo = Math.min(...rs.map((r) => r.cx)), hi = Math.max(...rs.map((r) => r.cx));
-    const cx = Math.min(hi, Math.max(lo, e.clientX));
+    if (!m || !near || !Number.isFinite(m.minCx) || !Number.isFinite(m.maxCx)) return;
+    const cx = Math.min(m.maxCx, Math.max(m.minCx, e.clientX));
     // 直接寫進 transform（不經彈簧、不等下一幀）：透鏡與手指零延遲，跟手程度取決於螢幕更新率（120Hz 機型就是 120Hz）
     const P = phys.current;
-    P.x.p = P.x.t = cx - cap.left - (lensRef.current?.offsetWidth ?? 60) / 2;
+    P.x.p = P.x.t = cx - m.capLeft - m.lensW / 2;
     P.x.v = st.v;
     paint();
-    if (near && near !== scrubTo) { haptic('selection'); setScrubTo(near); }
+    if (near !== scrubTo) {
+      haptic('selection');
+      prefetchTab(near);
+      setScrubTo(near);
+    }
   };
   const finishScrub = (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
     const st = scrub.current;

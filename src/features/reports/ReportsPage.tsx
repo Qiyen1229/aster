@@ -548,10 +548,11 @@ function addDays1(d: string) {
 }
 
 function ReportFilter({ value, onChange }: { value: RFilter; onChange: (f: RFilter) => void }) {
+  const baseCurrency = useSettings((s) => s.baseCurrency);
   const accounts = useAccounts(true);
   const projects = useProjects();
   const tags = useTags();
-  const currencies = useLiveQuery(async () => [...new Set((await db.transactions.toArray()).map((t) => t.currency))], []) ?? [];
+  const currencies = useMemo(() => [...new Set([baseCurrency, ...accounts.list.map((a) => a.currency)].filter(Boolean))], [baseCurrency, accounts.list]);
   const toggle = (k: keyof RFilter, id: string) => onChange({ ...value, [k]: value[k].includes(id) ? value[k].filter((x) => x !== id) : [...value[k], id] });
   const group = (title: string, k: keyof RFilter, items: { id: string; label: string }[]) => items.length > 0 && (
     <>

@@ -55,10 +55,7 @@ function VoiceHost() {
   return used.current ? <Suspense fallback={null}><VoiceSheet /></Suspense> : null;
 }
 
-const loadAccountsPage = () => import('./features/accounts/AccountsPage');
-const loadPlanPage = () => import('./features/plan/PlanPage');
-const loadReportsPage = () => import('./features/reports/ReportsPage');
-const loadSettingsPage = () => import('./features/settings/SettingsPage');
+import { loadAccountsPage, loadPlanPage, loadReportsPage, loadSettingsPage, prefetchCoreTabsIdle } from './app/routePrefetch';
 
 const LedgerPage = lazy(() => import('./features/ledger/LedgerPage'));
 const AccountsPage = lazy(loadAccountsPage);
@@ -344,14 +341,15 @@ export default function App() {
     document.documentElement.classList.toggle('is-desktop', desktop);
   }, [desktop]);
 
-  // 開啟 App 時的補算任務與前景循環（動態載入，不影響首屏）
+  // 開啟 App 時的補算任務與前景循環（動態載入，不影響首屏），並於閒置時預載核心分頁
   useEffect(() => {
     if (!onboarded) return;
     let stop: (() => void) | undefined;
+    const stopPrefetch = prefetchCoreTabsIdle();
     const t = setTimeout(() => {
       void import('./services/startup').then((m) => { void m.runStartupTasks(); stop = m.startAutoRefresh(); });
     }, 800);
-    return () => { clearTimeout(t); stop?.(); };
+    return () => { clearTimeout(t); stop?.(); stopPrefetch(); };
   }, [onboarded]);
   useEffect(() => installAutoLock(), []);
   usePageStallGuard(location.pathname);

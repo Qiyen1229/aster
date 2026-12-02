@@ -106,6 +106,7 @@ export default function HomePage() {
   // 投資資料與盈虧日曆計算
   const fetchedHistRef = useRef<Set<string>>(new Set());
   const invData = useLiveQuery(async () => {
+    if (calendarMode !== 'pnl') return null;
     const [stocks, trades, priceCaches, priceHistories] = await Promise.all([
       db.stocks.toArray(),
       db.stock_trades.toArray(),
@@ -119,7 +120,7 @@ export default function HomePage() {
       priceCaches,
       priceHistories: priceHistories.filter((h) => h.date >= histFrom && h.date <= gridEnd),
     };
-  }, [gridStart, gridEnd]);
+  }, [calendarMode, gridStart, gridEnd]);
 
   const pnlData = useMemo(() => {
     if (!invData) {

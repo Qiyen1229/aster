@@ -116,7 +116,7 @@
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.15s ease;
+  transition: color 0.15s ease, border-color 0.15s ease;
 }
 .travel-switch-btn:hover {
   color: var(--text);
@@ -1037,9 +1037,9 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
     inset 0 0 10px rgba(120, 190, 255, 0.16),
     0 4px 14px rgba(0, 0, 0, 0.22);
   transform-origin: 50% 50%;
-  transition: transform 460ms var(--spring-linear, var(--spring)), filter 200ms ease;
+  transition: transform 260ms var(--spring-linear, var(--spring));
 }
-.dock-lens[data-lift='1'] .dock-lens-in { transform: scale(1.1, 1.14); filter: brightness(1.1); transition-duration: 240ms; }
+.dock-lens[data-lift='1'] .dock-lens-in { transform: scale(1.1, 1.14); transition-duration: 240ms; }
 :root:not([data-theme='dark']) .dock-lens-in {
   background:
     radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 60%),
@@ -1076,15 +1076,14 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
 .tab svg {
   width: 21px;
   height: 21px;
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.3));
-  transition: transform 460ms var(--spring-linear, var(--spring)), color 200ms ease;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms ease;
 }
 .tab .tab-label {
   font-size: 0.7rem;
   font-weight: 500;
   line-height: 1;
   letter-spacing: -0.01em;
-  transition: color 200ms ease, font-weight 200ms ease;
+  transition: color 180ms ease;
 }
 .tab[aria-current='page'],
 .tab.scrub-target { color: #7cc4ff; }
@@ -1190,8 +1189,7 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
   box-shadow: var(--shadow); padding: 16px; margin-bottom: 12px;
 }
 .card.glass {
-  background: color-mix(in srgb, var(--surface) 72%, transparent);
-  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
   border: 1px solid var(--card-border);
 }
 .section-title { font-size: 0.8rem; font-weight: 600; color: var(--text-2); margin: 20px 16px 6px; text-transform: uppercase; letter-spacing: 0.02em; }
@@ -1328,8 +1326,8 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
   margin: calc(-1 * (var(--safe-t) + 8px)) -16px 8px;
   padding: calc(var(--safe-t) + 8px) 16px 8px;
   background: color-mix(in srgb, var(--bg) 82%, transparent);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(150%) blur(10px);
+  backdrop-filter: saturate(150%) blur(10px);
 }
 .month-selector-btn {
   display: flex; align-items: center; gap: 6px;
@@ -1350,7 +1348,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
   padding: 4px 10px; border-radius: 14px; cursor: pointer;
   white-space: nowrap; flex-shrink: 0;
-  transition: all 150ms ease;
+  transition: transform 150ms ease, background-color 150ms ease;
 }
 .chip-today-btn:active { transform: scale(0.94); }
 
@@ -1588,7 +1586,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
   border: 0.5px solid var(--glass-border);
   color: var(--text-2);
   cursor: pointer;
-  transition: all 160ms ease;
+  transition: transform 160ms ease, background-color 160ms ease, color 160ms ease;
 }
 .cal-nav-arrow-btn:hover {
   background: var(--surface-3);
@@ -1612,7 +1610,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
   font-size: 0.76rem;
   font-weight: 500;
   cursor: pointer;
-  transition: all 160ms ease;
+  transition: transform 160ms ease, background-color 160ms ease, color 160ms ease;
 }
 .cal-toggle-btn:hover {
   background: var(--surface-3);
@@ -1651,7 +1649,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
   font-weight: 500;
   color: var(--text-2);
   cursor: pointer;
-  transition: all 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .cal-mode-btn::after {
   content: '';
@@ -2940,18 +2938,17 @@ body:has(.sheet, .add-screen) .snackbar { animation-name: snack-in-top; }
 /* 頁面轉場：依導覽方向滑入（App 根元素的 data-nav） */
 .app[data-nav='right'] .page { animation-name: page-in-right; }
 .app[data-nav='left'] .page { animation-name: page-in-left; }
-/* 靈動島切換分頁專屬：絲滑彈簧過渡（純 GPU translate3d／opacity 合成，獨立合成層不重繪） */
+/* 靈動島切換分頁專屬：輕量 GPU translate3d／opacity 過渡，結束即釋放合成層且不常駐 will-change */
 .app[data-dock='1'][data-nav='right'] .page,
 .app[data-dock='1'][data-nav='left'] .page {
-  will-change: transform, opacity;
   contain: layout style;
 }
-.app[data-dock='1'][data-nav='right'] .page { animation-name: dock-in-right; animation-duration: 420ms; animation-timing-function: var(--spring-linear, var(--ease)); }
-.app[data-dock='1'][data-nav='left'] .page { animation-name: dock-in-left; animation-duration: 420ms; animation-timing-function: var(--spring-linear, var(--ease)); }
+.app[data-dock='1'][data-nav='right'] .page { animation-name: dock-in-right; animation-duration: 240ms; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+.app[data-dock='1'][data-nav='left'] .page { animation-name: dock-in-left; animation-duration: 240ms; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
 @keyframes page-in-right { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
 @keyframes page-in-left { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
-@keyframes dock-in-right { from { opacity: 0; transform: translate3d(28px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
-@keyframes dock-in-left { from { opacity: 0; transform: translate3d(-28px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes dock-in-right { from { opacity: 0; transform: translate3d(20px, 0, 0); } to { opacity: 1; transform: none; } }
+@keyframes dock-in-left { from { opacity: 0; transform: translate3d(-20px, 0, 0); } to { opacity: 1; transform: none; } }
 
 /* 清單、卡片、小工具：進場時依序淡入上移（前 12 項，之後的不延遲；靈動島切換分頁時停用以保持流暢） */
 @keyframes item-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
