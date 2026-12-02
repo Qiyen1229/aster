@@ -179,7 +179,8 @@ export function UpdatePrompt({ locked = false }: { locked?: boolean }) {
       const updateSW = registerSW({
         onNeedRefresh: () => {
           setUpdateFn(() => updateSW);
-          setDismissed(false);
+          const inCooldown = dismissedAtRef.current !== null && Date.now() - dismissedAtRef.current < 6 * 60 * 60 * 1000;
+          if (!inCooldown) setDismissed(false);
         },
         onOfflineReady: () => setOfflineReady(true),
         onRegisteredSW: (_url, reg) => {
@@ -217,6 +218,7 @@ export function UpdatePrompt({ locked = false }: { locked?: boolean }) {
   }, []);
 
   const handleDismiss = () => {
+    setUpdating(false);
     dismissedAtRef.current = Date.now();
     setDismissed(true);
   };
@@ -255,7 +257,7 @@ export function UpdatePrompt({ locked = false }: { locked?: boolean }) {
       <button type="button" className="btn small" disabled={updating} onClick={() => void handleUpdate()}>
         {updating ? '更新中…' : '更新'}
       </button>
-      <button type="button" className="btn small secondary" disabled={updating} onClick={handleDismiss}>
+      <button type="button" className="btn small secondary" onClick={(e) => { e.stopPropagation(); handleDismiss(); }}>
         稍後
       </button>
     </div>

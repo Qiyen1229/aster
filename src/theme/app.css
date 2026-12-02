@@ -2323,13 +2323,15 @@ html:not(.is-desktop).kb-open .dlg-wrap {
 @keyframes snack-countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @keyframes snack-in { from { opacity: 0; transform: translateY(16px) scale(0.98); } }
 .banner {
-  position: fixed; z-index: 95; left: 12px; right: 12px; top: calc(var(--safe-t) + 8px);
+  position: fixed; z-index: 320; left: 12px; right: 12px; top: calc(var(--safe-t) + 8px);
   max-width: 480px; margin: 0 auto; display: flex; align-items: center; gap: 10px;
   padding: 10px 10px 10px 14px; border-radius: 16px; background: var(--glass);
-  -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: var(--shadow-lg);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: var(--shadow-lg);
   border: 0.5px solid var(--glass-border); animation: snack-in 320ms var(--ease) both;
+  pointer-events: auto; touch-action: manipulation; -webkit-transform: translateZ(0); transform: translateZ(0);
 }
 .banner span { flex: 1; font-size: 0.9rem; }
+.banner button { touch-action: manipulation; min-height: 40px; }
 
 /* ---------- 隱私 ---------- */
 .privacy-shield {

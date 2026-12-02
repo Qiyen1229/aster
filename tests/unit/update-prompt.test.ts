@@ -156,4 +156,41 @@ describe('UpdatePrompt 更新提示', () => {
     expect(container.querySelector('.banner')).not.toBeNull();
     expect(regUpdate).toHaveBeenCalled();
   });
+
+  it('點擊「稍後」後在冷卻期內即使 onNeedRefresh 再次觸發也不會彈回，且更新中仍可略過', async () => {
+    const { UpdatePrompt } = await import('@/app/overlays');
+
+    await act(async () => {
+      root.render(React.createElement(UpdatePrompt));
+    });
+    await act(async () => {
+      await vi.dynamicImportSettled();
+    });
+
+    const mockReg = await navigator.serviceWorker.getRegistration();
+    await act(async () => {
+      mocks.callbacks?.onRegisteredSW?.('/sw.js', mockReg);
+      mocks.callbacks?.onNeedRefresh?.();
+    });
+
+    // 先進入「更新中…」狀態，確認「稍後」按鈕不會被鎖死
+    const updateBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '更新');
+    await act(async () => {
+      updateBtn!.click();
+      await Promise.resolve();
+    });
+
+    const laterBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '稍後');
+    expect(laterBtn?.disabled).toBe(false);
+    await act(async () => {
+      laterBtn!.click();
+    });
+    expect(container.querySelector('.banner')).toBeNull();
+
+    // 冷卻期內再次觸發 onNeedRefresh 不得重新顯示橫幅
+    await act(async () => {
+      mocks.callbacks?.onNeedRefresh?.();
+    });
+    expect(container.querySelector('.banner')).toBeNull();
+  });
 });
