@@ -401,13 +401,13 @@ export default function InboxPage() {
             )}
             {isMoreOpen && (
               <div className="inbox-more-menu">
-                <button type="button" className="btn-ghost" onClick={() => { toggleExpand(e.item.id); setMoreId(null); }}>
+                <button type="button" className="btn-secondary" onClick={() => { toggleExpand(e.item.id); setMoreId(null); }}>
                   {isExpanded ? '收合詳情' : '判斷細節'}
                 </button>
-                <button type="button" className="btn-ghost" onClick={() => { setRuleDraft(blankRule('expense', '', e.item.merchant || e.item.text.slice(0, 60))); setMoreId(null); }}>
+                <button type="button" className="btn-secondary" onClick={() => { setRuleDraft(blankRule('expense', '', e.item.merchant || e.item.text.slice(0, 60))); setMoreId(null); }}>
                   存為規則
                 </button>
-                <button type="button" className="btn-ghost" onClick={() => { void whitelistBySwipe(e); setMoreId(null); }}>
+                <button type="button" className="btn-secondary" onClick={() => { void whitelistBySwipe(e); setMoreId(null); }}>
                   加入白名單
                 </button>
                 <button type="button" className="btn-destructive" onClick={() => { void blockItem(e); setMoreId(null); }}>
@@ -576,15 +576,15 @@ export default function InboxPage() {
 
               {isLast && isMoreOpen && (
                 <div className="inbox-more-menu">
-                  <button type="button" className="btn-ghost" onClick={() => { toggleExpand(e.item.id); setMoreId(null); }}>
+                  <button type="button" className="btn-secondary" onClick={() => { toggleExpand(e.item.id); setMoreId(null); }}>
                     {isExpanded ? '收合編輯與細節' : '編輯分類／判斷細節'}
                   </button>
-                  <button type="button" className="btn-ghost" onClick={() => { setScopeEntry(e); setMoreId(null); }}>
+                  <button type="button" className="btn-secondary" onClick={() => { setScopeEntry(e); setMoreId(null); }}>
                     以後這類都這樣
                   </button>
                   <button
                     type="button"
-                    className="btn-ghost"
+                    className="btn-secondary"
                     onClick={() => {
                       setRuleDraft(blankRule(d.kind === 'income' ? 'income' : 'expense', d.categoryId || '', e.item.merchant || d.note || e.item.text.slice(0, 60)));
                       setMoreId(null);
@@ -592,7 +592,7 @@ export default function InboxPage() {
                   >
                     存為規則
                   </button>
-                  <button type="button" className="btn-ghost" onClick={() => { void whitelistBySwipe(e); setMoreId(null); }}>
+                  <button type="button" className="btn-secondary" onClick={() => { void whitelistBySwipe(e); setMoreId(null); }}>
                     加入白名單
                   </button>
                   <button type="button" className="btn-destructive" onClick={() => { void blacklistBySwipe(e); setMoreId(null); }}>

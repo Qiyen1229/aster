@@ -3050,7 +3050,7 @@ button.row:active, a.row:active { transform: scale(0.985); transition-duration: 
 }
 .inbox-inline-selects { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .inbox-more-menu {
-  display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; border-top: 0.5px dashed var(--sep);
+  display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; border-top: 0.5px dashed var(--sep);
 }
 
 /* InboxDecisionUI 語義樣式（取代 inline style） */

@@ -130,19 +130,24 @@ export function SplitSkipControl({
   onSkip: (reason: 'non_tx' | 'duplicate' | 'ignore') => void | Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ right: number; top?: number; bottom?: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
 
   const updatePos = () => {
     const el = btnRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    const right = Math.max(8, window.innerWidth - r.right);
+    const menuWidth = 176;
+    const pad = 12;
+    const left = Math.min(
+      Math.max(pad, r.left),
+      Math.max(pad, window.innerWidth - menuWidth - pad),
+    );
     const spaceBelow = window.innerHeight - r.bottom;
     if (spaceBelow >= 176 || spaceBelow >= r.top) {
-      setPos({ right, top: r.bottom + 6 });
+      setPos({ left, top: r.bottom + 6 });
     } else {
-      setPos({ right, bottom: window.innerHeight - r.top + 6 });
+      setPos({ left, bottom: window.innerHeight - r.top + 6 });
     }
   };
 
@@ -168,7 +173,7 @@ export function SplitSkipControl({
       <button
         ref={btnRef}
         type="button"
-        className="pill"
+        className="btn-secondary"
         disabled={disabled}
         aria-label="略過"
         aria-expanded={open}
@@ -194,10 +199,11 @@ export function SplitSkipControl({
               aria-label="選擇略過原因"
               style={{
                 position: 'fixed',
-                right: pos.right,
+                left: pos.left,
                 ...(pos.top !== undefined ? { top: pos.top } : { bottom: pos.bottom }),
                 zIndex: 1200,
                 minWidth: 168,
+                maxWidth: 'calc(100vw - 24px)',
                 padding: 6,
                 borderRadius: 14,
                 background: 'var(--surface)',
