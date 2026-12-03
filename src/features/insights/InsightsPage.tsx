@@ -50,8 +50,8 @@ export function InsightsResults() {
                       width: 26,
                       height: 26,
                       borderRadius: '50%',
-                      background: 'rgba(48, 209, 88, 0.15)',
-                      color: '#30D158',
+                      background: 'color-mix(in srgb, var(--success) 15%, transparent)',
+                      color: 'var(--success)',
                       display: 'inline-grid',
                       placeItems: 'center',
                       flexShrink: 0,
@@ -59,7 +59,7 @@ export function InsightsResults() {
                   >
                     <Icon name="check" size={16} />
                   </span>
-                  <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
+                  <div style={{ fontSize: '0.88rem', color: 'var(--text-2)' }}>
                     目前所有預算的花費速度都在額度內
                   </div>
                 </div>
@@ -78,8 +78,8 @@ export function InsightsResults() {
                       width: 26,
                       height: 26,
                       borderRadius: '50%',
-                      background: 'rgba(48, 209, 88, 0.15)',
-                      color: '#30D158',
+                      background: 'color-mix(in srgb, var(--success) 15%, transparent)',
+                      color: 'var(--success)',
                       display: 'inline-grid',
                       placeItems: 'center',
                       flexShrink: 0,
@@ -87,7 +87,7 @@ export function InsightsResults() {
                   >
                     <Icon name="check" size={16} />
                   </span>
-                  <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
+                  <div style={{ fontSize: '0.88rem', color: 'var(--text-2)' }}>
                     近 14 個月帳目中沒有發現異常
                   </div>
                 </div>

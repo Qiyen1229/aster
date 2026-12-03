@@ -24,15 +24,30 @@ describe('階段一設計 Token 收斂', () => {
     expect(css).toContain("-apple-system, 'SF Pro', 'PingFang TC', 'Noto Sans TC', sans-serif");
   });
 
-  it('單一黑金品牌色：淺色 #b88428、深色 #e5b869（霧面黑曜石 #0b0c0f / #14161b），並移除多餘調色盤覆寫', () => {
+  it('單一黑金品牌色：淺色 #8a5f14（白字達 AA 5.63:1）、深色 #e5b869（霧面黑曜石 #0b0c0f / #1b1f26）', () => {
     const root = ruleBody(/:root\s*\{([^}]*)\}/);
     const dark = ruleBody(/:root\[data-theme='dark'\]\s*\{([^}]*)\}/);
-    expect(root).toContain('--accent: #b88428');
+    expect(root).toContain('--accent: #8a5f14');
+    expect(root).toContain('--accent-text: #7d560f');
+    expect(root).toContain('--surface-2: #e4e4e9');
+    expect(root).toContain('--surface-3: #d9d9e0');
+    expect(root).toContain('--border: rgba(15, 23, 42, 0.16)');
+    expect(root).toContain('--divider: rgba(15, 23, 42, 0.14)');
+    expect(root).toContain('--on-danger: #ffffff');
     expect(dark).toContain('--bg: #0b0c0f');
-    expect(dark).toContain('--surface: #14161b');
+    expect(dark).toContain('--surface: #1b1f26');
+    expect(dark).toContain('--border: rgba(255, 255, 255, 0.13)');
     expect(dark).toContain('--accent: #e5b869');
     expect(css).not.toContain(":root[data-palette='obsidian']");
     expect(css).not.toContain(":root[data-accent='purple']");
+  });
+
+  it('旅遊淺色主題修正次要文字與成功色對比並補齊邊框 token', () => {
+    const travel = ruleBody(/:root\[data-mode='travel'\]\s*\{([^}]*)\}/);
+    expect(travel).toContain('--text-2: #2c4c56');
+    expect(travel).toContain('--text-3: #3d606b');
+    expect(travel).toContain('--success: #1f7a33');
+    expect(travel).toContain('--card-border: var(--border)');
   });
 
   it('設定頁群組移除密集外框，分隔線採內縮 0.5px 細線', () => {
