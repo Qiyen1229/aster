@@ -56,7 +56,7 @@ describe('首頁互動式手勢教學（GestureTour）', () => {
 
     expect(document.body.textContent).toContain('第 1 / 3 步');
 
-    // Step 0：上滑超過 18px → 進入下滑關閉指引 → 下滑超過 18px
+    // Step 0：上滑超過 18px → 出現 Cilo 預覽面板並進入下滑關閉指引 → 直接在面板下滑超過 18px
     const target0 = document.body.querySelector<HTMLButtonElement>('.tour-target')!;
     await act(async () => {
       pointer(target0, 'pointerdown', { clientY: 800 });
@@ -64,21 +64,24 @@ describe('首頁互動式手勢教學（GestureTour）', () => {
       pointer(target0, 'pointerup', { clientY: 750 });
     });
     expect(document.body.textContent).toContain('接著往下滑，關閉 Cilo 面板');
+    const ciloDemo = document.body.querySelector<HTMLElement>('.tour-demo-cilo');
+    expect(ciloDemo).not.toBeNull();
     await act(async () => {
-      pointer(target0, 'pointerdown', { clientY: 750 });
-      pointer(target0, 'pointermove', { clientY: 800 });
-      pointer(target0, 'pointerup', { clientY: 800 });
+      pointer(ciloDemo!, 'pointerdown', { clientY: 160 });
+      pointer(ciloDemo!, 'pointermove', { clientY: 220 });
+      pointer(ciloDemo!, 'pointerup', { clientY: 220 });
     });
     expect(document.body.textContent).toContain('做到了');
     await act(async () => { vi.advanceTimersByTime(500); });
 
-    // Step 1：按住超過 350ms
+    // Step 1：按住超過 350ms → 顯示語音記帳預覽面板
     expect(document.body.textContent).toContain('第 2 / 3 步');
     const target1 = document.body.querySelector<HTMLButtonElement>('.tour-target')!;
     await act(async () => {
       pointer(target1, 'pointerdown', { clientY: 800 });
       vi.advanceTimersByTime(360);
     });
+    expect(document.body.querySelector('.tour-demo-voice.active')).not.toBeNull();
     expect(document.body.textContent).toContain('手感對了');
     await act(async () => {
       pointer(target1, 'pointerup', { clientY: 800 });

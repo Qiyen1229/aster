@@ -58,9 +58,12 @@ export function GestureTour({ desktop }: { desktop: boolean }) {
   const [swipePhase, setSwipePhase] = useState<'up' | 'down'>('up');
   const [fabBox, setFabBox] = useState<Box>(measureFab);
   const [pressing, setPressing] = useState(false);
+  const [voiceActive, setVoiceActive] = useState(false);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
   const [doneMsg, setDoneMsg] = useState('');
   const startY = useRef(0);
   const startX = useRef(0);
+  const activePointerId = useRef<number | null>(null);
   const pressingRef = useRef(false);
   const locked = useRef(false);
   const holdTimer = useRef(0);
@@ -69,7 +72,11 @@ export function GestureTour({ desktop }: { desktop: boolean }) {
   const finish = useCallback(() => {
     window.clearTimeout(holdTimer.current);
     window.clearTimeout(stepTimer.current);
+    activePointerId.current = null;
     pressingRef.current = false;
+    setPressing(false);
+    setVoiceActive(false);
+    setDragOffsetY(0);
     setSetting('gestureTourDone', true);
   }, [setSetting]);
 
@@ -92,12 +99,15 @@ export function GestureTour({ desktop }: { desktop: boolean }) {
     if (locked.current) return;
     locked.current = true;
     window.clearTimeout(holdTimer.current);
+    activePointerId.current = null;
     pressingRef.current = false;
     setPressing(false);
+    setDragOffsetY(0);
     setDoneMsg(msg);
     stepTimer.current = window.setTimeout(() => {
       locked.current = false;
       setDoneMsg('');
+      setVoiceActive(false);
       setSwipePhase('up');
       setStep((s) => {
         if (s >= STEPS.length - 1) {
@@ -115,10 +125,12 @@ export function GestureTour({ desktop }: { desktop: boolean }) {
     startX.current = x;
     pressingRef.current = true;
     setPressing(true);
+    setDragOffsetY(0);
     if (step === 1) {
       window.clearTimeout(holdTimer.current);
       holdTimer.current = window.setTimeout(() => {
         haptic('medium');
+        setVoiceActive(true);
         advance('✓ 手感對了！');
       }, 350);
     }
@@ -131,14 +143,19 @@ export function GestureTour({ desktop }: { desktop: boolean }) {
     const dx = Math.abs(x - startX.current);
     if (step === 0 && swipePhase === 'up' && up > 18) {
       haptic('medium');
+      activePointerId.current = null;
       pressingRef.current = false;
       setPressing(false);
+      setDragOffsetY(0);
       setSwipePhase('down');
       setDoneMsg('✓ 喚出成功！接著往下滑關閉');
-    } else if (step === 0 && swipePhase === 'down' && down > 18) {
-      haptic('medium');
-      advance('✓ 做到了！');
-    } else if (step === 1 && (up > 24 || dx > 24)) {
+    } else if (step === 0 && swipePhase === 'down') {
+      if (down > 0) setDragOffsetY(Math.min(120, down));
+      if (down > 18) {
+        haptic('medium');
+        advance('✓ 做到了！');
+      }
+    } else if (step === 1 && (Math.abs(up) > 36 || dx > 36)) {
       window.clearTimeout(holdTimer.current);
     }
   };
@@ -146,8 +163,10 @@ export function GestureTour({ desktop }: { desktop: boolean }) {
   const endDrag = () => {
     window.clearTimeout(holdTimer.current);
     const wasPressing = pressingRef.current;
+    activePointerId.current = null;
     pressingRef.current = false;
     setPressing(false);
+    setDragOffsetY(0);
     if (wasPressing && step === 2 && !locked.current) {
       haptic('light');
       finish();
@@ -155,28 +174,33 @@ export function GestureTour({ desktop }: { desktop: boolean }) {
     }
   };
 
-  const onDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.button > 0) return;
+  const onDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button > 0 || activePointerId.current !== null) return;
+    activePointerId.current = e.pointerId;
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     beginDrag(e.clientX, e.clientY);
   };
 
-  const onMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const onMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (activePointerId.current !== null && e.pointerId !== activePointerId.current) return;
     moveDrag(e.clientX, e.clientY);
   };
 
-  const onUp = () => {
+  const onUp = (e: React.PointerEvent<HTMLElement>) => {
+    if (activePointerId.current !== null && e.pointerId !== activePointerId.current) return;
+    try {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch { /* ignore */ }
     endDrag();
   };
 
-  const onTouchStart = (e: React.TouchEvent<HTMLButtonElement>) => {
-    const t = e.touches[0];
-    if (t) beginDrag(t.clientX, t.clientY);
-  };
-
-  const onTouchMove = (e: React.TouchEvent<HTMLButtonElement>) => {
-    const t = e.touches[0];
-    if (t) moveDrag(t.clientX, t.clientY);
+  const onBackdropDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (step !== 0 || swipePhase !== 'down') return;
+    const t = e.target as HTMLElement;
+    if (t.closest('button') && !t.closest('.tour-target')) return;
+    onDown(e);
   };
 
   const tourRef = useRef<HTMLDivElement | null>(null);
@@ -221,7 +245,46 @@ export function GestureTour({ desktop }: { desktop: boolean }) {
     : 140;
 
   const mobileNode = (
-    <div ref={tourRef} className="tour-backdrop" role="dialog" aria-modal="true" aria-label="互動式手勢教學">
+    <div
+      ref={tourRef}
+      className="tour-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="互動式手勢教學"
+      onPointerDown={onBackdropDown}
+      onPointerMove={step === 0 && swipePhase === 'down' ? onMove : undefined}
+      onPointerUp={step === 0 && swipePhase === 'down' ? onUp : undefined}
+      onPointerCancel={step === 0 && swipePhase === 'down' ? onUp : undefined}
+    >
+      {step === 0 && swipePhase === 'down' && (
+        <div
+          className="tour-demo-cilo"
+          style={dragOffsetY > 0 ? { transform: `translateY(${dragOffsetY}px)` } : undefined}
+        >
+          <div className="tour-demo-handle" aria-hidden="true" />
+          <div className="tour-demo-cilo-head">
+            <span className="tour-demo-cilo-icon" aria-hidden="true"><Icon name="ai" size={16} /></span>
+            <strong>Cilo 助手</strong>
+            <span className="tour-demo-cilo-hint">往下滑關閉</span>
+          </div>
+          <div className="tour-demo-cilo-msg user">這個月餐飲花了多少？</div>
+          <div className="tour-demo-cilo-msg ai">本月飲食共支出 $4,280，較上月省下 12%。</div>
+        </div>
+      )}
+
+      {step === 1 && (pressing || voiceActive) && (
+        <div
+          className={`tour-demo-voice${voiceActive ? ' active' : ''}`}
+          style={{ left: `${fabBox.left + fabBox.width / 2}px`, top: `${fabBox.top - 16}px` }}
+          role="status"
+        >
+          <div className="tour-demo-bars" aria-hidden="true">
+            <i /><i /><i /><i /><i />
+          </div>
+          <span>{voiceActive ? '語音記帳已啟動・聆聽中…' : '繼續按住以啟動語音記帳…'}</span>
+        </div>
+      )}
+
       <div className="tour-card" style={{ bottom: `${cardBottom}px` }}>
         <div className="tour-head">
           <span className="tour-badge">{cur.badge}</span>
@@ -239,7 +302,13 @@ export function GestureTour({ desktop }: { desktop: boolean }) {
             className="btn small tinted"
             onClick={() => {
               if (step >= STEPS.length - 1) finish();
-              else { setSwipePhase('up'); setDoneMsg(''); setStep((s) => s + 1); }
+              else {
+                setVoiceActive(false);
+                setDragOffsetY(0);
+                setSwipePhase('up');
+                setDoneMsg('');
+                setStep((s) => s + 1);
+              }
             }}
           >
             {cur.nextLabel}
@@ -272,10 +341,6 @@ export function GestureTour({ desktop }: { desktop: boolean }) {
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={onUp}
-        onTouchStart={onTouchStart}
-        onTouchMove={onTouchMove}
-        onTouchEnd={onUp}
-        onTouchCancel={onUp}
         onContextMenu={(e) => e.preventDefault()}
       >
         <span className="tour-ring" aria-hidden="true" />
