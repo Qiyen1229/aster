@@ -29,7 +29,6 @@ import { TravelHero } from './TravelHero';
 import { TravelTimeline } from './TravelTimeline';
 import { RemindersSheet, useUnreadCount } from './RemindersSheet';
 import { GestureTour } from '../onboarding/GestureTour';
-import { useInboxCount } from '@/services/inboxCount';
 import { syncNow } from '@/services/sync';
 import { refreshRates } from '@/services/fx';
 import { haptic } from '@/services/haptics';
@@ -55,10 +54,15 @@ export default function HomePage() {
   );
   const [calendarMode, setCalendarMode] = useState<'ledger' | 'pnl'>('ledger');
   const [pnlListOpen, setPnlListOpen] = useState(true);
-  const effectiveCalendarMode = travelProject ? 'ledger' : calendarMode;
+  const hasInvestments = useLiveQuery(
+    async () => ((await db.stocks.count()) > 0 || (await db.stock_trades.count()) > 0),
+    [],
+    false,
+  );
+  const effectiveCalendarMode = (!travelProject && hasInvestments) ? calendarMode : 'ledger';
   const [monthOpen, setMonthOpen] = useState(false);
   const [remindersOpen, setRemindersOpen] = useState(false);
-  const unread = useUnreadCount() + useInboxCount((x) => x.n + x.extra);
+  const unread = useUnreadCount();
 
   // 下拉刷新（Pull-to-Refresh）：共用 hook
   const { armed, refreshing, indicatorRef, bind: ptrBind } = usePullToRefresh(() =>
@@ -239,13 +243,14 @@ export default function HomePage() {
         <div className="home-topbar-actions">
           {travelProjects && travelProjects.length > 0 && (
             <button
-              className="chip-today-btn"
+              className="travel-mode-pill"
               onClick={() => {
                 haptic('selection');
                 set('travelModeProjectId', travelProject ? null : travelProjects[0].id);
               }}
             >
-              {travelProject ? '一般模式' : '旅遊模式'}
+              <Icon name="compass" size={13} />
+              <span>{travelProject ? '一般模式' : '旅遊模式'}</span>
             </button>
           )}
           {!isToday && (
@@ -288,17 +293,16 @@ export default function HomePage() {
       {/* 收件匣：自動記帳的待確認項目，放在首頁隨時核對；旅遊模式下隱藏（旅程帳目走時間軸） */}
       {!travelProject && <Suspense fallback={null}><HomeInbox /></Suspense>}
 
-      {/* 快覽（今日可用、預算、淨資產…可在設定增減）；旅遊模式下隱藏一般日常快覽 */}
+      {/* 快覽（今日可用、預算、淨資產…可在右上角自訂）；旅遊模式下隱藏一般日常快覽 */}
       {!travelProject && (
         <div className="home-lower" aria-label="快覽">
-          {homeWidgets.length > 0 && <Suspense fallback={null}><Widgets /></Suspense>}
-          <div className="list" style={{ marginTop: homeWidgets.length > 0 ? 8 : 0 }}>
-            <button type="button" className="row" onClick={() => navigate('/settings/widgets')}>
-              <Icon name="grip" size={18} />
-              <span className="row-main"><span className="row-title">快覽設置</span></span>
-              <Icon name="chevronR" className="row-chev" />
+          <div className="home-widgets-head">
+            <span className="section-title">快覽</span>
+            <button type="button" className="home-widgets-edit" onClick={() => navigate('/settings/widgets')}>
+              自訂
             </button>
           </div>
+          {homeWidgets.length > 0 && <Suspense fallback={null}><Widgets /></Suspense>}
         </div>
       )}
       </div>
@@ -318,7 +322,7 @@ export default function HomePage() {
         daysWithRecords={stat?.days ?? new Set()}
         collapsed={desktop ? false : calendarCollapsed}
         mode={effectiveCalendarMode}
-        hidePnlToggle={!!travelProject}
+        hidePnlToggle={Boolean(travelProject) || !hasInvestments}
         pnlDays={pnlData.days}
         monthPnlSummary={pnlData.monthSummary}
         onSelect={setSelected}
@@ -383,9 +387,9 @@ export default function HomePage() {
             <SkeletonRows n={3} />
           ) : items.length === 0 ? (
             <EmptyState
-              emoji="🧾"
+              emoji=""
               title="這天尚無記帳紀錄"
-              text="花 3 秒記一筆，養成清晰的財務好習慣。"
+              text="點下方「＋」或下方按鈕新增記帳。"
               action={<button className="btn tinted small" onClick={() => openAdd({ date: selected })}>記一筆</button>}
             />
           ) : (

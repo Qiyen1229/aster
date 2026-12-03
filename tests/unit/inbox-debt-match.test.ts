@@ -398,7 +398,7 @@ describe('InboxPage & HomeInbox 1-tap settle UI', () => {
     expect(mock.ackBatches).toContainEqual([21]);
   });
 
-  it('HomeInbox renders quick buttons for multiple matched friends and settles selected candidate', async () => {
+  it('HomeInbox renders compact status banner and InboxPage settles selected matched friend', async () => {
     const p1 = await db.people.add({ id: 'p1', name: '小明', createdAt: Date.now(), updatedAt: Date.now() });
     const p2 = await db.people.add({ id: 'p2', name: '小華', createdAt: Date.now(), updatedAt: Date.now() });
     const [d1, d2] = await addDebts([
@@ -417,6 +417,17 @@ describe('InboxPage & HomeInbox 1-tap settle UI', () => {
     await act(async () => {
       root!.render(
         React.createElement(MemoryRouter, null, React.createElement(HomeInbox)),
+      );
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(host.textContent).toContain('收件匣有 1 筆待處理');
+    expect(host.textContent).toContain('1 筆需注意');
+
+    await act(async () => {
+      root!.render(
+        React.createElement(MemoryRouter, null, React.createElement(InboxPage)),
       );
     });
     await act(async () => {

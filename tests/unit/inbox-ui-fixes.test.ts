@@ -206,7 +206,7 @@ describe('HomeInbox 與 InboxPage 載入錯誤不偽裝成空收件匣', () => {
     await act(async () => { retryBtn!.click(); });
     await act(async () => { await Promise.resolve(); });
 
-    expect(host.textContent).toContain('沒有待確認');
+    expect(host.innerHTML).toBe('');
     expect(host.textContent).not.toContain('收件匣暫時讀不到');
   });
 

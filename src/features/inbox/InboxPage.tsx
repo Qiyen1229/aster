@@ -47,8 +47,21 @@ export default function InboxPage() {
   const [busy, setBusy] = useState(false);
   const [ruleDraft, setRuleDraft] = useState<RuleDraft | null>(null);
   const [scopeEntry, setScopeEntry] = useState<InboxEntry | null>(null);
+  const [tab, setTab] = useState<'pending' | 'history'>('pending');
+  const [expandedIds, setExpandedIds] = useState<Set<number>>(() => new Set());
+  const [moreId, setMoreId] = useState<number | null>(null);
+  const [fcMoreId, setFcMoreId] = useState<string | null>(null);
   const initialDraftsRef = useRef<Map<number, Array<{ categoryId?: string; accountId?: string; amount?: number }>>>(new Map());
   const today = todayKey();
+
+  const toggleExpand = (id: number) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const recentAuto = useLiveQuery(async () => {
     const rows = await db.transactions.where('id').startsWith('inbox-').toArray();
@@ -122,8 +135,11 @@ export default function InboxPage() {
     };
   }, [reload]);
 
-  // 「全部記帳」不含很可能重複或金額不明確的：那些請一則一則確認
-  const ready = entries?.filter((e) => e.drafts.length && e.dup?.level !== 'strong' && !e.review && !e.ambiguous) ?? [];
+  // 「全部入帳」不含很可能重複或金額不明確的：那些請一則一則確認
+  const isAttentionEntry = (e: InboxEntry) =>
+    Boolean(e.review || e.ambiguous || e.dup || !e.drafts.length || e.matchedDebts?.length || e.matchedRefunds?.length);
+  const attentionEntries = entries?.filter(isAttentionEntry) ?? [];
+  const ready = entries?.filter((e) => !isAttentionEntry(e)) ?? [];
 
   const book = async (list: InboxEntry[]) => {
     setBusy(true);
@@ -323,6 +339,266 @@ export default function InboxPage() {
     } else useUI.getState().openAdd({ ...base, note: (e.item.merchant || e.item.text).slice(0, 200) });
   };
 
+  const renderEntryRow = (e: InboxEntry) => {
+    const src = SOURCE_LABEL[e.item.source] ?? SOURCE_LABEL.other;
+    const isExpanded = expandedIds.has(e.item.id);
+    const isMoreOpen = moreId === e.item.id;
+    const canQuickBook = e.drafts.length > 0 && e.dup?.level !== 'strong' && !e.review;
+
+    if (!e.drafts.length) {
+      return (
+        <SwipeRow
+          key={e.item.id}
+          flat
+          action={{ label: '略過', icon: 'close', tone: 'neutral' }}
+          onDelete={() => void skip(e, 'ignore')}
+        >
+          <div className="row inbox-card-row">
+            <div className="inbox-row-top">
+              <span className="cat-icon sm" aria-hidden="true"><CatIcon icon="inbox" size={16} /></span>
+              <div className="inbox-row-main" onClick={() => toggleExpand(e.item.id)}>
+                <span className="inbox-row-title">{e.item.merchant || e.item.text.slice(0, 40) || '（沒有內容）'}</span>
+                <span className="inbox-row-meta">{shortDate(e.item.occurred || today, today)} · {src.label}</span>
+              </div>
+            </div>
+            {(e.review || !e.drafts.length) && (
+              <div className="inbox-note-bar warning" role="note">
+                {e.review || '無法辨識金額，請手動補填'}
+              </div>
+            )}
+            <div className="inbox-row-actions">
+              {aiEnabledLocally() && (e.item.text || e.item.merchant) && (
+                <button type="button" className="btn-secondary" disabled={aiBusyId === e.item.id} onClick={() => void aiParse(e)}>
+                  {aiBusyId === e.item.id ? '解析中…' : <><AiMark /> Cilo 解析</>}
+                </button>
+              )}
+              <button type="button" className="btn-primary" onClick={() => edit(e)}>手動入帳</button>
+              <button
+                type="button"
+                className="btn-ghost"
+                aria-label="更多操作"
+                aria-expanded={isMoreOpen}
+                onClick={() => setMoreId(isMoreOpen ? null : e.item.id)}
+              >
+                ⋯
+              </button>
+            </div>
+            {isExpanded && (
+              <div className="inbox-inline-editor">
+                <InboxDecisionMeta entry={e} />
+              </div>
+            )}
+            {isMoreOpen && (
+              <div className="inbox-more-menu">
+                <button type="button" className="btn-ghost" onClick={() => { toggleExpand(e.item.id); setMoreId(null); }}>
+                  {isExpanded ? '收合詳情' : '判斷細節'}
+                </button>
+                <button type="button" className="btn-ghost" onClick={() => { setRuleDraft(blankRule('expense', '', e.item.merchant || e.item.text.slice(0, 60))); setMoreId(null); }}>
+                  存為規則
+                </button>
+                <button type="button" className="btn-ghost" onClick={() => { void whitelistBySwipe(e); setMoreId(null); }}>
+                  加入白名單
+                </button>
+                <button type="button" className="btn-destructive" onClick={() => { void blockItem(e); setMoreId(null); }}>
+                  封鎖來源
+                </button>
+                <SplitSkipControl disabled={busy} onSkip={(reason) => skip(e, reason)} />
+              </div>
+            )}
+          </div>
+        </SwipeRow>
+      );
+    }
+
+    return (
+      <SwipeRow
+        key={e.item.id}
+        flat
+        leftAction={canQuickBook ? { label: '入帳', icon: 'check', tone: 'accent' } : undefined}
+        action={{ label: '略過', icon: 'close', tone: 'neutral' }}
+        onEdit={canQuickBook ? () => void confirmSingle(e) : undefined}
+        onDelete={() => void skip(e, 'ignore')}
+      >
+        {e.drafts.map((d, i) => {
+          const c = d.categoryId ? catMap.get(d.categoryId) : undefined;
+          const acc = accMap.get(d.accountId);
+          const cur = d.currency ?? acc?.currency ?? 'TWD';
+          const isLast = i === e.drafts.length - 1;
+          return (
+            <div key={`${e.item.id}-${i}`} className="row inbox-card-row">
+              <div className="inbox-row-top">
+                <span className="cat-icon sm" style={{ ['--c' as string]: c?.color }} aria-hidden="true">
+                  <CatIcon icon={d.kind === 'transfer' ? 'repeat' : c?.icon ?? 'sparkles'} size={16} />
+                </span>
+                <div className="inbox-row-main" onClick={() => toggleExpand(e.item.id)}>
+                  <span className="inbox-row-title">{d.note || c?.name || src.label}</span>
+                  <span className="inbox-row-meta">
+                    {shortDate(d.date, today)} · {acc?.name ?? '未選帳戶'} · {src.label}
+                  </span>
+                </div>
+                <div className="inbox-row-right">
+                  <span className={`num inbox-row-amt ${d.kind === 'income' ? 'pos' : 'neg'}`}>
+                    {formatMoney(toMinor(d.amount, cur), cur)}
+                  </span>
+                </div>
+              </div>
+
+              {isLast && e.matchedDebts && e.matchedDebts.length > 0 && (
+                <div className="inbox-note-bar" role="note">
+                  疑為朋友還款：{e.matchedDebts.map((md) => `${md.personName} ${formatMoney(md.amountMinor, md.currency)}`).join('／')}
+                </div>
+              )}
+              {isLast && e.matchedRefunds && e.matchedRefunds.length > 0 && !e.matchedDebts?.length && (
+                <div className="inbox-note-bar" role="note">
+                  這筆 {formatMoney(toMinor(d.amount, cur), cur)} 退款是否抵銷 {e.matchedRefunds[0].date.slice(5).replace('-', '/')} 的 {e.matchedRefunds[0].merchant || e.matchedRefunds[0].note || '原消費'} 消費？
+                </div>
+              )}
+              {isLast && e.review && !e.matchedDebts?.length && !e.matchedRefunds?.length && (
+                <div className="inbox-note-bar warning" role="note">{e.review}</div>
+              )}
+              {isLast && e.dup && (
+                <div className={`inbox-note-bar${e.dup.level === 'strong' ? ' warning' : ''}`} role="note">
+                  {e.dup.level === 'strong' ? '可能重複：' : '金額相同：'}
+                  {e.dup.from === 'ledger' ? `帳本裡已有 ${e.dup.label}` : `和 ${e.dup.label}是同一次消費？`}
+                </div>
+              )}
+
+              {isExpanded && (
+                <div className="inbox-inline-editor">
+                  <div className="inbox-inline-selects">
+                    {d.kind !== 'transfer' && (
+                      <CustomSelect<string>
+                        className="mini-select"
+                        title="快速切換分類"
+                        aria-label="快速切換分類"
+                        value={d.categoryId ?? ''}
+                        onChange={(val) => updateDraft(e.item.id, i, { categoryId: val })}
+                        options={categories
+                          .filter((cat) => !cat.archived && !cat.deletedAt && cat.kind === (d.kind === 'income' ? 'income' : 'expense'))
+                          .map((cat) => ({ value: cat.id, label: categoryLabel(catMap, cat.id) }))}
+                      />
+                    )}
+                    <CustomSelect<string>
+                      className="mini-select"
+                      title="快速切換帳戶"
+                      aria-label="快速切換帳戶"
+                      value={d.accountId}
+                      onChange={(val) => updateDraft(e.item.id, i, { accountId: val })}
+                      options={accounts
+                        .filter((a) => !a.archived && !a.deletedAt && a.type !== 'loan' && a.type !== 'brokerage')
+                        .map((a) => ({ value: a.id, label: a.name }))}
+                    />
+                    <button type="button" className="btn-ghost" onClick={() => edit(e)}>完整編輯</button>
+                  </div>
+                  {i === 0 && (
+                    <InboxDecisionMeta
+                      entry={e}
+                      onApplySecondCandidate={(cand) => applySecondCandidate(e.item.id, cand)}
+                    />
+                  )}
+                </div>
+              )}
+
+              {isLast && (
+                <div className="inbox-row-actions">
+                  {e.matchedDebts && e.matchedDebts.length === 1 && (
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={busy}
+                      onClick={() => void settleDebtEntry(e, e.matchedDebts![0].debtId, e.matchedDebts![0].personName)}
+                    >
+                      沖銷 {e.matchedDebts[0].personName} 應收
+                    </button>
+                  )}
+                  {e.matchedDebts && e.matchedDebts.length > 1 && e.matchedDebts.map((md) => (
+                    <button
+                      key={md.debtId}
+                      type="button"
+                      className="btn-primary"
+                      disabled={busy}
+                      onClick={() => void settleDebtEntry(e, md.debtId, md.personName)}
+                    >
+                      沖銷 {md.personName}
+                    </button>
+                  ))}
+                  {e.matchedRefunds && e.matchedRefunds.length > 0 && !e.matchedDebts?.length && e.matchedRefunds.map((mr) => (
+                    <button
+                      key={mr.txId}
+                      type="button"
+                      className="btn-primary"
+                      disabled={busy}
+                      onClick={() => void offsetRefundEntry(e, mr)}
+                    >
+                      抵銷 {mr.date.slice(5).replace('-', '/')} {mr.merchant || mr.note || '原消費'}
+                    </button>
+                  ))}
+                  {e.dup?.level === 'strong' ? (
+                    <>
+                      <button type="button" className="btn-primary" onClick={() => void merge(e)}>合併</button>
+                      <button type="button" className="btn-secondary" disabled={busy} onClick={() => void confirmSingle(e)}>仍要入帳</button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className={e.matchedDebts?.length || e.matchedRefunds?.length ? 'btn-secondary' : 'btn-primary'}
+                        disabled={busy}
+                        onClick={() => void confirmSingle(e)}
+                      >
+                        入帳
+                      </button>
+                      {e.dup && <button type="button" className="btn-secondary" onClick={() => void merge(e)}>合併</button>}
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    aria-label="更多操作"
+                    aria-expanded={isMoreOpen}
+                    onClick={() => setMoreId(isMoreOpen ? null : e.item.id)}
+                  >
+                    ⋯
+                  </button>
+                </div>
+              )}
+
+              {isLast && isMoreOpen && (
+                <div className="inbox-more-menu">
+                  <button type="button" className="btn-ghost" onClick={() => { toggleExpand(e.item.id); setMoreId(null); }}>
+                    {isExpanded ? '收合編輯與細節' : '編輯分類／判斷細節'}
+                  </button>
+                  <button type="button" className="btn-ghost" onClick={() => { setScopeEntry(e); setMoreId(null); }}>
+                    以後這類都這樣
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => {
+                      setRuleDraft(blankRule(d.kind === 'income' ? 'income' : 'expense', d.categoryId || '', e.item.merchant || d.note || e.item.text.slice(0, 60)));
+                      setMoreId(null);
+                    }}
+                  >
+                    存為規則
+                  </button>
+                  <button type="button" className="btn-ghost" onClick={() => { void whitelistBySwipe(e); setMoreId(null); }}>
+                    加入白名單
+                  </button>
+                  <button type="button" className="btn-destructive" onClick={() => { void blacklistBySwipe(e); setMoreId(null); }}>
+                    封鎖此來源
+                  </button>
+                  <SplitSkipControl disabled={busy} onSkip={(reason) => skip(e, reason)} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </SwipeRow>
+    );
+  };
+
+  const pendingTotal = (entries?.length ?? 0) + fcCount;
+
   return (
     <main className="page">
       <header className="topbar">
@@ -332,279 +608,175 @@ export default function InboxPage() {
         <button className="icon-btn" aria-label="重新整理" onClick={() => void reload()}><Icon name="repeat" /></button>
       </header>
 
-      {healthAlerts.length > 0 && (
-        <div className="list" role="note" aria-label="通道健康提醒" style={{ marginBottom: 10 }}>
-          {healthAlerts.map((a) => (
-            <button
-              key={`${a.source}-${a.kind}`}
-              type="button"
-              className="row"
-              onClick={() => navigate('/settings/shortcuts')}
-            >
-              <span className="row-main">
-                <span className="row-title" style={{ color: 'var(--warning, #d97706)' }}>⚠️ {a.message}</span>
-                <span className="row-sub">點此前往檢查捷徑／Email 設定</span>
-              </span>
-              <Icon name="chevronR" className="row-chev" />
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="inbox-tabs" role="tablist" aria-label="收件匣檢視">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'pending'}
+          className={`inbox-tab${tab === 'pending' ? ' active' : ''}`}
+          onClick={() => setTab('pending')}
+        >
+          待處理{pendingTotal > 0 ? `（${pendingTotal}）` : ''}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'history'}
+          className={`inbox-tab${tab === 'history' ? ' active' : ''}`}
+          onClick={() => setTab('history')}
+        >
+          已自動入帳{recentAuto.length > 0 ? `（${recentAuto.length}）` : ''}
+        </button>
+      </div>
 
-      {fcCount > 0 && (
+      {tab === 'pending' ? (
         <>
-          <div className="section-title">預計扣款（{fcCount}）</div>
-          <div className="list">
-            {fc?.rules.map((it) => {
-              const t = it.rule.template;
-              const cur = t.currency ?? 'TWD';
-              const c = t.categoryId ? catMap.get(t.categoryId) : undefined;
-              return (
-                <div key={it.id} className="row inbox-row">
-                  <span className="cat-icon sm" style={{ ['--c' as string]: c?.color }} aria-hidden="true"><CatIcon icon={it.rule.kind === 'subscription' ? 'repeat' : c?.icon ?? 'repeat'} size={16} /></span>
-                  <span className="row-main">
-                    <span className="row-title">{it.rule.name}</span>
-                    <span className="row-sub">🔁 {shortDate(it.date, today)} · 週期帳目 · {accMap.get(t.accountId ?? '')?.name ?? '?'}</span>
-                  </span>
-                  <span className="num neg">{formatMoney(t.amountMinor ?? 0, cur)}</span>
-                  <span className="inbox-actions">
-                    <button className="pill accent-pill" disabled={busy} onClick={() => void fcRun(() => confirmRulePending(it))}>確認入帳</button>
-                    <button className="pill" disabled={busy} onClick={() => void fcRun(() => skipRulePending(it))}>略過</button>
-                  </span>
-                </div>
-              );
-            })}
-            {fc?.predicted.map((p) => {
-              const c = catMap.get(p.categoryId);
-              return (
-                <div key={p.id} className="row inbox-row">
-                  <span className="cat-icon sm" style={{ ['--c' as string]: c?.color }} aria-hidden="true"><CatIcon icon={c?.icon ?? 'sparkles'} size={16} /></span>
-                  <span className="row-main">
-                    <span className="row-title">{p.name}</span>
-                    <span className="row-sub" style={{ whiteSpace: 'normal' }}>
-                      🔮 預計 {shortDate(p.dueDate, today)}{p.lateDays > 0 ? `（已過 ${p.lateDays} 天）` : ''} · {p.period === 'week' ? '每週' : p.period === 'month' ? '每月' : '每年'}固定 · {accMap.get(p.accountId)?.name ?? '?'}
-                    </span>
-                  </span>
-                  <span className="num neg">{formatMoney(p.amountMinor, p.currency)}</span>
-                  <span className="inbox-actions">
-                    <button className="pill accent-pill" disabled={busy} onClick={() => void bookFc(p)}>記帳</button>
-                    <button className="pill" disabled={busy} onClick={() => editFc(p)}>編輯</button>
-                    <button className="pill" disabled={busy} onClick={() => void fcRun(() => registerForecast(p))} title="之後每期到了固定提醒你確認">登記成週期</button>
-                    <button className="pill" disabled={busy} onClick={() => void fcRun(() => skipForecast(p.id))}>略過</button>
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-          {fc && fc.predicted.length > 0 && <p className="muted" style={{ fontSize: '0.78rem', margin: '4px 4px 0' }}>🔮 是從你的記帳紀錄推算的（連續幾期金額差不多），不一定真的扣了；已經手動記過的會自動消失。</p>}
-        </>
-      )}
-
-      <div className="section-title">待確認{entries?.length ? `（${entries.length}）` : ''}</div>
-      {loadError ? (
-        <div className="card" role="alert">
-          <p style={{ margin: '0 0 8px' }}>收件匣暫時讀不到：{loadError}</p>
-          <button type="button" className="pill accent-pill" onClick={() => void reload()}>重試</button>
-        </div>
-      ) : entries === null ? <SkeletonRows n={2} /> : entries.length === 0 ? (
-        <EmptyState emoji="📭" title="收件匣是空的" text="捷徑送來的消費通知與預計扣款會出現在這裡核對記帳。" />
-      ) : (
-        <>
-          <p className="muted" style={{ fontSize: '0.76rem', margin: '0 4px 6px' }}>
-            左滑加入白名單、右滑加入黑名單（自動擷取前 4 字作為相符標準）
-          </p>
-          <div className="list">
-            {entries.map((e) => {
-              const src = SOURCE_LABEL[e.item.source] ?? SOURCE_LABEL.other;
-              if (!e.drafts.length) {
+          {healthAlerts.length > 0 && (
+            <div className="list" role="note" aria-label="通道健康提醒" style={{ marginBottom: 12 }}>
+              {healthAlerts.map((a) => {
+                const isEmail = a.source === 'email';
                 return (
-                  <SwipeRow
-                    key={e.item.id}
-                    flat
-                    action={{ label: '白名單', icon: 'shieldCheck', tone: 'accent' }}
-                    leftAction={{ label: '黑名單', icon: 'close', tone: 'danger' }}
-                    onDelete={() => void whitelistBySwipe(e)}
-                    onEdit={() => void blacklistBySwipe(e)}
+                  <button
+                    key={`${a.source}-${a.kind}`}
+                    type="button"
+                    className="row"
+                    onClick={() => navigate(isEmail ? '/settings/shortcuts#email' : '/settings/shortcuts')}
                   >
-                    <div className="row inbox-row">
-                      <span className="cat-icon sm" aria-hidden="true"><CatIcon icon={src.icon} size={16} /></span>
-                      <span className="row-main">
-                        <span className="row-title">{e.item.merchant || e.item.text.slice(0, 40) || '（沒有內容）'}</span>
-                        <span className="row-sub" style={{ whiteSpace: 'normal' }}>{src.label} · {e.review || '看不懂金額，請手動記'}</span>
-                        <InboxDecisionMeta entry={e} />
-                      </span>
-                      <span className="inbox-actions">
-                        {aiEnabledLocally() && (e.item.text || e.item.merchant) && <button className="pill accent-pill" disabled={aiBusyId === e.item.id} onClick={() => void aiParse(e)}>{aiBusyId === e.item.id ? '解析中…' : <><AiMark /> Cilo 解析</>}</button>}
-                        <button className="pill" onClick={() => setRuleDraft(blankRule('expense', '', e.item.merchant || e.item.text.slice(0, 60)))}>存為規則</button>
-                        <button className="pill" onClick={() => void blockItem(e)}>封鎖</button>
-                        <button className="pill" onClick={() => edit(e)}>手動記</button>
-                        <SplitSkipControl disabled={busy} onSkip={(reason) => skip(e, reason)} />
-                      </span>
-                    </div>
-                  </SwipeRow>
+                    <span className="row-main">
+                      <span className="row-title" style={{ color: 'var(--warning)' }}>{a.message}</span>
+                      <span className="row-sub">{isEmail ? '點此檢查 Email 自動轉寄設定' : '點此檢查捷徑設定'}</span>
+                    </span>
+                    <Icon name="chevronR" className="row-chev" />
+                  </button>
                 );
-              }
-              return (
-                <SwipeRow
-                  key={e.item.id}
-                  flat
-                  action={{ label: '白名單', icon: 'shieldCheck', tone: 'accent' }}
-                  leftAction={{ label: '黑名單', icon: 'close', tone: 'danger' }}
-                  onDelete={() => void whitelistBySwipe(e)}
-                  onEdit={() => void blacklistBySwipe(e)}
-                >
-                  {e.drafts.map((d, i) => {
-                    const c = d.categoryId ? catMap.get(d.categoryId) : undefined;
-                    const acc = accMap.get(d.accountId);
-                    const cur = d.currency ?? acc?.currency ?? 'TWD';
-                    return (
-                      <div key={`${e.item.id}-${i}`} className="row inbox-row">
-                        <span className="cat-icon sm" style={{ ['--c' as string]: c?.color }} aria-hidden="true"><CatIcon icon={d.kind === 'transfer' ? 'repeat' : c?.icon ?? src.icon} size={16} /></span>
-                        <span className="row-main">
-                          <span className="row-title">{d.note || c?.name || src.label}</span>
-                          <span className="row-sub">{src.icon} {shortDate(d.date, today)}{e.item.card ? ` · ${e.item.card}` : ''}</span>
-                          <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-                            {d.kind !== 'transfer' && (
-                              <CustomSelect<string>
-                                className="mini-select"
-                                title="快速切換分類"
-                                aria-label="快速切換分類"
-                                value={d.categoryId ?? ''}
-                                onChange={(val) => updateDraft(e.item.id, i, { categoryId: val })}
-                                options={categories
-                                  .filter((cat) => !cat.archived && !cat.deletedAt && cat.kind === (d.kind === 'income' ? 'income' : 'expense'))
-                                  .map((cat) => ({ value: cat.id, label: categoryLabel(catMap, cat.id) }))}
-                              />
-                            )}
-                            <CustomSelect<string>
-                              className="mini-select"
-                              title="快速切換帳戶"
-                              aria-label="快速切換帳戶"
-                              value={d.accountId}
-                              onChange={(val) => updateDraft(e.item.id, i, { accountId: val })}
-                              options={accounts
-                                .filter((a) => !a.archived && !a.deletedAt && a.type !== 'loan' && a.type !== 'brokerage')
-                                .map((a) => ({ value: a.id, label: a.name }))}
-                            />
-                          </span>
-                          {i === 0 && (
-                            <InboxDecisionMeta
-                              entry={e}
-                              onApplySecondCandidate={(cand) => applySecondCandidate(e.item.id, cand)}
-                            />
-                          )}
-                        </span>
-                        <span className={`num ${d.kind === 'income' ? 'pos' : 'neg'}`}>{formatMoney(toMinor(d.amount, cur), cur)}</span>
-                        {i === e.drafts.length - 1 && e.matchedDebts && e.matchedDebts.length > 0 && (
-                          <p className="inbox-dup weak" role="note">
-                            🤝 疑為朋友還款：{e.matchedDebts.map((md) => `${md.personName} ${formatMoney(md.amountMinor, md.currency)}`).join('／')}
-                          </p>
-                        )}
-                        {i === e.drafts.length - 1 && e.matchedRefunds && e.matchedRefunds.length > 0 && !e.matchedDebts?.length && (
-                          <p className="inbox-dup weak" role="note">
-                            ↩️ 這筆 {formatMoney(toMinor(d.amount, cur), cur)} 退款是否抵銷 {e.matchedRefunds[0].date.slice(5).replace('-', '/')} 的 {e.matchedRefunds[0].merchant || e.matchedRefunds[0].note || '原消費'} 消費？
-                          </p>
-                        )}
-                        {i === e.drafts.length - 1 && e.review && !e.matchedDebts?.length && !e.matchedRefunds?.length && (
-                          <p className="inbox-dup strong" role="note">⚠️ {e.review}</p>
-                        )}
-                        {i === e.drafts.length - 1 && e.dup && (
-                          <p className={`inbox-dup ${e.dup.level}`} role="note">
-                            {e.dup.level === 'strong' ? '⚠️ 很可能重複：' : 'ℹ️ 金額相同：'}
-                            {e.dup.from === 'ledger' ? `帳本裡已有 ${e.dup.label}` : `和 ${e.dup.label}是同一次消費？`}
-                          </p>
-                        )}
-                        {i === e.drafts.length - 1 && (
-                          <span className="inbox-actions">
-                            {e.matchedDebts && e.matchedDebts.length === 1 && (
-                              <button
-                                type="button"
-                                className="pill accent-pill"
-                                disabled={busy}
-                                onClick={() => void settleDebtEntry(e, e.matchedDebts![0].debtId, e.matchedDebts![0].personName)}
-                              >
-                                沖銷 {e.matchedDebts[0].personName} 應收
-                              </button>
-                            )}
-                            {e.matchedDebts && e.matchedDebts.length > 1 && e.matchedDebts.map((md) => (
-                              <button
-                                key={md.debtId}
-                                type="button"
-                                className="pill accent-pill"
-                                disabled={busy}
-                                onClick={() => void settleDebtEntry(e, md.debtId, md.personName)}
-                              >
-                                沖銷 {md.personName}
-                              </button>
-                            ))}
-                            {e.matchedRefunds && e.matchedRefunds.length > 0 && !e.matchedDebts?.length && e.matchedRefunds.map((mr) => (
-                              <button
-                                key={mr.txId}
-                                type="button"
-                                className="pill accent-pill"
-                                disabled={busy}
-                                onClick={() => void offsetRefundEntry(e, mr)}
-                              >
-                                抵銷 {mr.date.slice(5).replace('-', '/')} {mr.merchant || mr.note || '原消費'}
-                              </button>
-                            ))}
-                            {e.dup?.level === 'strong' ? (
-                              <>
-                                <button className="pill accent-pill" onClick={() => void merge(e)}>合併（不重複記）</button>
-                                <button className="pill" disabled={busy} onClick={() => void confirmSingle(e)}>仍要記帳</button>
-                                <button type="button" className="pill" onClick={() => setScopeEntry(e)}>以後這類都這樣</button>
-                                <button className="pill" onClick={() => setRuleDraft(blankRule(d.kind === 'income' ? 'income' : 'expense', d.categoryId || '', e.item.merchant || d.note || e.item.text.slice(0, 60)))}>存為規則</button>
-                                <button className="pill" onClick={() => void blockItem(e)}>封鎖</button>
-                                <button className="pill" onClick={() => edit(e)}>編輯</button>
-                                <SplitSkipControl disabled={busy} onSkip={(reason) => skip(e, reason)} />
-                              </>
-                            ) : (
-                              <>
-                                <button className={e.matchedDebts?.length || e.matchedRefunds?.length ? 'pill' : 'pill accent-pill'} disabled={busy} onClick={() => void confirmSingle(e)}>記帳</button>
-                                {e.dup && <button className="pill" onClick={() => void merge(e)}>合併</button>}
-                                <button type="button" className="pill" onClick={() => setScopeEntry(e)}>以後這類都這樣</button>
-                                <button className="pill" onClick={() => setRuleDraft(blankRule(d.kind === 'income' ? 'income' : 'expense', d.categoryId || '', e.item.merchant || d.note || e.item.text.slice(0, 60)))}>存為規則</button>
-                                <button className="pill" onClick={() => void blockItem(e)}>封鎖</button>
-                                <button className="pill" onClick={() => edit(e)}>編輯</button>
-                                <SplitSkipControl disabled={busy} onSkip={(reason) => skip(e, reason)} />
-                              </>
-                            )}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </SwipeRow>
-              );
-            })}
-          </div>
-          {ready.length > 1 && <button className="btn" disabled={busy} onClick={() => void book(ready)}>全部記帳（{ready.reduce((n, e) => n + e.drafts.length, 0)} 筆）</button>}
-        </>
-      )}
+              })}
+            </div>
+          )}
 
-      {recentAuto.length > 0 && (
-        <>
-          <div className="section-title">近期已自動入帳（{recentAuto.length}）</div>
-          <div className="list">
-            {recentAuto.map((t) => {
-              const c = t.categoryId ? catMap.get(t.categoryId) : undefined;
-              const acc = accMap.get(t.accountId);
-              return (
-                <div key={t.id} className="row inbox-row">
-                  <span className="cat-icon sm" style={{ ['--c' as string]: c?.color }} aria-hidden="true"><CatIcon icon={c?.icon ?? 'sparkles'} size={16} /></span>
-                  <span className="row-main">
-                    <span className="row-title">{t.note || t.merchant || c?.name || '自動記帳'}</span>
-                    <span className="row-sub">{shortDate(t.date, today)} · {c?.name ?? '未分類'} · {acc?.name ?? '?'}</span>
+          {ready.length > 1 && (
+            <div className="inbox-sticky-bar">
+              <span className="inbox-sticky-text">共 {ready.length} 筆可直接入帳</span>
+              <button type="button" className="btn-primary" disabled={busy} onClick={() => void book(ready)}>
+                全部入帳（{ready.length} 筆）
+              </button>
+            </div>
+          )}
+
+          {loadError ? (
+            <div className="card" role="alert">
+              <p style={{ margin: '0 0 8px' }}>收件匣暫時讀不到：{loadError}</p>
+              <button type="button" className="btn-primary" onClick={() => void reload()}>重試</button>
+            </div>
+          ) : entries === null ? <SkeletonRows n={2} /> : (entries.length === 0 && fcCount === 0) ? (
+            <EmptyState emoji="" title="收件匣是空的" text="消費通知與預計扣款會出現在這裡等待核對。" />
+          ) : (
+            <>
+              {attentionEntries.length > 0 && (
+                <>
+                  <div className="inbox-group-header attention">需注意（{attentionEntries.length}）</div>
+                  <div className="list">{attentionEntries.map(renderEntryRow)}</div>
+                </>
+              )}
+
+              {ready.length > 0 && (
+                <>
+                  <div className="inbox-group-header">可直接入帳（{ready.length}）</div>
+                  <div className="list">{ready.map(renderEntryRow)}</div>
+                </>
+              )}
+
+              {fcCount > 0 && (
+                <>
+                  <div className="inbox-group-header">預計扣款（{fcCount}）</div>
+                  <div className="list">
+                    {fc?.rules.map((it) => {
+                      const t = it.rule.template;
+                      const cur = t.currency ?? 'TWD';
+                      const c = t.categoryId ? catMap.get(t.categoryId) : undefined;
+                      return (
+                        <div key={it.id} className="row inbox-card-row">
+                          <div className="inbox-row-top">
+                            <span className="cat-icon sm" style={{ ['--c' as string]: c?.color }} aria-hidden="true">
+                              <CatIcon icon={it.rule.kind === 'subscription' ? 'repeat' : c?.icon ?? 'repeat'} size={16} />
+                            </span>
+                            <div className="inbox-row-main">
+                              <span className="inbox-row-title">{it.rule.name}</span>
+                              <span className="inbox-row-meta">{shortDate(it.date, today)} · {accMap.get(t.accountId ?? '')?.name ?? '?'} · 週期帳目</span>
+                            </div>
+                            <span className="num inbox-row-amt neg">{formatMoney(t.amountMinor ?? 0, cur)}</span>
+                          </div>
+                          <div className="inbox-row-actions">
+                            <button type="button" className="btn-primary" disabled={busy} onClick={() => void fcRun(() => confirmRulePending(it))}>入帳</button>
+                            <button type="button" className="btn-ghost" disabled={busy} onClick={() => void fcRun(() => skipRulePending(it))}>略過</button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {fc?.predicted.map((p) => {
+                      const c = catMap.get(p.categoryId);
+                      const isFcMore = fcMoreId === p.id;
+                      return (
+                        <div key={p.id} className="row inbox-card-row">
+                          <div className="inbox-row-top">
+                            <span className="cat-icon sm" style={{ ['--c' as string]: c?.color }} aria-hidden="true">
+                              <CatIcon icon={c?.icon ?? 'sparkles'} size={16} />
+                            </span>
+                            <div className="inbox-row-main">
+                              <span className="inbox-row-title">{p.name}</span>
+                              <span className="inbox-row-meta">
+                                {shortDate(p.dueDate, today)}{p.lateDays > 0 ? `（已過 ${p.lateDays} 天）` : ''} · {accMap.get(p.accountId)?.name ?? '?'} · {p.period === 'week' ? '每週' : p.period === 'month' ? '每月' : '每年'}推算
+                              </span>
+                            </div>
+                            <span className="num inbox-row-amt neg">{formatMoney(p.amountMinor, p.currency)}</span>
+                          </div>
+                          <div className="inbox-row-actions">
+                            <button type="button" className="btn-primary" disabled={busy} onClick={() => void bookFc(p)}>入帳</button>
+                            <button type="button" className="btn-secondary" disabled={busy} onClick={() => editFc(p)}>編輯</button>
+                            <button type="button" className="btn-ghost" onClick={() => setFcMoreId(isFcMore ? null : p.id)}>⋯</button>
+                          </div>
+                          {isFcMore && (
+                            <div className="inbox-more-menu">
+                              <button type="button" className="btn-ghost" disabled={busy} onClick={() => { void fcRun(() => registerForecast(p)); setFcMoreId(null); }}>登記成週期</button>
+                              <button type="button" className="btn-ghost" disabled={busy} onClick={() => { void fcRun(() => skipForecast(p.id)); setFcMoreId(null); }}>略過</button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </>
+      ) : recentAuto.length === 0 ? (
+        <EmptyState emoji="" title="尚無自動入帳紀錄" text="系統自動入帳的項目會顯示在這裡方便檢視與修改。" />
+      ) : (
+        <div className="list">
+          {recentAuto.map((t) => {
+            const c = t.categoryId ? catMap.get(t.categoryId) : undefined;
+            const acc = accMap.get(t.accountId);
+            return (
+              <div key={t.id} className="row inbox-card-row">
+                <div className="inbox-row-top">
+                  <span className="cat-icon sm" style={{ ['--c' as string]: c?.color }} aria-hidden="true">
+                    <CatIcon icon={c?.icon ?? 'sparkles'} size={16} />
                   </span>
-                  <span className={`num ${t.type === 'income' ? 'pos' : 'neg'}`}>{formatMoney(t.amountMinor, t.currency)}</span>
-                  <span className="inbox-actions">
-                    <button className="pill" onClick={() => useUI.getState().editTx(t.id)}>編輯</button>
+                  <div className="inbox-row-main">
+                    <span className="inbox-row-title">{t.note || t.merchant || c?.name || '自動記帳'}</span>
+                    <span className="inbox-row-meta">{shortDate(t.date, today)} · {c?.name ?? '未分類'} · {acc?.name ?? '?'}</span>
+                  </div>
+                  <span className={`num inbox-row-amt ${t.type === 'income' ? 'pos' : 'neg'}`}>
+                    {formatMoney(t.amountMinor, t.currency)}
                   </span>
                 </div>
-              );
-            })}
-          </div>
-        </>
+                <div className="inbox-row-actions">
+                  <button type="button" className="btn-secondary" onClick={() => useUI.getState().editTx(t.id)}>編輯</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
       <RuleEditorSheet
         draft={ruleDraft}

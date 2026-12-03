@@ -216,11 +216,18 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
 
+    // 先展開該列才顯示引擎診斷與備選規則
+    const rowMain = host.querySelector('.inbox-row-main') as HTMLElement | null;
+    expect(rowMain).toBeTruthy();
+    await act(async () => {
+      rowMain!.click();
+    });
+
     expect(host.textContent).toContain('信心 高');
     expect(host.textContent).toContain('卡片：玉山 Unicard');
     expect(host.textContent).toContain('改用備選：咖啡飲料');
     expect(host.textContent).toContain('觀察期預測：觀察期咖啡規則');
-    expect(host.textContent).toContain('格式漂移：');
+    expect(host.textContent).toContain('格式漂移：通知格式可能有變動，請核對金額與商家');
 
     const secondBtn = findButton(host, '改用備選：咖啡飲料');
     expect(secondBtn).toBeTruthy();
@@ -228,7 +235,7 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
       secondBtn!.click();
     });
 
-    const bookBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === '記帳');
+    const bookBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === '入帳');
     expect(bookBtn).toBeTruthy();
     await act(async () => {
       bookBtn!.click();
@@ -253,6 +260,12 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
 
+    const moreBtn = findButton(host, '⋯');
+    expect(moreBtn).toBeTruthy();
+    await act(async () => {
+      moreBtn!.click();
+    });
+
     const skipToggle = findButton(host, '略過');
     expect(skipToggle).toBeTruthy();
     await act(async () => {
@@ -272,7 +285,7 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
     expect(mockSkipInboxEntry).toHaveBeenCalledWith(expect.objectContaining({ item: expect.objectContaining({ id: 202 }) }), 'non_tx');
   });
 
-  it('HomeInbox 顯示決策摘要與一鍵「以後這類都這樣」建立 shadow 規則', async () => {
+  it('HomeInbox 顯示精簡待處理入口條，並在 InboxPage 透過「以後這類都這樣」建立 shadow 規則', async () => {
     const entry = makeEntry({ item: { ...makeEntry().item, id: 303 } });
     mockLoadInbox.mockResolvedValue([entry]);
 
@@ -284,8 +297,22 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
 
-    expect(host.textContent).toContain('信心 高');
-    expect(host.textContent).toContain('星巴克');
+    expect(host.textContent).toContain('收件匣有 1 筆待處理');
+    expect(host.textContent).not.toContain('信心 高');
+
+    const { default: InboxPage } = await import('@/features/inbox/InboxPage');
+    await act(async () => {
+      root!.render(React.createElement(MemoryRouter, null, React.createElement(InboxPage)));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const moreBtn = findButton(host, '⋯');
+    expect(moreBtn).toBeTruthy();
+    await act(async () => {
+      moreBtn!.click();
+    });
 
     const scopeBtn = findButton(host, '以後這類都這樣');
     expect(scopeBtn).toBeTruthy();

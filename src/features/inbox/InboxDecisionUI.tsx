@@ -29,16 +29,17 @@ export function formatDecisionReason(reason: string): string {
   return reason;
 }
 
-const CONF_COLORS: Record<ConfidenceLevel, { bg: string; fg: string }> = {
-  high: { bg: 'color-mix(in srgb, var(--pos, #16a34a) 14%, transparent)', fg: 'var(--pos, #15803d)' },
-  medium: { bg: 'color-mix(in srgb, var(--warning, #d97706) 15%, transparent)', fg: 'var(--warning, #b45309)' },
-  low: { bg: 'var(--surface-2)', fg: 'var(--text-2)' },
-};
+export function formatFriendlyDriftWarning(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  if (/template\s+["']?[\w-]+["']?/i.test(raw) || /parse failures|failure rate/i.test(raw)) {
+    return '通知格式可能有變動，請核對金額與商家';
+  }
+  return raw;
+}
 
 export function InboxDecisionMeta({
   entry,
   onApplySecondCandidate,
-  compact = false,
 }: {
   entry: InboxEntry;
   onApplySecondCandidate?: (cand: NonNullable<InboxEntry['secondCandidate']>) => void;
@@ -49,35 +50,15 @@ export function InboxDecisionMeta({
   const hasMeta = Boolean(entry.confidence || reasons.length || entry.secondCandidate || entry.shadowMatch || entry.driftWarning);
   if (!hasMeta) return null;
 
-  const confStyle = entry.confidence ? CONF_COLORS[entry.confidence] : undefined;
+  const friendlyDrift = formatFriendlyDriftWarning(entry.driftWarning);
 
   return (
-    <div
-      className="inbox-decision-meta"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 4,
-        marginTop: compact ? 3 : 5,
-        width: '100%',
-        fontSize: '0.76rem',
-        color: 'var(--text-2)',
-      }}
-    >
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-        {entry.confidence && confStyle && (
+    <div className="inbox-decision-meta">
+      <div className="inbox-decision-row">
+        {entry.confidence && (
           <span
             data-testid="confidence-badge"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              padding: '1px 7px',
-              borderRadius: 999,
-              fontSize: '0.72rem',
-              fontWeight: 600,
-              background: confStyle.bg,
-              color: confStyle.fg,
-            }}
+            className={`inbox-conf-tag${entry.confidence === 'high' ? ' high' : entry.confidence === 'medium' ? ' medium' : ''}`}
           >
             信心 {CONFIDENCE_LABEL[entry.confidence]}
           </span>
@@ -88,16 +69,9 @@ export function InboxDecisionMeta({
             {reasons.length > 1 && (
               <button
                 type="button"
+                className="inbox-diag-toggle"
+                style={{ marginLeft: 6 }}
                 onClick={() => setExpanded((v) => !v)}
-                style={{
-                  marginLeft: 4,
-                  background: 'none',
-                  border: 0,
-                  padding: 0,
-                  color: 'var(--accent-text)',
-                  fontSize: '0.72rem',
-                  cursor: 'pointer',
-                }}
               >
                 {expanded ? '收合' : `+${reasons.length - 1} 項`}
               </button>
@@ -107,7 +81,7 @@ export function InboxDecisionMeta({
       </div>
 
       {expanded && reasons.length > 1 && (
-        <ul style={{ margin: '2px 0 0', paddingLeft: 16, fontSize: '0.73rem', lineHeight: 1.45 }}>
+        <ul className="inbox-diag-list">
           {reasons.slice(1).map((r, idx) => (
             <li key={`${r}-${idx}`}>{formatDecisionReason(r)}</li>
           ))}
@@ -115,12 +89,11 @@ export function InboxDecisionMeta({
       )}
 
       {entry.secondCandidate && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <div className="inbox-decision-row">
           {onApplySecondCandidate ? (
             <button
               type="button"
-              className="pill"
-              style={{ height: 24, fontSize: '0.72rem', padding: '0 8px' }}
+              className="btn-secondary"
               onClick={() => onApplySecondCandidate(entry.secondCandidate!)}
               title="切換為第二順位候選規則"
             >
@@ -133,14 +106,14 @@ export function InboxDecisionMeta({
       )}
 
       {entry.shadowMatch && (
-        <div data-testid="shadow-match" style={{ color: 'var(--accent-text)' }}>
-          🔭 觀察期預測：{entry.shadowMatch.label}
+        <div data-testid="shadow-match" className="inbox-shadow-note">
+          觀察期預測：{entry.shadowMatch.label}
         </div>
       )}
 
-      {entry.driftWarning && (
-        <div data-testid="drift-warning" style={{ color: 'var(--warning, #b45309)' }}>
-          ⚠️ 格式漂移：{entry.driftWarning}
+      {friendlyDrift && (
+        <div data-testid="drift-warning" className="inbox-drift-note" title={entry.driftWarning}>
+          格式漂移：{friendlyDrift}
         </div>
       )}
     </div>
