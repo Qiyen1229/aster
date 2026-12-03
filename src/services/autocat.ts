@@ -185,7 +185,12 @@ export async function suggestCategory(
   const { rules, memory, cats, aliasOverrides } = await load();
   const merchantNorm = normalizeMerchantAlias(context?.merchant?.trim() || memoryText?.trim() || text, aliasOverrides);
   const memQuery = memoryText?.trim() || merchantNorm.alias || text;
-  const activeRules = rules.filter((r) => r.enabled !== false && (r.status ?? 'active') === 'active');
+  const activeRules = rules.filter(
+    (r) =>
+      r.enabled !== false &&
+      (r.status ?? 'active') === 'active' &&
+      (Boolean(r.categoryId) || Boolean(r.renameNote?.trim()) || (r.tagIds?.length ?? 0) > 0),
+  );
   const ctxInput: ContextInput = {
     source: context?.source,
     card: context?.card,

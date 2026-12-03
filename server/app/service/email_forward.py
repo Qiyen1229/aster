@@ -4,8 +4,9 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
-from datetime import timedelta
-from email.utils import parseaddr
+from datetime import datetime, timedelta, timezone
+from email.utils import parseaddr, parsedate_to_datetime
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
@@ -20,7 +21,31 @@ from app.service.audit_service import AuditService
 from app.service.errors import ServiceError
 from app.service.inbox_service import MAX_PENDING, RETENTION, is_noise_notification
 
-EMAIL_FORWARD_DEDUPE_TTL = timedelta(days=90)
+EMAIL_FORWARD_DEDUPE_TTL = timedelta(days=14)
+_TAIPEI_TZ = ZoneInfo("Asia/Taipei")
+
+
+def _parse_email_date(raw: str, fallback: datetime) -> tuple[str, str]:
+    """解析郵件 Date 標頭，回傳 (YYYY-MM-DD, ISO8601 event_at)；失敗則退回 fallback。"""
+    s = (raw or "").strip()
+    if s:
+        dt: datetime | None = None
+        try:
+            dt = parsedate_to_datetime(s)
+        except Exception:
+            dt = None
+        if dt is None:
+            try:
+                dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            except Exception:
+                dt = None
+        if dt is not None:
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            local_dt = dt.astimezone(_TAIPEI_TZ)
+            return local_dt.strftime("%Y-%m-%d"), local_dt.isoformat()
+    local_fb = fallback.replace(tzinfo=timezone.utc).astimezone(_TAIPEI_TZ) if fallback.tzinfo is None else fallback.astimezone(_TAIPEI_TZ)
+    return local_fb.strftime("%Y-%m-%d"), ""
 
 _GMAIL_VERIFY_URL_RE = re.compile(r"https://(?:mail-settings|mail)\.google\.com/mail/vf-[^\s<>)\"']+", re.IGNORECASE)
 _GMAIL_VERIFY_CODE_LABELED_RE = re.compile(
@@ -159,7 +184,7 @@ class EmailForwardService:
         binding.received_count = (binding.received_count or 0) + 1
         binding.updated_at = now
 
-        combined = f"{payload.subject.strip()}\n{payload.text.strip()}".strip()[:4000]
+        combined = f"{payload.subject.strip()}\n{payload.text.strip()}".strip()[:8000]
         name, addr = parseaddr(payload.from_addr)
         sender = (name or addr or "Email").strip()[:60]
         if not combined:
@@ -218,6 +243,7 @@ class EmailForwardService:
         except IntegrityError:
             return "duplicate", None, user
 
+        occurred_str, event_at_str = _parse_email_date(payload.date, now)
         item = InboxItem(
             user_id=user.id,
             token_id=None,
@@ -226,7 +252,8 @@ class EmailForwardService:
             amount="",
             merchant="",
             card=sender,
-            occurred=now.strftime("%Y-%m-%d"),
+            occurred=occurred_str,
+            event_at=event_at_str,
             source_event_id=dedupe_key,
         )
         self.db.add(item)

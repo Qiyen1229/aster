@@ -15,7 +15,7 @@ import { shortDate } from '@/domain/nlp';
 import { todayKey } from '@/domain/period';
 import { deleteTransactions, deleteTransfers } from '@/db/repo/ledger';
 import {
-  ackInbox, bookInboxEntries, confirmInboxEntry, getChannelHealthAlerts, getInboxSyncState, inboxPrefix4, mergeDuplicate, loadInbox, markDuplicates, offsetInboxEntryAsRefund, settleInboxEntryWithDebt, skipInboxEntry, SOURCE_LABEL, useInboxCount,
+  ackInbox, bookInboxEntries, confirmInboxEntry, getChannelHealthAlerts, getInboxSyncState, inboxPrefix4, isLineChat, mergeDuplicate, loadInbox, markDuplicates, offsetInboxEntryAsRefund, settleInboxEntryWithDebt, skipInboxEntry, SOURCE_LABEL, useInboxCount,
   type ChannelHealthAlert,
   type InboxEntry,
   type MatchedRefundCandidate,
@@ -233,10 +233,21 @@ export default function InboxPage() {
     } catch (err) { snack(`已封鎖「${word}」，但通知尚未清除：${(err as Error).message}`); }
   };
 
-  /** 左滑：自動取前 4 字加入白名單 */
+  /** 左滑：自動取發送者前 4 字加入白名單（無發送者時改提示使用自動分類規則） */
   const whitelistBySwipe = async (e: InboxEntry) => {
-    const word = inboxPrefix4(e.item, e.drafts[0]?.note);
-    if (!word) { snack('這則通知沒有可辨識的來源名稱'); return; }
+    const rawCard = (e.item.card ?? '').trim();
+    const isLine = isLineChat(rawCard);
+    if (!rawCard && !isLine) {
+      snack('此通知沒有發送者名稱，請改用「自動分類規則」設定自動入帳');
+      return;
+    }
+    const word = /^\+?\d{6,}$/.test(rawCard)
+      ? rawCard
+      : inboxPrefix4({ card: e.item.card, merchant: '', text: isLine ? e.item.text : '' });
+    if (!word || word.length < 2 || /^(?:\+886|【)$/.test(word)) {
+      snack('此通知沒有可辨識的發送者名稱，請改用「自動分類規則」設定自動入帳');
+      return;
+    }
     const st = useSettings.getState();
     const prev = st.inbox.whitelist ?? [];
     const exists = prev.some((x) => x.normalize('NFKC').toLowerCase() === word.normalize('NFKC').toLowerCase());
@@ -245,7 +256,7 @@ export default function InboxPage() {
       st.set('inbox', next);
       await saveSetting('inbox', next);
     }
-    snackUndo(`已將「${word}」加入白名單（前 4 字自動相符）`, async () => {
+    snackUndo(`已將「${word}」加入白名單`, async () => {
       const cur = useSettings.getState();
       const restored = { ...cur.inbox, whitelist: (cur.inbox.whitelist ?? []).filter((x) => x !== word) };
       cur.set('inbox', restored);
@@ -253,10 +264,17 @@ export default function InboxPage() {
     });
   };
 
-  /** 右滑：自動取前 4 字加入黑名單並清除通知 */
+  /** 右滑：安全擷取發送者／商家前 4 字加入黑名單並清除通知（避免誤擷通用內文造成大規模誤殺） */
   const blacklistBySwipe = async (e: InboxEntry) => {
-    const word = inboxPrefix4(e.item, e.drafts[0]?.note);
-    if (!word) { await blockItem(e); return; }
+    const rawCard = (e.item.card ?? '').trim();
+    const isLine = isLineChat(rawCard);
+    const word = /^\+?\d{6,}$/.test(rawCard)
+      ? rawCard
+      : inboxPrefix4({ card: e.item.card, merchant: e.item.merchant, text: isLine ? e.item.text : '' });
+    if (!word || word.length < 2 || /^(?:您於\d|[\d/:-]{2,}|【|\+886)$/.test(word)) {
+      await blockItem(e);
+      return;
+    }
     const st = useSettings.getState();
     const prev = st.inbox.blacklist ?? [];
     if (!prev.some((x) => x.normalize('NFKC').toLowerCase() === word.normalize('NFKC').toLowerCase())) {
@@ -267,7 +285,7 @@ export default function InboxPage() {
     try {
       await ackInbox([e.item.id]);
       setEntries((l) => l?.filter((x) => x.item.id !== e.item.id) ?? null);
-      snack(`已將「${word}」加入黑名單（前 4 字自動封鎖）並清除通知`);
+      snack(`已將「${word}」加入黑名單並清除通知（可於收件匣設定移除）`);
     } catch (err) { snack(`已將「${word}」加入黑名單，但通知尚未清除：${(err as Error).message}`); }
   };
 

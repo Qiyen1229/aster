@@ -6,7 +6,27 @@
 
 export const TEMPLATE_VERSION = '1.0.0';
 
-export type SourceId = 'ctbc' | 'esun' | 'cathay' | 'taishin' | 'fubon' | 'linepay' | 'applepay';
+export type SourceId =
+  | 'ctbc'
+  | 'esun'
+  | 'cathay'
+  | 'taishin'
+  | 'fubon'
+  | 'sinopac'
+  | 'ubot'
+  | 'megabank'
+  | 'skbank'
+  | 'dbs'
+  | 'sc'
+  | 'hsbc'
+  | 'obank'
+  | 'feib'
+  | 'post'
+  | 'jkopay'
+  | 'easywallet'
+  | 'pxpay'
+  | 'linepay'
+  | 'applepay';
 
 export type RefundStatus = 'success' | 'pending' | 'cancelled' | 'none';
 
@@ -76,6 +96,97 @@ export const SOURCE_TEMPLATES: readonly SourceTemplateDef[] = [
     detectRe: /台北富邦|臺北富邦|富邦銀行|富邦卡|富邦\s*J卡|富邦\s*momo卡|富邦Costco|Fubon\+|Fubon/i,
   },
   {
+    id: 'sinopac',
+    name: '永豐銀行',
+    version: TEMPLATE_VERSION,
+    detectRe: /永豐銀行|永豐卡|永豐\s*DAWHO|永豐\s*SPORT|永豐\s*幣倍|SinoPac|DAWHO/i,
+    defaultCard: '永豐銀行',
+  },
+  {
+    id: 'ubot',
+    name: '聯邦銀行',
+    version: TEMPLATE_VERSION,
+    detectRe: /聯邦銀行|聯邦卡|聯邦\s*吉鶴|聯邦\s*賴點|New\s*New\s*Bank|UBOT/i,
+    defaultCard: '聯邦銀行',
+  },
+  {
+    id: 'megabank',
+    name: '兆豐銀行',
+    version: TEMPLATE_VERSION,
+    detectRe: /兆豐銀行|兆豐卡|Mega\s*Bank/i,
+    defaultCard: '兆豐銀行',
+  },
+  {
+    id: 'skbank',
+    name: '新光銀行',
+    version: TEMPLATE_VERSION,
+    detectRe: /新光銀行|新光卡|OU點點卡|Shin\s*Kong/i,
+    defaultCard: '新光銀行',
+  },
+  {
+    id: 'dbs',
+    name: '星展銀行',
+    version: TEMPLATE_VERSION,
+    detectRe: /星展銀行|星展卡|DBS|eco永續卡/i,
+    defaultCard: '星展銀行',
+  },
+  {
+    id: 'sc',
+    name: '渣打銀行',
+    version: TEMPLATE_VERSION,
+    detectRe: /渣打銀行|渣打卡|Standard\s*Chartered/i,
+    defaultCard: '渣打銀行',
+  },
+  {
+    id: 'hsbc',
+    name: '匯豐銀行',
+    version: TEMPLATE_VERSION,
+    detectRe: /匯豐銀行|滙豐銀行|匯豐卡|滙豐卡|HSBC/i,
+    defaultCard: '匯豐銀行',
+  },
+  {
+    id: 'obank',
+    name: '王道銀行',
+    version: TEMPLATE_VERSION,
+    detectRe: /王道銀行|王道卡|O-Bank/i,
+    defaultCard: '王道銀行',
+  },
+  {
+    id: 'feib',
+    name: '遠東商銀',
+    version: TEMPLATE_VERSION,
+    detectRe: /遠東商銀|遠東銀行|遠銀|Bankee|FEIB/i,
+    defaultCard: '遠東商銀',
+  },
+  {
+    id: 'post',
+    name: '中華郵政',
+    version: TEMPLATE_VERSION,
+    detectRe: /中華郵政|郵政VISA|郵局|Post\s*Office/i,
+    defaultCard: '中華郵政',
+  },
+  {
+    id: 'jkopay',
+    name: '街口支付',
+    version: TEMPLATE_VERSION,
+    detectRe: /街口支付|街口帳戶|JKOPAY/i,
+    defaultCard: '街口支付',
+  },
+  {
+    id: 'easywallet',
+    name: '悠遊付',
+    version: TEMPLATE_VERSION,
+    detectRe: /悠遊付|Easy\s*Wallet/i,
+    defaultCard: '悠遊付',
+  },
+  {
+    id: 'pxpay',
+    name: '全支付',
+    version: TEMPLATE_VERSION,
+    detectRe: /全支付|PX\s*Pay/i,
+    defaultCard: '全支付',
+  },
+  {
     id: 'linepay',
     name: 'LINE Pay / LINE Bank',
     version: TEMPLATE_VERSION,
@@ -123,19 +234,28 @@ function parseNumeric(raw: string): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-function normalizeDateString(raw: string, fallbackYear = new Date().getFullYear()): string | undefined {
+function normalizeDateString(
+  raw: string,
+  fallbackYear = new Date().getFullYear(),
+  referenceMonth?: number,
+): string | undefined {
   const full = raw.match(/(\d{4})[年/\-.](\d{1,2})[月/\-.](\d{1,2})/);
   if (full) {
-    const y = full[1];
-    const m = full[2].padStart(2, '0');
-    const d = full[3].padStart(2, '0');
-    return `${y}-${m}-${d}`;
+    const y = Number(full[1]);
+    const mn = Number(full[2]);
+    const dn = Number(full[3]);
+    if (mn < 1 || mn > 12 || dn < 1 || dn > 31) return undefined;
+    return `${y}-${String(mn).padStart(2, '0')}-${String(dn).padStart(2, '0')}`;
   }
   const short = raw.match(/(\d{1,2})[月/](\d{1,2})/);
   if (short) {
-    const m = short[1].padStart(2, '0');
-    const d = short[2].padStart(2, '0');
-    return `${fallbackYear}-${m}-${d}`;
+    const mn = Number(short[1]);
+    const dn = Number(short[2]);
+    if (mn < 1 || mn > 12 || dn < 1 || dn > 31) return undefined;
+    let year = fallbackYear;
+    if (referenceMonth === 1 && mn === 12) year = fallbackYear - 1;
+    else if (referenceMonth === 12 && mn === 1) year = fallbackYear + 1;
+    return `${year}-${String(mn).padStart(2, '0')}-${String(dn).padStart(2, '0')}`;
   }
   return undefined;
 }
@@ -152,19 +272,28 @@ function extractLabeledAmount(text: string, labelPattern: string): { amount: num
   return { amount, currency: normalizeCurrencyToken(m[1]) };
 }
 
-function extractDates(text: string, referenceYear: number): { txDate?: string; authDate?: string; postDate?: string } {
+function extractDates(
+  text: string,
+  referenceYear: number,
+  referenceMonth?: number,
+): { txDate?: string; authDate?: string; postDate?: string } {
   const authMatch = text.match(/(?:授權日期|授權時間)\s*[:：]?\s*(\d{4}[年/\-.]\d{1,2}[月/\-.]\d{1,2}日?|\d{1,2}[月/]\d{1,2}日?)/);
   const postMatch = text.match(/(?:入帳日期|請款日期|入帳日)\s*[:：]?\s*(\d{4}[年/\-.]\d{1,2}[月/\-.]\d{1,2}日?|\d{1,2}[月/]\d{1,2}日?)/);
-  const txMatch = text.match(/(?:交易日期|消費日期|交易時間|日期)\s*[:：]?\s*(\d{4}[年/\-.]\d{1,2}[月/\-.]\d{1,2}日?|\d{1,2}[月/]\d{1,2}日?)/);
+  const txMatch = text.match(
+    /(?:交易日期|消費日期|交易時間|(?<!入帳|結帳|繳款|到期|有效|截止)日期)\s*[:：]?\s*(\d{4}[年/\-.]\d{1,2}[月/\-.]\d{1,2}日?|\d{1,2}[月/]\d{1,2}日?)/,
+  );
 
-  const authDate = authMatch ? normalizeDateString(authMatch[1], referenceYear) : undefined;
-  const postDate = postMatch ? normalizeDateString(postMatch[1], referenceYear) : undefined;
-  let txDate = txMatch ? normalizeDateString(txMatch[1], referenceYear) : undefined;
+  const authDate = authMatch ? normalizeDateString(authMatch[1], referenceYear, referenceMonth) : undefined;
+  const postDate = postMatch ? normalizeDateString(postMatch[1], referenceYear, referenceMonth) : undefined;
+  let txDate = txMatch ? normalizeDateString(txMatch[1], referenceYear, referenceMonth) : undefined;
 
   if (!txDate) {
-    const inlineDate = text.match(/(?:於\s*)?(\d{4}[年/\-.]\d{1,2}[月/\-.]\d{1,2}日?|\d{1,2}[月/]\d{1,2}日?)/);
+    const withoutExpiryAndPost = text
+      .replace(/(?:效期|到期|有效期限|valid|exp)\s*[:：]?\s*\d{1,2}\/\d{2,4}/gi, ' ')
+      .replace(/(?:入帳日期|請款日期|入帳日|結帳日|繳款截止日)\s*[:：]?\s*(?:\d{4}[年/\-.])?\d{1,2}[月/]\d{1,2}日?/g, ' ');
+    const inlineDate = withoutExpiryAndPost.match(/(?:於\s*)?(\d{4}[年/\-.]\d{1,2}[月/\-.]\d{1,2}日?|\d{1,2}[月/]\d{1,2}日?)/);
     if (inlineDate) {
-      txDate = normalizeDateString(inlineDate[1], referenceYear);
+      txDate = normalizeDateString(inlineDate[1], referenceYear, referenceMonth);
     } else if (authDate) {
       txDate = authDate;
     }
@@ -174,14 +303,14 @@ function extractDates(text: string, referenceYear: number): { txDate?: string; a
 }
 
 export const NON_COMPLETED_REFUND_RE =
-  /退款申請|申請退款|退款處理中|退款審核中|退貨處理中|預計退款|將於[^，。\n]*退款|退款取消|取消退款|退刷取消|退貨取消|退款失敗|退刷失敗|退款撤銷|撤銷退款|退款撤回/;
+  /退款申請|申請退款|退款處理中|退款審核中|退貨處理中|預計退款|將於[^，。\n]*退款|退款已取消|退款取消|取消退款|退刷取消|退貨取消|退款失敗|退刷失敗|退款撤銷|撤銷退款|退款撤回/;
 
 export function isNonCompletedRefund(text: string): boolean {
   return NON_COMPLETED_REFUND_RE.test(text);
 }
 
 function extractRefundStatus(text: string): RefundStatus {
-  if (/退款取消|取消退款|退刷取消|退貨取消|退款失敗|退刷失敗|退款撤銷|撤銷退款|退款撤回/.test(text)) {
+  if (/退款已取消|退款取消|取消退款|退刷取消|退貨取消|退款失敗|退刷失敗|退款撤銷|撤銷退款|退款撤回/.test(text)) {
     return 'cancelled';
   }
   if (/退款申請|申請退款|退款處理中|退款審核中|退貨處理中|預計退款|將於[^，。\n]*退款/.test(text)) {
@@ -280,7 +409,7 @@ function stripNonTxClauses(text: string): string {
   return text
     .replace(/(?:可用額度|剩餘額度|信用額度|總額度)\s*[:：]?\s*(?:[A-Za-z$新台幣圓]+\s*)?[\d,]+(?:\.\d+)?\s*(?:元|圓)?/gi, ' ')
     .replace(/(?:帳戶餘額|可用餘額|目前餘額|活存餘額|帳上餘額)\s*[:：]?\s*(?:[A-Za-z$新台幣圓]+\s*)?[\d,]+(?:\.\d+)?\s*(?:元|圓)?/gi, ' ')
-    .replace(/(?:LINE\s*POINTS|紅利點數|小樹點|台新\s*Point|現金積點|P幣|點數)\s*(?:餘額|折抵)?\s*[:：]?\s*[\d,]+(?:\.\d+)?\s*點?/gi, ' ')
+    .replace(/(?:LINE\s*POINTS|紅利點數|小樹點|台新\s*Point|現金積點|P幣|點數)\s*(?:餘額|折抵(?!後))?\s*[:：]?\s*[\d,]+(?:\.\d+)?\s*點?/gi, ' ')
     .replace(/(?:跨轉手續費|海外交易手續費|國外交易服務費|手續費)\s*[:：]?\s*(?:[A-Za-z$新台幣圓]+\s*)?[\d,]+(?:\.\d+)?\s*(?:元|圓)?/gi, ' ')
     .replace(/(?:對方|轉出|轉入|匯款)?(?:帳號|帳戶)?(?:末五碼|後五碼|末5碼|後5碼)\s*[:：]?\s*\d{5}/gi, ' ')
     .replace(/(?:卡號末四碼|帳戶末四碼|末四碼|尾號|卡號\*{2,4}|\*{2,4})\s*\d{4}/gi, ' ');
@@ -318,11 +447,22 @@ function extractTxAmounts(cleanedText: string): {
   let primaryAmount: number | undefined;
   let primaryCurrency: string | undefined;
 
-  const m1 = withoutBilling.match(txWithCurrencyRe);
+  // 2a. Explicit net/actual-paid amount takes highest precedence over gross amount
+  const netPaidRe = new RegExp(
+    `(?:實付金額|實際付款|折抵後金額|扣點後金額|實付|折抵後)\\s*[:：]?\\s*(${CURRENCY_PATTERN})?\\s*([\\d,]+(?:\\.\\d+)?)\\s*(?:元|圓)?`,
+    'i',
+  );
+  const mNet = withoutBilling.match(netPaidRe);
+  if (mNet) {
+    primaryAmount = parseNumeric(mNet[2]);
+    primaryCurrency = normalizeCurrencyToken(mNet[1]) ?? 'TWD';
+  }
+
+  const m1 = primaryAmount === undefined ? withoutBilling.match(txWithCurrencyRe) : null;
   if (m1) {
     primaryAmount = parseNumeric(m1[2]);
     primaryCurrency = normalizeCurrencyToken(m1[1]);
-  } else {
+  } else if (primaryAmount === undefined) {
     // Try standalone currency + number (e.g. "USD 10.00", "JPY 1,800", "NT$ 165")
     const standaloneCurrencyRe = new RegExp(`(${CURRENCY_PATTERN})\\s*([\\d,]+(?:\\.\\d+)?)`, 'i');
     const mStandalone = withoutBilling.match(standaloneCurrencyRe);
@@ -397,7 +537,7 @@ function extractTxAmounts(cleanedText: string): {
  */
 export function parseSourceTemplate(
   rawText: string,
-  options?: { hintSource?: SourceId | string; referenceYear?: number },
+  options?: { hintSource?: SourceId | string; referenceYear?: number; referenceMonth?: number },
 ): ParsedSourceTx {
   const text = (rawText ?? '').normalize('NFKC').trim();
   const template = detectSource(text, options?.hintSource);
@@ -434,9 +574,32 @@ export function parseSourceTemplate(
   const cleanedForTx = stripNonTxClauses(text);
   const amounts = extractTxAmounts(cleanedForTx);
   const refundStatus = extractRefundStatus(text);
-  const dates = extractDates(text, options?.referenceYear ?? new Date().getFullYear());
+  const dates = extractDates(
+    text,
+    options?.referenceYear ?? new Date().getFullYear(),
+    options?.referenceMonth,
+  );
   const merchant = extractMerchant(text);
-  const BANK_TEMPLATE_IDS = new Set<SourceId>(['ctbc', 'esun', 'cathay', 'taishin', 'fubon']);
+  const BANK_TEMPLATE_IDS = new Set<SourceId>([
+    'ctbc',
+    'esun',
+    'cathay',
+    'taishin',
+    'fubon',
+    'sinopac',
+    'ubot',
+    'megabank',
+    'skbank',
+    'dbs',
+    'sc',
+    'hsbc',
+    'obank',
+    'feib',
+    'post',
+    'jkopay',
+    'easywallet',
+    'pxpay',
+  ]);
   const card = extractCard(text, template.id) ?? (BANK_TEMPLATE_IDS.has(template.id) ? template.name : undefined);
   const transferMeta = extractTransferMetadata(text);
 

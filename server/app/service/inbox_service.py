@@ -28,8 +28,8 @@ from app.service.errors import ServiceError
 TOKEN_PREFIX = "clr_"
 MAX_TOKENS = 10
 MAX_PENDING = 500
-RETENTION = timedelta(days=3)
-RETRY_DEDUPE_WINDOW = timedelta(minutes=5)
+RETENTION = timedelta(days=7)
+RETRY_DEDUPE_WINDOW = timedelta(seconds=90)
 
 _HARD_NOISE_RE = re.compile(
     r"驗證碼|動態密碼|安全碼|驗證密碼|\bOTP\b|登入成功|成功登入|登入通知|裝置登入|密碼變更|修改密碼",
@@ -37,24 +37,33 @@ _HARD_NOISE_RE = re.compile(
 )
 _PROMO_NOISE_RE = re.compile(
     r"雙11|雙十一|雙12|雙十二|購物節|滿額抽|抽好禮|回饋送|限時特惠|好康優惠|專屬優惠|刷卡金回饋|行銷活動|紅利點數|折抵活動"
-    r"|立即登錄|登錄活動|參加抽獎|申請信貸|信貸專案|貸款試算|手續費優惠|手續費折抵|免收手續費|帳單已產|電子帳單|繳款提醒|繳費提醒|對帳單",
+    r"|立即登錄|登錄活動|參加抽獎|申請信貸|信貸專案|貸款試算|手續費優惠|手續費折抵|免收手續費|帳單已產|電子帳單|繳款提醒|繳費提醒|對帳單"
+    r"|(?:單筆|累積|滿額)消費.{0,12}(?:享|送|贈|回饋)|現金回饋(?!已入帳)|刷.{0,10}卡.{0,8}享.{0,8}(?:優惠|回饋|折扣)",
+    re.IGNORECASE,
+)
+_CONDITIONAL_PROMO_RE = re.compile(
+    r"(?:單筆|累積|滿額)消費.{0,12}(?:享|送|贈|回饋)|(?:刷卡|消費)滿\s*(?:NT\$|NTD|TWD|\$)?\s*[\d,]+|刷.{0,10}卡.{0,8}享.{0,8}(?:優惠|回饋|折扣)",
     re.IGNORECASE,
 )
 _TX_SIGNAL_RE = re.compile(
-    r"消費|刷卡|付款|扣款|扣帳|簽帳|交易|授權|請款|轉帳|轉出|轉入|入帳|存入|匯款|提款|提領|支付|儲值|加值|繳費|繳款|退款|退貨|退刷|NT\$|NTD|TWD|USD|JPY|EUR|HKD|新台幣|新臺幣|台幣|臺幣",
+    r"消費|刷卡|付款|扣款|扣帳|簽帳|交易|授權|請款|轉帳|轉出|轉入|入帳|存入|匯款|提款|提領|支付|儲值|加值|繳費|繳款|退款|退貨|退刷"
+    r"|NT\$|NTD|TWD|USD|JPY|EUR|HKD|KRW|GBP|SGD|AUD|THB|CNY|RMB|新台幣|新臺幣|台幣|臺幣"
+    r"|\b(?:payment|charged|purchase|receipt|order|transaction|paid|debit|refund)\b",
     re.IGNORECASE,
 )
 _DIGIT_RE = re.compile(r"\d")
 _ACTUAL_TX_RE = re.compile(
     r"(?:消費|刷卡|付款|扣款|扣帳|簽帳|交易|轉帳|轉出|轉入|入帳|存入|匯款|提款|支付|儲值|退款)"
-    r"(?:成功|完成|通知)?(?:金額)?\s*[:：]?\s*(?:(?:NT\$|NTD|TWD|USD|JPY|EUR|HKD|新台幣|新臺幣|台幣|臺幣)\s*[\d,]+|[\d,]+(?:\.\d+)?\s*元)",
+    r"[^\n。]{0,40}?(?:(?:NT\$|NTD|TWD|USD|JPY|EUR|HKD|KRW|GBP|SGD|AUD|THB|CNY|RMB|新台幣|新臺幣|台幣|臺幣|[¥￥€£₩$])\s*[\d,]+|[\d,]+(?:\.\d+)?\s*(?:元|圓))",
     re.IGNORECASE,
 )
 
 
 _NOISE_EXEMPT_RE = re.compile(r"(?:免|無需|不需|不須)(?:輸入|使用)?(?:驗證碼|動態密碼|安全碼|驗證密碼|OTP)", re.IGNORECASE)
 _EMAIL_CURRENCY_AMT_RE = re.compile(
-    r"(?:NT\$|NTD|TWD|USD|JPY|EUR|HKD|新台幣|新臺幣|台幣|臺幣|\$)\s*[\d,]+|[\d,]+(?:\.\d+)?\s*元",
+    r"(?:NT\$|NTD|TWD|USD|JPY|EUR|HKD|KRW|GBP|SGD|AUD|THB|CNY|RMB|新台幣|新臺幣|台幣|臺幣|[¥￥€£₩$])\s*[\d,]+(?:\.\d+)?"
+    r"|[\d,]+(?:\.\d+)?\s*(?:元|圓|TWD|NTD|USD|JPY|EUR|HKD|KRW|GBP|SGD|AUD|THB|CNY|RMB)\b"
+    r"|(?:金額|消費|總計|實付|Total|Amount)\s*[:：]?\s*[\d,]+(?:\.\d+)?",
     re.IGNORECASE,
 )
 _OFFICIAL_ACTION_SENDER_RE = re.compile(
@@ -75,14 +84,18 @@ def is_noise_notification(body: HookItem) -> bool:
     hard_check = _NOISE_EXEMPT_RE.sub("", combined)
     if _HARD_NOISE_RE.search(hard_check):
         return True
-    if _PROMO_NOISE_RE.search(combined) and not _ACTUAL_TX_RE.search(combined):
+    if _PROMO_NOISE_RE.search(combined) and (
+        _CONDITIONAL_PROMO_RE.search(combined) or not _ACTUAL_TX_RE.search(combined)
+    ):
         return True
     if body.source == "notify" and body.merchant.strip():
         return False
     if body.source == "email":
         return not (_TX_SIGNAL_RE.search(combined) and _EMAIL_CURRENCY_AMT_RE.search(combined))
     # 一般 LINE 聊天通知常含「12點」「2人」「5分鐘」等非金額數字，需同時有官方金融字眼或明確貨幣／金額寫法才放行
-    if body.source == "notify" and body.card.strip().lower() in ("line", "line 聊天"):
+    card_lines = [ln.strip().lower() for ln in (body.card or "").splitlines() if ln.strip()]
+    card_app = card_lines[-1] if card_lines else ""
+    if body.source == "notify" and card_app in ("line", "line 聊天"):
         if _OFFICIAL_ACTION_SENDER_RE.search(combined):
             return False
         if _EMAIL_CURRENCY_AMT_RE.search(combined) or _ACTUAL_TX_RE.search(combined):

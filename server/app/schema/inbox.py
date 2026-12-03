@@ -199,8 +199,9 @@ class EmailForwardHookIn(BaseModel):
     subject: str = Field(default="", max_length=300)
     text: str = Field(default="", max_length=12000)
     message_id: str | None = Field(default=None, max_length=300)
+    date: str = Field(default="", max_length=64)
 
-    @field_validator("to", "from_addr", "subject", "text", mode="before")
+    @field_validator("to", "from_addr", "subject", "text", "date", mode="before")
     @classmethod
     def _coerce_str(cls, v: object) -> str:
         if v is None:

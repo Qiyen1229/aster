@@ -302,3 +302,26 @@ def test_receive_purges_expired_before_cap_and_reports_purged_header(api: Api) -
     assert res2.status_code == 200
     assert res2.headers.get("X-Inbox-Purged-Count") == "1"
     assert len(res2.json()) == 1
+
+
+def test_audit_fixes_promo_email_multiline_and_retry_window() -> None:
+    from datetime import timedelta
+    from app.schema.inbox import HookItem
+    from app.service.inbox_service import RETRY_DEDUPE_WINDOW, is_noise_notification
+
+    # A2: conditional cashback promo with amount must be treated as noise
+    assert is_noise_notification(HookItem(source="notify", text="單筆消費1000元享現金回饋"))
+
+    # C3: foreign currency symbols / trailing currency / English email receipt must pass
+    assert not is_noise_notification(HookItem(source="email", text="Your payment of ¥1,800 was charged"))
+    assert not is_noise_notification(HookItem(source="email", text="Order receipt: Total 1,234 TWD"))
+
+    # C4: tx verb + merchant + amount within 40 chars must pass
+    assert not is_noise_notification(HookItem(source="notify", text="刷卡通知：星巴克信義門市 NT$165"))
+
+    # C5: multi-line LINE card normalizes last line as app name
+    assert is_noise_notification(HookItem(source="notify", card="小明\nLINE", text="明天12點吃飯"))
+    assert not is_noise_notification(HookItem(source="notify", card="LINE\nLINE", text="國泰世華：刷卡消費 NT$ 320"))
+
+    # C6: retry dedupe window shortened to 90s
+    assert RETRY_DEDUPE_WINDOW == timedelta(seconds=90)

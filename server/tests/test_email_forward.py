@@ -189,3 +189,32 @@ def test_alembic_0017_upgrade_and_downgrade(tmp_path: Path, monkeypatch) -> None
     command.upgrade(cfg, "head")
     command.downgrade(cfg, "0016_inbox_dedupe_and_fields")
     command.upgrade(cfg, "head")
+
+
+def test_email_forward_honors_date_and_8000_chars(api: Api, monkeypatch) -> None:
+    monkeypatch.setenv("CLURE_EMAIL_WEBHOOK_SECRET", "test-wh-secret")
+    monkeypatch.setenv("CLURE_EMAIL_FORWARD_DOMAIN", "qiyen.me")
+    get_settings.cache_clear()
+
+    api.register("alice")
+    setup = api.post("/api/inbox/email-forward", {"source_email": "alice@gmail.com"}).json()
+    long_body = "交易消費通知 NT$ 350 " + ("明細補充 " * 1100)  # > 4000 chars
+
+    r = _hook_email(
+        {
+            "to": setup["forward_address"],
+            "from_addr": "bank@example.com",
+            "subject": "刷卡消費通知",
+            "text": long_body,
+            "message_id": "<msg-date-8000@example.com>",
+            "date": "Mon, 30 Nov 2026 09:15:00 +0800",
+        },
+        secret="test-wh-secret",
+    )
+    assert r.status_code == 200
+
+    items = api.get("/api/inbox/items").json()
+    assert len(items) == 1
+    assert items[0]["occurred"] == "2026-11-30"
+    assert "2026-11-30" in items[0]["event_at"]
+    assert len(items[0]["text"]) > 4000

@@ -15,6 +15,7 @@ import { useInboxCount } from './inboxCount';
 import { extractDate, findAccounts, findAmounts, matchCategory, parseEntries, shortDate, toHalfWidth, type DraftEntry } from '@/domain/nlp';
 import { detectCurrency } from '@/domain/nlp-amount';
 import { findDuplicate, normalizeShopWithAliases, type DupCandidate, type FindDupOptions } from '@/domain/dedupe';
+import { normalizeMerchantAlias } from '@/domain/merchantAlias';
 import { formatMoney, toMinor } from '@/domain/money';
 import { addDays, toDateKey, todayKey } from '@/domain/period';
 import { detectTemplateDrift, isNonCompletedRefund, parseSourceTemplate, SOURCE_TEMPLATES, TEMPLATE_VERSION, type ParsedSourceTx, type SourceId, type TemplateParseRecord } from '@/domain/sourceTemplates';
@@ -116,9 +117,11 @@ export interface InboxEntry {
 
 /** LINE 裡視為「官方帳號」的發送者：只有這些名稱出現在訊息裡、且像交易通知，才當作消費通知 */
 export const LINE_OFFICIAL_SENDERS = [
-  'LINE Pay', 'LINE錢包', 'LINE 錢包', 'LINE Bank', '街口', '悠遊付', '悠遊卡', '一卡通', 'iPASS', 'icash', '全支付', '歐付寶',
-  '國泰世華', '國泰', '中國信託', '中信', '玉山', '台新', 'Richart', '富邦', '台北富邦', '富邦銀行', '永豐', '聯邦', '兆豐', '第一銀行', '華南',
-  '合作金庫', '合庫', '彰化銀行', '彰銀', '凱基', '元大', '新光', '星展', '樂天', '渣打', '滙豐', '匯豐', '王道', '陽信', '遠東商銀', '郵局', '台灣Pay', '台灣 Pay',
+  'LINE Pay', 'LINE錢包', 'LINE 錢包', 'LINE Bank', '街口', '街口支付', '悠遊付', '悠遊卡', '一卡通', 'iPASS', 'icash', '全支付', 'PXPay', '全聯', '歐付寶',
+  '國泰世華', '國泰世華銀行', '國泰', '中國信託', '中國信託商業銀行', '中信', '玉山', '玉山銀行', '台新', '台新銀行', 'Richart', '富邦', '台北富邦', '台北富邦銀行', '富邦銀行',
+  '永豐', '永豐銀行', '聯邦', '聯邦銀行', '兆豐', '兆豐銀行', '第一銀行', '華南', '合作金庫', '合庫', '彰化銀行', '彰銀', '凱基', '元大', '新光', '新光銀行',
+  '星展', '星展銀行', '樂天', '渣打', '渣打銀行', '滙豐', '滙豐銀行', '匯豐', '匯豐銀行', '王道', '王道銀行', '陽信', '遠東商銀', '郵局', '台灣Pay', '台灣 Pay',
+  '中華電信', '台灣大哥大', '遠傳電信',
 ];
 const TXN_WORDS = /消費|刷卡|扣款|付款成功|支付成功|交易成功|交易通知|授權|繳費成功|入帳|轉帳|退款|退刷|代扣|存款/;
 /** 官方通知通常有【標題】、稱呼「您／貴客」，或銀行制式欄位（入帳時間／後四碼／新臺幣金額） */
@@ -153,14 +156,21 @@ function parseLineSenderAndBody(text: string): { sender: string; body: string } 
 }
 
 function isOfficialLineSender(sender: string): boolean {
-  return LINE_OFFICIAL_SENDERS.some((n) => sender === n.normalize('NFKC').toLowerCase());
+  const norm = sender.normalize('NFKC').toLowerCase().trim();
+  const stripped = norm.replace(/(?:商業)?銀行$|支付$|官方帳號$/, '').trim();
+  return LINE_OFFICIAL_SENDERS.some((n) => {
+    const target = n.normalize('NFKC').toLowerCase();
+    return norm === target || (stripped.length >= 2 && stripped === target);
+  });
 }
 
 /** LINE 訊息是否為重點官方帳號的交易通知（支援多行與單行「發送者：內容」，發送者名稱＋交易字眼＋官方格式三者缺一不可） */
 export function isTrustedLineNotice(text: string): boolean {
   const parsed = parseLineSenderAndBody(text);
   if (!parsed) return false;
-  return isOfficialLineSender(parsed.sender) && TXN_WORDS.test(parsed.body) && OFFICIAL_STYLE.test(parsed.body);
+  if (!isOfficialLineSender(parsed.sender) || !TXN_WORDS.test(parsed.body)) return false;
+  return OFFICIAL_STYLE.test(parsed.body)
+    || (/(?:NT\$|NTD|TWD|USD|JPY|\$|元|圓)/.test(parsed.body) && /\d/.test(parsed.body));
 }
 
 /** 官方帳號的交易動作摘要通知（例如 LINE 卡片在 iOS 只顯示「中國信託：你有一筆入帳」，沒有金額） */
@@ -218,9 +228,23 @@ export function inboxPrefix4(it: Pick<InboxRaw, 'text' | 'merchant'> & { card?: 
   return Array.from(cleaned).slice(0, 4).join('').trim();
 }
 
-/** 黑名單比對：發送者／商家／通知內容任一命中即自動略過並清除 */
+/** 黑名單比對：發送者／商家／通知內容任一命中即自動略過並清除（過濾掉過短或過於寬泛的誤殺字首） */
 export function matchesBlacklist(it: Pick<InboxRaw, 'text' | 'merchant'> & { card?: string }, blacklist: string[]): boolean {
-  return matchesList(it, blacklist);
+  const safeList = blacklist.filter((w) => {
+    const t = w.trim().normalize('NFKC');
+    if (t.length < 2) return false;
+    if (/^(?:您於\d+|[\d/:-]{2,}|【|\+886)$/.test(t)) return false;
+    return true;
+  });
+  return matchesList(it, safeList);
+}
+
+export function isConditionalPromoNotice(text: string): boolean {
+  const t = text.normalize('NFKC');
+  const looksPromo = /(?:(?:單筆|累積|滿額)消費.{0,12}(?:享|送|贈|回饋)|現金回饋(?!已入帳)|刷.{0,10}卡.{0,8}享.{0,8}(?:優惠|回饋|折扣))/.test(t);
+  if (!looksPromo) return false;
+  const hasCompletedTx = /已扣款|刷卡通知|消費通知|付款完成|授權成功|您於\s*\d/.test(t);
+  return !hasCompletedTx;
 }
 
 /**
@@ -233,6 +257,9 @@ export function judgeNotice(it: Pick<InboxRaw, 'source' | 'card' | 'text' | 'mer
     return { trust: 'review', reason: 'Apple Pay 通知未含金額，請點「手動記」或「編輯」補填金額' };
   }
   if (matchesWhitelist(it, whitelist)) return { trust: 'ok' };
+  if (it.source === 'notify' && !isLineChat(it.card ?? '') && isConditionalPromoNotice(it.text ?? '')) {
+    return { trust: 'review', reason: '疑似促銷／回饋活動推播，請確認是否為實際消費' };
+  }
   if (it.source !== 'notify' || !isLineChat(it.card ?? '')) return { trust: 'ok' };
   if (isTrustedLineNotice(it.text ?? '')) return { trust: 'ok' };
   if (!hasDrafts && isOfficialLineActionNotice(it.text ?? '')) {
@@ -497,11 +524,7 @@ type Ctx = Awaited<ReturnType<typeof parseContext>>;
 
 /** 卡片名稱 → 帳戶：學過的對應優先，其次是名稱比對（「玉山 Pi 卡」→ 玉山銀行）；LINE 聊天與支付轉發渠道（LINE錢包／LINE Pay 等）不綁死卡片對應 */
 export function cardAccount(card: string, ctx: Ctx, cardMap: Record<string, string>): string | undefined {
-  if (!card || isLineChat(card)) return undefined;
-  if (isPaymentRelayCard(card)) {
-    const app = card.split('\n').map((s) => s.trim()).filter(Boolean).pop() ?? '';
-    return ctx.accounts.find((a) => a.name.trim().toLowerCase() === app.toLowerCase())?.id;
-  }
+  if (!card || isLineChat(card) || isPaymentRelayCard(card)) return undefined;
   const learned = cardMap[card];
   if (learned && ctx.accounts.some((a) => a.id === learned)) return learned;
   return findAccounts(card, ctx.accounts)[0]?.id;
@@ -513,7 +536,10 @@ export function cardAccount(card: string, ctx: Ctx, cardMap: Record<string, stri
  * 2. 若同時出現外幣與「約／折合新台幣 X 元」，優先取台幣實付金額
  * 3. 若有多個金額或外幣卻沒有明確實付字眼，標記 ambiguous=true 交由 AI 結構化抽取
  */
-export function extractPreferredNoticeAmount(text: string, hintCurrency?: string): { amount?: number; currency?: string; ambiguous: boolean } {
+function extractPreferredNoticeAmountInternal(
+  text: string,
+  hintCurrency?: string,
+): { amount?: number; currency?: string; ambiguous: boolean; explicitNet?: boolean } {
   const norm = toHalfWidth(text.normalize('NFKC'));
   const hint = hintCurrency?.trim().toUpperCase();
   const detectedAll = detectCurrency(norm);
@@ -537,7 +563,7 @@ export function extractPreferredNoticeAmount(text: string, hintCurrency?: string
             currency = (detectedAll && detectedAll !== 'TWD' ? detectedAll : undefined) ?? (hint && hint !== 'TWD' ? hint : undefined);
           }
         }
-        return { amount: hit.value, ...(currency ? { currency } : {}), ambiguous: false };
+        return { amount: hit.value, ...(currency ? { currency } : {}), ambiguous: false, explicitNet: true };
       }
     }
   }
@@ -545,7 +571,7 @@ export function extractPreferredNoticeAmount(text: string, hintCurrency?: string
     const twdMatch = norm.match(/(?:約|折合|換算|計)\s*(?:NT\$|NTD|TWD|(?:新)?[台臺]幣)\s*([\d,]+(?:\.\d+)?)/i);
     if (twdMatch) {
       const val = Number(twdMatch[1].replace(/,/g, ''));
-      if (val > 0) return { amount: val, currency: 'TWD', ambiguous: false };
+      if (val > 0) return { amount: val, currency: 'TWD', ambiguous: false, explicitNet: true };
     }
     return { ambiguous: true };
   }
@@ -553,6 +579,14 @@ export function extractPreferredNoticeAmount(text: string, hintCurrency?: string
   const nums = norm.match(/\d+(?:,\d{3})*(?:\.\d+)?/g) ?? [];
   if (hasDiscountWords && nums.length >= 2) return { ambiguous: true };
   return { ambiguous: false };
+}
+
+export function extractPreferredNoticeAmount(
+  text: string,
+  hintCurrency?: string,
+): { amount?: number; currency?: string; ambiguous: boolean } {
+  const { explicitNet: _ignored, ...rest } = extractPreferredNoticeAmountInternal(text, hintCurrency);
+  return rest;
 }
 
 function matchAccountByLast4(text: string, accounts: { id: string; name: string; last4?: string; archived?: number; deletedAt?: number }[], excludeId?: string) {
@@ -609,18 +643,63 @@ function inferHintSource(item: Pick<InboxRaw, 'source' | 'card'>): SourceId | un
   return undefined;
 }
 
+/** 去除通知尾部的行銷回饋、活動說明與免責條款，避免關鍵字規則／排除詞被 footer 雜訊劫持 */
+export function stripNoticeFooter(text: string): string {
+  return (text ?? '')
+    .replace(/回饋\s*[:：][\s\S]*$/i, '')
+    .replace(/(?:活動詳情|謹慎理財|循環利率|免管理費|退款須知|退貨須知|注意事項|指定商店加碼|最高享)[\s\S]*$/i, '')
+    .trim();
+}
+
+/** 去除通知中「刷XX卡享優惠」等促銷提及（保留 LINE錢包「回饋：中信LINE Pay卡」供轉發渠道辨識實際卡片） */
+function stripPromoBankMentions(text: string): string {
+  return (text ?? '')
+    .replace(/刷[^\n。]{1,12}享[^\n。]*/g, ' ')
+    .replace(/(?:活動詳情|謹慎理財|循環利率|注意事項)[\s\S]*$/i, ' ')
+    .trim();
+}
+
+function buildInboxEvalInput(
+  it: InboxRaw,
+  tpl: ParsedSourceTx | undefined,
+  draft?: Pick<DraftEntry, 'note' | 'kind' | 'amount' | 'currency'> & { projectId?: string },
+) {
+  const effectiveCard = (it.source === 'email' && tpl?.card && (!it.card || /@/.test(it.card) || /^email$/i.test(it.card.trim())))
+    ? tpl.card
+    : (it.card || tpl?.card || '');
+  const cleanMerchant = (it.merchant || tpl?.merchant || draft?.note || '').trim();
+  const cleanedBody = stripNoticeFooter(it.text ?? '');
+  const rawText = [draft?.note, it.merchant, tpl?.merchant, cleanedBody].filter(Boolean).join('\n');
+  const source = tpl && tpl.templateId !== 'unknown' ? tpl.templateId : it.source;
+  const projectId = draft?.projectId || useSettings.getState().travelModeProjectId || undefined;
+  return {
+    effectiveCard,
+    cleanMerchant,
+    rawText,
+    source,
+    projectId,
+  };
+}
+
 /** 把一則收件匣項目解析成帳目草稿 */
 export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): Promise<ResolvedDraft[]> {
   const { cardMap, defaultAccountId } = useSettings.getState().inbox;
   const date = itemDate(it, ctx.today);
   const refYear = Number(date.slice(0, 4)) || undefined;
+  const refMonth = Number(date.slice(5, 7)) || undefined;
   const tpl = !it.amount && it.text
     ? parseSourceTemplate(it.text, {
         hintSource: inferHintSource(it),
         referenceYear: refYear,
+        referenceMonth: refMonth,
       })
     : undefined;
-  const effectiveCard = it.card || tpl?.card || '';
+  if (tpl?.matched && (tpl.refundStatus === 'pending' || tpl.refundStatus === 'cancelled')) {
+    return [];
+  }
+  const effectiveCard = (it.source === 'email' && tpl?.card && (!it.card || /@/.test(it.card) || /^email$/i.test(it.card.trim())))
+    ? tpl.card
+    : (it.card || tpl?.card || '');
   const base = defaultAccountId && ctx.accounts.some((a) => a.id === defaultAccountId) ? defaultAccountId : fallback;
   const byCard = cardAccount(effectiveCard, ctx, cardMap);
   const itemCurrency = it.currency ? it.currency.trim().toUpperCase() : undefined;
@@ -644,11 +723,12 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
     if (it.source === 'notify' || it.source === 'sms' || it.source === 'email' || (tpl?.matched && tpl.txAmount && tpl.txAmount > 0)) {
       const merchant = it.merchant || tpl?.merchant || noticeMerchant(it.text);
       const isBalanceOrFee = (d: DraftEntry) => /(?:餘額|結餘|可用額度|信用額度|手續費|(?:帳號|卡號)?(?:後|末)四碼)/.test(d.raw);
-      const prefAmt = extractPreferredNoticeAmount(it.text, itemCurrency);
+      const prefAmt = extractPreferredNoticeAmountInternal(it.text, itemCurrency);
       const primary = drafts.find((d) => !isBalanceOrFee(d) && d.amount > 0)
         ?? drafts.find((d) => d.amount > 0)
         ?? drafts[0];
-      const chosenAmount = (tpl?.matched && tpl.txAmount && tpl.txAmount > 0 ? tpl.txAmount : undefined)
+      const chosenAmount = (prefAmt.explicitNet && prefAmt.amount ? prefAmt.amount : undefined)
+        ?? (tpl?.matched && tpl.txAmount && tpl.txAmount > 0 ? tpl.txAmount : undefined)
         ?? prefAmt.amount
         ?? primary?.amount
         ?? 0;
@@ -682,7 +762,7 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
       } else if (tpl?.matched && tpl.refundStatus === 'success') {
         resolvedKind = 'income';
       } else if (tpl?.matched && (tpl.refundStatus === 'pending' || tpl.refundStatus === 'cancelled')) {
-        resolvedKind = 'income';
+        return [];
       } else if (isOutflow) {
         resolvedKind = 'expense';
       } else if (tpl?.matched && tpl.kind && tpl.kind !== 'transfer') {
@@ -710,36 +790,43 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
   for (const d of drafts) {
     let targetAcc: string | undefined;
     if (it.source === 'notify') {
-      // 若文字中提到非 App 本身的銀行／信用卡帳戶（例如 LINE錢包 通知提及「中信Line Pay卡」→ 中國信託），優先以非現金銀行卡入帳
-      const textAccs = findAccounts(it.text, ctx.accounts);
+      // 去除促銷句後再偵測內文銀行；支付轉發渠道（LINE錢包／Apple Pay）優先取內文實際卡片，其餘通知優先採信發送者卡片對應
+      const textAccs = findAccounts(stripPromoBankMentions(it.text), ctx.accounts);
       const nonAppAccs = textAccs.filter((a) => {
         const accObj = ctx.accounts.find((acc) => acc.id === a.id);
         return accObj && accObj.name.toLowerCase() !== (effectiveCard || '').toLowerCase();
       });
       const bankAcc = nonAppAccs.find((a) => ctx.accounts.find((acc) => acc.id === a.id)?.type !== 'cash') ?? nonAppAccs[0];
-      targetAcc = bankAcc?.id ?? byCard ?? d.accountId;
+      targetAcc = isPaymentRelayCard(effectiveCard)
+        ? (bankAcc?.id ?? byCard ?? d.accountId)
+        : (byCard ?? bankAcc?.id ?? d.accountId);
     } else if (it.source === 'email') {
-      const emailAccs = findAccounts(`${effectiveCard}\n${it.text ?? ''}`, ctx.accounts);
+      const emailAccs = findAccounts(`${effectiveCard}\n${stripPromoBankMentions(it.text ?? '')}`, ctx.accounts);
       const bankAcc = emailAccs.find((a) => ctx.accounts.find((acc) => acc.id === a.id)?.type !== 'cash') ?? emailAccs[0];
       targetAcc = byCard ?? bankAcc?.id ?? d.accountId;
     } else {
       targetAcc = byCard ?? d.accountId;
     }
-    const cleanMerchant = (it.merchant || tpl?.merchant || d.note || '').trim();
-    const matchText = [d.note, it.merchant, tpl?.merchant, it.text].filter(Boolean).join('\n');
+    const evalInput = buildInboxEvalInput(it, tpl, d);
+    const cleanMerchant = evalInput.cleanMerchant;
+    const matchText = evalInput.rawText;
     const memoryText = cleanMerchant || d.note;
     const autocatCtx = {
       source: contextSource,
       card: effectiveCard || undefined,
       currency: d.currency ?? itemCurrency,
       merchant: cleanMerchant || undefined,
-      projectId: useSettings.getState().travelModeProjectId || undefined,
+      projectId: evalInput.projectId,
       hour: eventHour,
     };
     // 通知／簡訊／Email 容易夾帶銀行公告或行銷字眼（如「免管理費」、「帳單管理」），分類只採信乾淨商家／備註，不讓內文雜訊劫持
     const dKind = d.kind === 'income' ? 'income' : 'expense';
+    const normalizedAlias = cleanMerchant ? normalizeMerchantAlias(cleanMerchant).alias : '';
     const cleanCategoryId = isNotice && d.kind !== 'transfer'
-      ? (cleanMerchant ? matchCategory(cleanMerchant, ctx.categories, dKind, eventHour)?.category.id : undefined)
+      ? (cleanMerchant
+          ? (normalizedAlias ? matchCategory(normalizedAlias, ctx.categories, dKind, eventHour)?.category.id : undefined)
+            ?? matchCategory(cleanMerchant, ctx.categories, dKind, eventHour)?.category.id
+          : undefined)
       : d.categoryId;
     // 使用者在自動分類規則明確「指定帳戶」時，優先於通知文字／卡片推測
     const ruleAcc = d.kind !== 'transfer' && (matchText || effectiveCard)
@@ -751,7 +838,7 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
     out.push(
       explicitRuleAcc
         ? { ...r, accountId: explicitRuleAcc, accountSource: 'rule', ruleIds: [...new Set([...(r.ruleIds ?? []), ...(ruleAcc?.ruleId ? [ruleAcc.ruleId] : [])])] }
-        : targetAcc
+        : targetAcc && r.accountSource !== 'memory'
           ? { ...r, accountId: targetAcc, accountSource: 'text' }
           : r,
     );
@@ -838,7 +925,7 @@ export async function markDuplicates(entries: InboxEntry[], today = todayKey()):
   }
   const dayShopCounts = new Map<string, number>();
   for (const t of habitRows) {
-    const shop = normalizeShopWithAliases(`${t.merchant ?? ''} ${t.note}`, aliases);
+    const shop = normalizeShopWithAliases(t.merchant || t.note, aliases);
     if (shop.length < 2) continue;
     const key = `${t.date}|${shop}`;
     dayShopCounts.set(key, (dayShopCounts.get(key) ?? 0) + 1);
@@ -880,6 +967,36 @@ export async function markDuplicates(entries: InboxEntry[], today = todayKey()):
         level: inboxHit.level, from: 'inbox', inboxId: other.item.id,
         label: `${SOURCE_LABEL[other.item.source]?.label ?? '另一則'} 那筆`,
       };
+    }
+  }
+  // 單筆轉帳亦比對帳本轉帳紀錄，避免跨通道轉帳通知重複入帳
+  const singleTransfers = entries.filter((e) => e.drafts.length === 1 && e.drafts[0].kind === 'transfer');
+  if (singleTransfers.length) {
+    const tDates = singleTransfers.map((e) => e.drafts[0].date).sort();
+    const ledgerTransfers = await db.transfers
+      .where('date')
+      .between(addDays(tDates[0], -1), addDays(tDates[tDates.length - 1], 1), true, true)
+      .filter((tr) => !tr.deletedAt)
+      .toArray();
+    for (const e of singleTransfers) {
+      const d = e.drafts[0];
+      const cur = d.currency ?? accounts.get(d.accountId)?.currency ?? 'TWD';
+      const amtMinor = toMinor(d.amount, cur);
+      const hit = ledgerTransfers.find(
+        (tr) =>
+          tr.date === d.date &&
+          tr.fromAmountMinor === amtMinor &&
+          tr.fromAccountId === d.accountId &&
+          (!d.toAccountId || tr.toAccountId === d.toAccountId),
+      );
+      if (hit) {
+        e.dup = {
+          level: 'strong',
+          from: 'ledger',
+          txId: hit.id,
+          label: `${shortDate(hit.date, today)} ${hit.note || '轉帳'} ${formatMoney(hit.fromAmountMinor, cur)}`,
+        };
+      }
     }
   }
 }
@@ -972,21 +1089,22 @@ async function attachDecisionContext(
 ): Promise<void> {
   for (const e of entries) {
     const d = e.drafts[0];
-    const rawText = [e.item.merchant, e.item.text].filter(Boolean).join('\n');
-    const tpl = rawText
-      ? parseSourceTemplate(rawText, { hintSource: inferHintSource(e.item) })
+    const tpl = e.item.text
+      ? parseSourceTemplate(e.item.text, { hintSource: inferHintSource(e.item) })
       : undefined;
-    const evalSource = tpl && tpl.templateId !== 'unknown' ? tpl.templateId : e.item.source;
-    const evalCard = e.item.card || tpl?.card || undefined;
+    const evalInput = buildInboxEvalInput(e.item, tpl, d);
+    const rawText = evalInput.rawText;
+    const evalSource = evalInput.source;
+    const evalCard = evalInput.effectiveCard || undefined;
     const evalRes = await evaluateDraftContext({
       rawText,
-      merchant: e.item.merchant || tpl?.merchant || d?.note,
+      merchant: evalInput.cleanMerchant || undefined,
       kind: d?.kind,
       amount: d?.amount,
       source: evalSource,
       card: evalCard,
       currency: d?.currency ?? e.item.currency ?? undefined,
-      projectId: d?.projectId,
+      projectId: evalInput.projectId,
     }).catch(() => null);
 
     if (evalRes) {
@@ -1117,7 +1235,7 @@ export async function loadInbox(): Promise<InboxEntry[]> {
     for (const item of items) {
       const { driftWarning, refundReview } = await analyzeNoticeTemplateAndDrift(item, ctx.today, false);
       const drafts = await draftsFromItem(item, ctx, fallback).catch(() => []);
-      const v = judgeNotice(item, drafts.length > 0, whitelist, blacklist);
+      const v = judgeNotice(item, drafts.length > 0 || Boolean(refundReview), whitelist, blacklist);
       if (v.trust === 'drop') {
         dropped.push({ item, drafts: [], review: '已忽略，但通知尚未清除，請重新整理或略過' });
         void recordDecision({
@@ -1373,7 +1491,7 @@ export async function loadInboxReadOnly(): Promise<InboxEntry[]> {
     const { driftWarning, refundReview } = await analyzeNoticeTemplateAndDrift(item, ctx.today, true);
     const drafts = await draftsFromItem(item, ctx, fallback).catch(() => []);
     const cfg = useSettings.getState().inbox;
-    const v = judgeNotice(item, drafts.length > 0, cfg.whitelist ?? [], cfg.blacklist ?? []);
+    const v = judgeNotice(item, drafts.length > 0 || Boolean(refundReview), cfg.whitelist ?? [], cfg.blacklist ?? []);
     if (v.trust === 'drop') continue;
     const ambiguous = isNoticeAmbiguous(item);
     const review = (v.trust === 'review' ? v.reason : undefined) || refundReview || driftWarning;
@@ -1434,7 +1552,7 @@ export async function mergeDuplicate(e: InboxEntry): Promise<boolean> {
 /** 記住「這張卡 → 這個帳戶」（使用者已設定過的對應不會被自動覆蓋；LINE 聊天與支付轉發渠道不學習） */
 export function learnCard(card: string | undefined, accountId: string | undefined, opts: { overwrite?: boolean } = {}) {
   if (!card || !accountId) return;
-  if (!opts.overwrite && (isLineChat(card) || isPaymentRelayCard(card))) return;
+  if (!opts.overwrite && (/@/.test(card) || isLineChat(card) || isPaymentRelayCard(card))) return;
   const s = useSettings.getState();
   const existing = s.inbox.cardMap[card];
   if (existing && !opts.overwrite) return;
@@ -1506,7 +1624,7 @@ export async function settleInboxEntryWithDebt(
     await db.auto_decisions.update(entry.decisionId, { outcome: 'confirmed' }).catch(() => undefined);
     await recordFeedback({
       decisionId: entry.decisionId,
-      ruleId: entry.shadowMatch?.ruleId,
+      ruleId: undefined,
       signalType: 'confirm_clean',
     }).catch(() => undefined);
   }
@@ -1648,7 +1766,7 @@ export async function offsetInboxEntryAsRefund(
     await db.auto_decisions.update(entry.decisionId, { outcome: 'confirmed', txId }).catch(() => undefined);
     await recordFeedback({
       decisionId: entry.decisionId,
-      ruleId: entry.shadowMatch?.ruleId,
+      ruleId: undefined,
       txId,
       signalType: 'confirm_clean',
     }).catch(() => undefined);
@@ -1695,10 +1813,20 @@ export async function bookInboxEntries(
       if (!existing && (matchesBlacklist(e.item, cfg.blacklist ?? []) || !e.drafts.length || blockedByAutoGuard || dupBlocked)) continue;
       const draftsToBook = e.decisionId ? e.drafts.map((d) => ({ ...d, decisionId: d.decisionId ?? e.decisionId })) : e.drafts;
       const res = existing ? { txIds: [], transferIds: [] } : await bookDrafts(draftsToBook, { sourceId, travelProjectId: opts.travelProjectId });
-      // 保留通知原始發生時間，避免延遲開啟 App 記帳時把早上咖啡覆蓋成下午時間
+      // 保留通知原始發生時間，避免延遲開啟 App 記帳或跨午夜入帳時時間失真影響去重
       const evMs = itemEventMs(e.item);
-      if (evMs && res.txIds[0] && e.drafts[0]?.date === toDateKey(new Date(evMs))) {
-        await db.transactions.update(res.txIds[0], { ts: evMs }).catch(() => undefined);
+      if (evMs && res.txIds[0] && e.drafts[0]?.date) {
+        const evDate = toDateKey(new Date(evMs));
+        if (e.drafts[0].date === evDate) {
+          await db.transactions.update(res.txIds[0], { ts: evMs }).catch(() => undefined);
+        } else if (Math.abs((new Date(e.drafts[0].date).getTime() - new Date(evDate).getTime()) / 86_400_000) <= 1) {
+          const evD = new Date(evMs);
+          const [y, m, dNum] = e.drafts[0].date.split('-').map(Number);
+          const alignedTs = new Date(y, m - 1, dNum, evD.getHours(), evD.getMinutes(), evD.getSeconds(), evD.getMilliseconds()).getTime();
+          if (Number.isFinite(alignedTs)) {
+            await db.transactions.update(res.txIds[0], { ts: alignedTs }).catch(() => undefined);
+          }
+        }
       }
       // 使用者在重複提示下仍選擇入帳 → 立即記為同日多筆消費習慣，避免同日後續購買再被擋
       if (!opts.skipDuplicates && e.dup?.level === 'strong' && e.drafts[0]) {
@@ -1728,9 +1856,16 @@ export async function bookInboxEntries(
             await recordRuleExposure(dec.matchedAccountRuleId, { autoBooked: true }).catch(() => undefined);
           }
         } else if (!opts.skipFeedback) {
+          const firstDraft = e.drafts[0];
+          const shadow = e.shadowMatch;
+          const shadowAgreed = Boolean(
+            shadow && firstDraft
+            && (!shadow.categoryId || firstDraft.categoryId === shadow.categoryId)
+            && (!shadow.accountId || firstDraft.accountId === shadow.accountId),
+          );
           await recordFeedback({
             decisionId: e.decisionId,
-            ruleId: e.shadowMatch?.ruleId,
+            ruleId: shadowAgreed ? shadow?.ruleId : undefined,
             txId: res.txIds[0],
             signalType: 'confirm_clean',
           }).catch(() => undefined);
@@ -1784,13 +1919,20 @@ export async function confirmInboxEntry(entry: InboxEntry, opts: ConfirmInboxEnt
   });
   const txId = res.txIds[0];
   if (txId || res.clearedItemIds.includes(entry.item.id)) {
-    const shadowRuleId = opts.acceptShadowRule !== false ? entry.shadowMatch?.ruleId : undefined;
-    const onlyShadowMatched = Boolean(shadowRuleId && entry.decisionReasons?.includes('only_shadow_or_candidate_matched'));
+    const shadow = entry.shadowMatch;
+    const firstDraft = entry.drafts[0];
+    const shadowAgreed = Boolean(
+      shadow && firstDraft
+      && (!shadow.categoryId || firstDraft.categoryId === shadow.categoryId)
+      && (!shadow.accountId || firstDraft.accountId === shadow.accountId),
+    );
+    const shadowRuleId = opts.acceptShadowRule !== false && shadowAgreed ? shadow?.ruleId : undefined;
+    const onlyShadowMatched = Boolean(shadow?.ruleId && entry.decisionReasons?.includes('only_shadow_or_candidate_matched'));
     if (opts.editedFields && opts.editedFields.length > 0) {
       for (const edit of opts.editedFields) {
         await recordFeedback({
           decisionId: entry.decisionId,
-          ruleId: onlyShadowMatched ? shadowRuleId : undefined,
+          ruleId: onlyShadowMatched ? shadow?.ruleId : undefined,
           txId,
           signalType: 'edit_field',
           field: edit.field,

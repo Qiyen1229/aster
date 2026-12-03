@@ -97,8 +97,13 @@ function cardMatches(ruleCard: string, inputCard?: string): boolean {
   if (!rc || !ic) return false;
   if (rc === ic) return true;
   if (rc.length < 2 || ic.length < 2) return false;
-  // Support matching card name or last-4 digits inside "中信LINE Pay卡 (8899)"
-  return ic.includes(rc) || rc.includes(ic);
+  // Purely numeric ruleCard (e.g. 4-digit last4) must match on non-digit boundaries in raw inputCard
+  if (/^\d+$/.test(rc)) {
+    const rawIc = norm(inputCard);
+    return new RegExp(`(?<!\\d)${rc}(?!\\d)`).test(rawIc);
+  }
+  // Forward containment only: inputCard (e.g. "中信LINE Pay卡 (8899)") contains ruleCard (e.g. "中信LINE Pay卡")
+  return ic.includes(rc);
 }
 
 function keywordMatches(rule: ContextRule, rawText: string): boolean {
@@ -123,9 +128,13 @@ function evaluateSingleRule(ctx: ContextInput, rule: ContextRule): RankedCandida
   const reasons: string[] = [];
   let score = 0;
 
-  // Check excludeKeyword first
+  // Check excludeKeyword first (strip common boilerplate/disclaimer clauses so footer text doesn't suppress valid rules)
   if (rule.excludeKeyword?.trim()) {
-    const t = norm(ctx.rawText);
+    const cleanedForExclude = ctx.rawText.replace(
+      /(?:退款須知|退貨須知|注意事項|謹慎理財|循環利率|活動詳情)[\s\S]*$/i,
+      ' ',
+    );
+    const t = norm(cleanedForExclude);
     const excludes = rule.excludeKeyword
       .split(/[,，、]/)
       .map((x) => norm(x))
@@ -228,12 +237,14 @@ function evaluateSingleRule(ctx: ContextInput, rule: ContextRule): RankedCandida
 }
 
 function compareCandidates(a: RankedCandidate, b: RankedCandidate): number {
+  const hasExplicitPriority = a.rule.priority !== undefined || b.rule.priority !== undefined;
+  const pa = a.rule.priority ?? 100;
+  const pb = b.rule.priority ?? 100;
+  if (hasExplicitPriority && pa !== pb) return pa - pb;
   if (b.score !== a.score) return b.score - a.score;
   if (b.matchedLayers.length !== a.matchedLayers.length) {
     return b.matchedLayers.length - a.matchedLayers.length;
   }
-  const pa = a.rule.priority ?? 100;
-  const pb = b.rule.priority ?? 100;
   if (pa !== pb) return pa - pb;
   const lenA = (a.rule.rawKeyword?.length ?? 0) + (a.rule.merchantAlias?.length ?? 0);
   const lenB = (b.rule.rawKeyword?.length ?? 0) + (b.rule.merchantAlias?.length ?? 0);

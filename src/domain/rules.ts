@@ -92,10 +92,19 @@ export function recallCategory(idx: MemoryIndex, text: string, kind: CategoryKin
   if (exact) return pick(exact);
   let best: { len: number; m: Map<string, { n: number; last: number }> } | null = null;
   const prefix = `${kind}|`;
+  const rawTokens = text.normalize('NFKC').toLowerCase().trim().split(/[\s\p{P}\p{S}]+/u).filter(Boolean);
   for (const [k, m] of idx) {
     if (!k.startsWith(prefix)) continue;
     const s = k.slice(prefix.length);
-    if (s.length >= 2 && t.startsWith(s) && (!best || s.length > best.len)) best = { len: s.length, m };
+    if (s.length < 2 || !t.startsWith(s)) continue;
+    // If learned key ends with ASCII alphanumeric, require a token boundary (so 'uber' doesn't match 'ubereats')
+    if (/[a-z0-9]$/.test(s) && t.length > s.length) {
+      const firstToken = rawTokens[0] ?? '';
+      if (firstToken.length > s.length && firstToken.startsWith(s) && /^[a-z0-9]/.test(firstToken.slice(s.length))) {
+        continue;
+      }
+    }
+    if (!best || s.length > best.len) best = { len: s.length, m };
   }
   return best ? pick(best.m) : undefined;
 }
