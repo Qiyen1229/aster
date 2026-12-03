@@ -572,7 +572,7 @@ export default function SettingsPage() {
 
       {/* 3. 介面與通知 */}
       <Group title="介面與通知">
-        <Row icon="palette" tint="#0A84FF" label="主題" onClick={() => setLookOpen(true)}>
+        <Row icon="palette" tint="#C89B3C" label="主題" onClick={() => setLookOpen(true)}>
           <span className="row-value muted" style={{ fontSize: '0.85rem' }}>{s.theme === 'system' ? '跟隨系統' : s.theme === 'dark' ? '深色' : '淺色'}</span>
         </Row>
         <Row icon="bell" tint="#FF3B30" label="通知與提醒" onClick={() => navigate('/settings/notifications')} />

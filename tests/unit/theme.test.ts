@@ -102,7 +102,7 @@ describe('applyTheme', () => {
     expect(document.documentElement.dataset).toMatchObject({
       theme,
       palette: 'default',
-      accent: 'blue',
+      accent: 'gold',
       updown: 'red',
     });
     const expectedBg = theme === 'light' ? '#f1f2f3' : '#111213';
@@ -123,7 +123,7 @@ describe('applyTheme', () => {
 
   it('沒有 themePalette 時一律套用 default 與品牌藍，保留收支配色', () => {
     applyTheme({ theme: 'light', accent: 'gold', upColor: 'green' });
-    expect(document.documentElement.dataset).toMatchObject({ theme: 'light', palette: 'default', accent: 'blue', updown: 'green' });
+    expect(document.documentElement.dataset).toMatchObject({ theme: 'light', palette: 'default', accent: 'gold', updown: 'green' });
     expectMetaColor('#f1f2f3');
   });
 });
@@ -173,7 +173,7 @@ describe('hydrate 主題偏好', () => {
       setPersonSettleAcc: expect.any(Function),
     });
     expect(input).toEqual(before);
-    expect(document.documentElement.dataset).toMatchObject({ theme: 'light', palette: 'default', accent: 'blue', updown: 'red' });
+    expect(document.documentElement.dataset).toMatchObject({ theme: 'light', palette: 'default', accent: 'gold', updown: 'red' });
     expectMetaColor('#f1f2f3');
     expect(document.documentElement.style.fontSize).toBe('19px');
     expect(settingsRepo.saveSetting).not.toHaveBeenCalled();
@@ -190,14 +190,14 @@ describe('hydrate 主題偏好', () => {
     expect(settingsRepo.saveSetting).not.toHaveBeenCalled();
   });
 
-  it.each(['graphite', 'jade', 'obsidian'] as const)('切到 %s 再回 default，套用層一律維持單一品牌藍 (default/blue)', (palette) => {
+  it.each(['graphite', 'jade', 'obsidian'] as const)('切到 %s 再回 default，套用層一律維持單一黑金品牌色 (default/gold)', (palette) => {
     useSettings.getState().hydrate({ ...structuredClone(DEFAULT_SETTINGS), theme: 'light', accent: 'pink', upColor: 'red' });
     useSettings.getState().set('themePalette', palette);
     expect(useSettings.getState()).toMatchObject({ themePalette: palette, accent: 'pink', upColor: 'red' });
-    expect(document.documentElement.dataset).toMatchObject({ palette: 'default', accent: 'blue', updown: 'red' });
+    expect(document.documentElement.dataset).toMatchObject({ palette: 'default', accent: 'gold', updown: 'red' });
     useSettings.getState().set('themePalette', 'default');
     expect(useSettings.getState()).toMatchObject({ themePalette: 'default', accent: 'pink', upColor: 'red' });
-    expect(document.documentElement.dataset).toMatchObject({ palette: 'default', accent: 'blue', updown: 'red' });
+    expect(document.documentElement.dataset).toMatchObject({ palette: 'default', accent: 'gold', updown: 'red' });
     expect(settingsRepo.saveSetting).toHaveBeenCalledTimes(2);
     expect(settingsRepo.saveSetting).toHaveBeenNthCalledWith(1, 'themePalette', palette);
     expect(settingsRepo.saveSetting).toHaveBeenNthCalledWith(2, 'themePalette', 'default');

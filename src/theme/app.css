@@ -5,19 +5,19 @@
    ========================================================================== */
 
 :root {
-  --bg: #f2f2f7;
+  --bg: #f5f5f7;
   --bg-elev: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f2f2f7;
-  --surface-3: #e5e5ea;
+  --surface-2: #ededf0;
+  --surface-3: #e2e2e7;
   --glass: rgba(249, 249, 251, 0.78);
   --glass-border: rgba(0, 0, 0, 0.06);
   --text: #0b0b0f;
   --text-2: rgba(60, 60, 67, 0.72);
   --text-3: rgba(60, 60, 67, 0.68);
   --sep: rgba(60, 60, 67, 0.14);
-  --card-border: rgba(15, 23, 42, 0.10);
-  --divider: rgba(15, 23, 42, 0.13);
+  --card-border: rgba(15, 23, 42, 0.08);
+  --divider: rgba(15, 23, 42, 0.07);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
   --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.16);
   --backdrop: rgba(0, 0, 0, 0.32);
@@ -28,10 +28,10 @@
   --up-red: #d70015;
   --down-green: #1d7a35;
 
-  /* 單一品牌藍（淺色 #0a84ff） */
-  --accent: #0a84ff;
-  --accent-text: #0062cc;
-  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  /* 黑金品牌色（對齊 App Icon 暖緞金） */
+  --accent: #b88428;
+  --accent-text: #946515;
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
   --on-accent: #ffffff;
 
   --radius-s: 8px;
@@ -54,19 +54,19 @@
 }
 
 :root[data-theme='dark'] {
-  --bg: #000000;
-  --bg-elev: #0d0d10;
-  --surface: #141417;
-  --surface-2: #1c1c1f;
-  --surface-3: #2c2c30;
+  --bg: #0b0c0f;
+  --bg-elev: #121318;
+  --surface: #14161b;
+  --surface-2: #1d2027;
+  --surface-3: #282c36;
   --glass: rgba(18, 18, 22, 0.72);
   --glass-border: rgba(255, 255, 255, 0.08);
   --text: #f5f5f7;
   --text-2: rgba(235, 235, 245, 0.66);
   --text-3: rgba(235, 235, 245, 0.58);
-  --sep: rgba(84, 84, 88, 0.5);
-  --card-border: rgba(255, 255, 255, 0.11);
-  --divider: rgba(255, 255, 255, 0.12);
+  --sep: rgba(84, 84, 88, 0.42);
+  --card-border: rgba(255, 255, 255, 0.08);
+  --divider: rgba(255, 255, 255, 0.07);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.6);
   --backdrop: rgba(0, 0, 0, 0.55);
@@ -75,11 +75,11 @@
   --success: #30d158;
   --up-red: #ff453a;
   --down-green: #30d158;
-  /* 單一品牌藍（深色 #5aa9ff） */
-  --accent: #5aa9ff;
-  --accent-text: #5aa9ff;
-  --accent-soft: color-mix(in srgb, var(--accent) 18%, var(--surface));
-  --on-accent: #0b0b0f;
+  /* 黑金品牌色（深色緞金，對齊 App Icon） */
+  --accent: #e5b869;
+  --accent-text: #f0ca7d;
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  --on-accent: #1a1205;
   color-scheme: dark;
 }
 
@@ -999,7 +999,7 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
   transition: color 180ms ease;
 }
 .tab[aria-current='page'],
-.tab.scrub-target { color: #7cc4ff; }
+.tab.scrub-target { color: var(--accent-text); }
 .tab[aria-current='page'] .tab-label,
 .tab.scrub-target .tab-label { font-weight: 650; }
 .tab[aria-current='page'] svg,
@@ -1114,8 +1114,13 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
   background: var(--surface);
 }
 .list > .row + .row::before, .list > * + .row::before, .row-sep::before {
-  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--divider);
+  content: ''; position: absolute; top: 0; left: 14px; right: 14px; height: 0.5px; background: var(--divider);
 }
+/* 設定頁：以表面層次與留白區隔群組，拿掉密集外框與過粗分隔線 */
+.settings-page .section-title { margin: 16px 14px 6px; }
+.settings-page .list { border: 0; box-shadow: none; margin-bottom: 14px; }
+.settings-page .row { min-height: 50px; padding: 10px 14px; }
+.settings-page .list > .row + .row::before { left: 52px; right: 14px; }
 button.row:active, a.row:active { background: var(--surface-2); }
 .row-main { flex: 1; min-width: 0; overflow: hidden; }
 .row-title { font-size: 1rem; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

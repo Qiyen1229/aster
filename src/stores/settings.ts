@@ -59,8 +59,8 @@ export function applyTheme(s: Partial<Pick<Settings, 'theme' | 'accent' | 'upCol
   const root = document.documentElement;
   const dark = s.theme === 'dark' || (s.theme === 'system' && !!media?.matches);
   if (s.theme !== undefined) root.dataset.theme = dark ? 'dark' : 'light';
-  // 收斂為單一品牌藍，既有使用者一律回到預設藍
-  root.dataset.accent = 'blue';
+  // 收斂為單一黑金品牌色，既有使用者一律對齊 App Icon 暖緞金
+  root.dataset.accent = 'gold';
   if (s.upColor !== undefined) root.dataset.updown = s.upColor;
   root.dataset.palette = 'default';
   if (s.travelModeProjectId) {
@@ -72,7 +72,7 @@ export function applyTheme(s: Partial<Pick<Settings, 'theme' | 'accent' | 'upCol
     localStorage.setItem(THEME_CACHE_KEY, JSON.stringify({
       theme: s.theme ?? DEFAULT_SETTINGS.theme,
       themePalette: 'default',
-      accent: 'blue',
+      accent: 'gold',
       upColor: s.upColor ?? DEFAULT_SETTINGS.upColor,
       travelModeProjectId: s.travelModeProjectId ?? null,
     }));

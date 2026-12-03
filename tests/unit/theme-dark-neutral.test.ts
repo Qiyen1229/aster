@@ -24,13 +24,20 @@ describe('階段一設計 Token 收斂', () => {
     expect(css).toContain("-apple-system, 'SF Pro', 'PingFang TC', 'Noto Sans TC', sans-serif");
   });
 
-  it('單一品牌藍：淺色 #0a84ff、深色 #5aa9ff，並移除多餘調色盤覆寫', () => {
+  it('單一黑金品牌色：淺色 #b88428、深色 #e5b869（霧面黑曜石 #0b0c0f / #14161b），並移除多餘調色盤覆寫', () => {
     const root = ruleBody(/:root\s*\{([^}]*)\}/);
     const dark = ruleBody(/:root\[data-theme='dark'\]\s*\{([^}]*)\}/);
-    expect(root).toContain('--accent: #0a84ff');
-    expect(dark).toContain('--accent: #5aa9ff');
+    expect(root).toContain('--accent: #b88428');
+    expect(dark).toContain('--bg: #0b0c0f');
+    expect(dark).toContain('--surface: #14161b');
+    expect(dark).toContain('--accent: #e5b869');
     expect(css).not.toContain(":root[data-palette='obsidian']");
     expect(css).not.toContain(":root[data-accent='purple']");
+  });
+
+  it('設定頁群組移除密集外框，分隔線採內縮 0.5px 細線', () => {
+    expect(css).toContain('.settings-page .list { border: 0; box-shadow: none; margin-bottom: 14px; }');
+    expect(css).toContain('left: 14px; right: 14px; height: 0.5px;');
   });
 
   it('.card 為實色 surface、1px 邊框、扁平陰影、tighter padding/margin、無毛玻璃', () => {
