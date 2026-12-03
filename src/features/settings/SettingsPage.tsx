@@ -195,36 +195,6 @@ function AppearanceSheet({ open, onClose }: { open: boolean; onClose: () => void
             options={[{ value: 'system', label: '跟隨系統' }, { value: 'light', label: '淺色' }, { value: 'dark', label: '深色' }]} />
         </div>
         <div className="row set-stack">
-          <div className="row-title"><NewMark since="4.1.29" className="new-before" />全域風格主題</div>
-          <div className="palette-options" role="group" aria-label="全域風格主題">
-            {PALETTES.map((p) => (
-              <button key={p.key} type="button" className="palette-option"
-                aria-pressed={(s.themePalette ?? 'obsidian') === p.key}
-                onClick={() => s.set('themePalette', p.key)}>
-                <span className="palette-preview" aria-hidden="true" style={{ background: p.preview[0] }}>
-                  <span className="palette-preview-card" style={{ background: p.preview[1] }}>
-                    <span style={{ background: p.preview[2] }} />
-                    <span style={{ background: p.preview[2] }} />
-                  </span>
-                </span>
-                <span className="palette-name">{p.name}</span>
-                <span className="palette-desc">{p.desc}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-        {(s.themePalette ?? 'obsidian') === 'default' && (
-          <div className="row set-stack">
-            <div className="row-title">點綴色（Accent）</div>
-            <div className="swatches" role="radiogroup" aria-label="主題色">
-              {ACCENTS.map((a) => (
-                <button key={a.key} className="swatch" style={{ ['--c' as string]: a.color }} aria-pressed={s.accent === a.key}
-                  aria-label={a.name} title={a.name} onClick={() => s.set('accent', a.key)} />
-              ))}
-            </div>
-          </div>
-        )}
-        <div className="row set-stack">
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <div className="row-main">
               <div className="row-title">文字大小</div>
@@ -602,8 +572,8 @@ export default function SettingsPage() {
 
       {/* 3. 介面與通知 */}
       <Group title="介面與通知">
-        <Row icon="palette" tint="#0A84FF" label="主題" newSince="4.1.29" onClick={() => setLookOpen(true)}>
-          <span className="row-value muted" style={{ fontSize: '0.85rem' }}>{s.theme === 'system' ? '跟隨系統' : s.theme === 'dark' ? '深色' : '淺色'} · {PALETTES.find((p) => p.key === (s.themePalette ?? 'obsidian'))?.name ?? '黑曜香檳金'}{(s.themePalette ?? 'obsidian') === 'default' ? ` · ${ACCENTS.find((a) => a.key === s.accent)?.name ?? ''}` : ''}</span>
+        <Row icon="palette" tint="#0A84FF" label="主題" onClick={() => setLookOpen(true)}>
+          <span className="row-value muted" style={{ fontSize: '0.85rem' }}>{s.theme === 'system' ? '跟隨系統' : s.theme === 'dark' ? '深色' : '淺色'}</span>
         </Row>
         <Row icon="bell" tint="#FF3B30" label="通知與提醒" onClick={() => navigate('/settings/notifications')} />
       </Group>

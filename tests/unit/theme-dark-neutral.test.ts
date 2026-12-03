@@ -4,69 +4,42 @@ import { describe, expect, it } from 'vitest';
 // Vitest 預設把 CSS import 換成空字串，改讀原始檔檢查 token 架構。
 const css = readFileSync(new URL('../../src/theme/app.css', import.meta.url), 'utf8');
 
-const PALETTES = ['graphite', 'jade', 'obsidian'] as const;
-const SHARED_DARK_PALETTES = ['graphite', 'jade'] as const;
-const SURFACE_TOKENS = ['--bg', '--surface', '--surface-2', '--text', '--text-2', '--sep'] as const;
-
 function ruleBody(selector: RegExp): string {
   const m = css.match(selector);
   expect(m, `找不到規則：${selector}`).not.toBeNull();
   return m![1];
 }
 
-const sharedDarkSelector = /:root:is\(\[data-palette='graphite'\][^)]*\)\[data-theme='dark'\]\s*\{([^}]*)\}/;
-const paletteDark = (p: string) => new RegExp(`:root\\[data-palette='${p}'\\]\\[data-theme='dark'\\]\\s*\\{([^}]*)\\}`);
-const paletteLight = (p: string) => new RegExp(`:root\\[data-palette='${p}'\\]\\s*\\{([^}]*)\\}`);
-
-describe('深色模式中性灰底：三套主題共用表面色，色相只留在 accent', () => {
-  it.each(SURFACE_TOKENS)('共用深色規則以實體色票定義 %s（非 var 推導）', (token) => {
-    expect(ruleBody(sharedDarkSelector)).toMatch(new RegExp(`${token}:\\s*#[0-9a-f]{6}`));
+describe('階段一設計 Token 收斂', () => {
+  it('圓角分級收斂為 --radius-s: 8px、--radius: 12px、--radius-l: 12px', () => {
+    const root = ruleBody(/:root\s*\{([^}]*)\}/);
+    expect(root).toContain('--radius-s: 8px');
+    expect(root).toContain('--radius: 12px');
+    expect(root).toContain('--radius-l: 12px');
   });
 
-  it.each(SHARED_DARK_PALETTES)('%s 深色規則只帶 --accent 與 --on-accent，不覆寫中性表面', (palette) => {
-    const body = ruleBody(paletteDark(palette));
-    expect(body).toMatch(/--accent:\s*#[0-9a-f]{6}/);
-    expect(body).toMatch(/--on-accent:\s*#[0-9a-f]{6}/);
-    for (const token of [...SURFACE_TOKENS, '--accent-soft']) {
-      expect(body, `${palette} 深色不應覆寫 ${token}`).not.toContain(`${token}:`);
-    }
+  it('字體棧移除 ui-rounded 與 SF Pro Rounded', () => {
+    expect(css).not.toContain('ui-rounded');
+    expect(css).not.toContain('SF Pro Rounded');
+    expect(css).toContain("-apple-system, 'SF Pro', 'PingFang TC', 'Noto Sans TC', sans-serif");
   });
 
-  it('obsidian 深色規則採純粹霧面黑曜石表面與香檳金點綴', () => {
-    const body = ruleBody(paletteDark('obsidian'));
-    expect(body).toContain('--bg: #0b0c0f');
-    expect(body).toContain('--surface: #15161b');
-    expect(body).toContain('--surface-2: #20222a');
-    expect(body).toContain('--sep: #2a2c35');
-    expect(body).toContain('--accent: #e7bd87');
-    expect(body).toContain('--accent-text: #e7bd87');
-    expect(body).toMatch(/--on-accent:\s*#[0-9a-f]{6}/);
+  it('單一品牌藍：淺色 #0a84ff、深色 #5aa9ff，並移除多餘調色盤覆寫', () => {
+    const root = ruleBody(/:root\s*\{([^}]*)\}/);
+    const dark = ruleBody(/:root\[data-theme='dark'\]\s*\{([^}]*)\}/);
+    expect(root).toContain('--accent: #0a84ff');
+    expect(dark).toContain('--accent: #5aa9ff');
+    expect(css).not.toContain(":root[data-palette='obsidian']");
+    expect(css).not.toContain(":root[data-accent='purple']");
   });
 
-  it('obsidian 淺色規則採高對比鈦銀白底與古銅金點綴', () => {
-    const body = ruleBody(paletteLight('obsidian'));
-    expect(body).toContain('--bg: #f6f6f8');
-    expect(body).toContain('--surface: #ffffff');
-    expect(body).toContain('--surface-2: #ebecf0');
-    expect(body).toContain('--accent: #9a6b32');
-    expect(body).toContain('--accent-text: #855923');
-    expect(body).toContain('--accent-soft: #efe6d8');
-  });
-
-  it('三套主題的深色 accent 各自不同', () => {
-    const accents = PALETTES.map((p) => ruleBody(paletteDark(p)).match(/--accent:\s*(#[0-9a-f]{6})/)![1]);
-    expect(new Set(accents).size).toBe(PALETTES.length);
-  });
-
-  it('深色 accent-soft 由 accent 混入中性表面推導，新主題不必另寫', () => {
-    expect(ruleBody(sharedDarkSelector)).toContain('--accent-soft: color-mix(in srgb, var(--accent) 18%, var(--surface))');
-  });
-
-  it.each(PALETTES)('%s 淺色規則保留自己的色相背景', (palette) => {
-    const body = ruleBody(paletteLight(palette));
-    expect(body).toMatch(/--bg:\s*#[0-9a-f]{6}/);
-    expect(body).toMatch(/--surface:\s*#[0-9a-f]{6}/);
-    expect(body).toMatch(/--accent-soft:\s*#[0-9a-f]{6}/);
+  it('.card 為實色 surface、1px 邊框、扁平陰影、tighter padding/margin、無毛玻璃', () => {
+    const card = ruleBody(/\.card\s*\{([^}]*)\}/);
+    expect(card).toContain('background: var(--surface)');
+    expect(card).toContain('border: 1px solid var(--card-border)');
+    expect(card).toContain('padding: 12px');
+    expect(card).toContain('margin-bottom: 8px');
+    expect(card).not.toContain('backdrop-filter');
   });
 });
 
@@ -78,19 +51,5 @@ describe('中央品牌按鈕平面化（與首頁＋同一套霧面語言）', (
     expect(body).not.toMatch(/gradient/);
     expect(css).not.toContain('.dynamic-fab.mode-logo::before');
     expect(css).not.toContain(":root:not([data-theme='dark']) .dynamic-fab.mode-logo");
-  });
-
-  it('品牌花體 A 圖層 26px、無立體陰影；圓盤顏色跟隨主題 accent', () => {
-    const body = ruleBody(/\.fab-layer \.brand\s*\{([^}]*)\}/);
-    expect(body).toContain('width: 26px');
-    expect(body).not.toContain('drop-shadow');
-    expect(css).not.toContain('.fab-layer .logo');
-    expect(ruleBody(/\.dynamic-fab\.mode-logo\s*\{([^}]*)\}/)).toContain('color: var(--accent)');
-  });
-
-  it('按壓、滑動與長按手勢的回饋類別仍保留', () => {
-    expect(css).toContain('.dynamic-fab:active, .dynamic-fab.pressing');
-    expect(css).toContain('.dynamic-fab.scrub-target');
-    expect(css).toContain('.dynamic-fab.ai-hold');
   });
 });

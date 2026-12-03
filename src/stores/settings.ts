@@ -59,9 +59,10 @@ export function applyTheme(s: Partial<Pick<Settings, 'theme' | 'accent' | 'upCol
   const root = document.documentElement;
   const dark = s.theme === 'dark' || (s.theme === 'system' && !!media?.matches);
   if (s.theme !== undefined) root.dataset.theme = dark ? 'dark' : 'light';
-  if (s.accent !== undefined) root.dataset.accent = s.accent;
+  // 收斂為單一品牌藍，既有使用者一律回到預設藍
+  root.dataset.accent = 'blue';
   if (s.upColor !== undefined) root.dataset.updown = s.upColor;
-  root.dataset.palette = normalizeThemePalette(s.themePalette);
+  root.dataset.palette = 'default';
   if (s.travelModeProjectId) {
     root.dataset.mode = 'travel';
   } else {
@@ -70,8 +71,8 @@ export function applyTheme(s: Partial<Pick<Settings, 'theme' | 'accent' | 'upCol
   try {
     localStorage.setItem(THEME_CACHE_KEY, JSON.stringify({
       theme: s.theme ?? DEFAULT_SETTINGS.theme,
-      themePalette: normalizeThemePalette(s.themePalette),
-      accent: s.accent ?? DEFAULT_SETTINGS.accent,
+      themePalette: 'default',
+      accent: 'blue',
       upColor: s.upColor ?? DEFAULT_SETTINGS.upColor,
       travelModeProjectId: s.travelModeProjectId ?? null,
     }));

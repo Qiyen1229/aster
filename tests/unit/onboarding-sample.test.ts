@@ -171,7 +171,7 @@ describe('首次引導 Onboarding：文案與範例資料行為', () => {
 
     await act(async () => { obsidianBtn?.click(); });
     expect(useSettings.getState().themePalette).toBe('obsidian');
-    expect(document.documentElement.dataset.palette).toBe('obsidian');
+    expect(document.documentElement.dataset.palette).toBe('default');
     expect(obsidianBtn?.getAttribute('aria-pressed')).toBe('true');
     expect(host.querySelector('.swatches')).toBeNull();
   });

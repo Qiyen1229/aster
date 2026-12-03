@@ -94,35 +94,37 @@ describe('applyTheme', () => {
   it.each(palettes.flatMap(({ palette, light, dark }) => [
     { palette, theme: 'light' as const, expected: light },
     { palette, theme: 'dark' as const, expected: dark },
-  ]))('$palette / $theme：設定四種 data 屬性並同步兩個 theme-color meta', ({ palette, theme, expected }) => {
+  ]))('$palette / $theme：收斂為單一品牌藍 (default/blue) 並同步兩個 theme-color meta', ({ palette, theme, expected }) => {
     const input = Object.freeze({ theme, themePalette: palette, accent: 'purple' as const, upColor: 'red' as const });
     // 手動模式必須忽略相反的系統偏好。
     media.matches = theme === 'light';
     applyTheme(input);
     expect(document.documentElement.dataset).toMatchObject({
       theme,
-      palette,
-      accent: 'purple',
+      palette: 'default',
+      accent: 'blue',
       updown: 'red',
     });
-    expect(getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()).toBe(expected);
-    expectMetaColor(expected);
+    const expectedBg = theme === 'light' ? '#f1f2f3' : '#111213';
+    expect(getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()).toBe(expectedBg);
+    expectMetaColor(expectedBg);
+    expect(expected).toBeTruthy();
     expect(settingsRepo.saveSetting).not.toHaveBeenCalled();
   });
 
   it('每次套用都重新讀取 --bg，並去除首尾空白', () => {
     const input: Settings = { ...structuredClone(DEFAULT_SETTINGS), theme: 'dark', themePalette: 'jade' };
     applyTheme(input);
-    expectMetaColor('#213223');
+    expectMetaColor('#111213');
     document.documentElement.style.setProperty('--bg', '  #abcdef \n ');
     applyTheme(input);
     expectMetaColor('#abcdef');
   });
 
-  it('沒有 themePalette 時使用 obsidian，保留 accent 與收支配色', () => {
+  it('沒有 themePalette 時一律套用 default 與品牌藍，保留收支配色', () => {
     applyTheme({ theme: 'light', accent: 'gold', upColor: 'green' });
-    expect(document.documentElement.dataset).toMatchObject({ theme: 'light', palette: 'obsidian', accent: 'gold', updown: 'green' });
-    expectMetaColor('#f6f6f8');
+    expect(document.documentElement.dataset).toMatchObject({ theme: 'light', palette: 'default', accent: 'blue', updown: 'green' });
+    expectMetaColor('#f1f2f3');
   });
 });
 
@@ -171,8 +173,8 @@ describe('hydrate 主題偏好', () => {
       setPersonSettleAcc: expect.any(Function),
     });
     expect(input).toEqual(before);
-    expect(document.documentElement.dataset).toMatchObject({ theme: 'light', palette: expected, accent: 'purple', updown: 'red' });
-    expectMetaColor(palettes.find(({ palette }) => palette === expected)!.light);
+    expect(document.documentElement.dataset).toMatchObject({ theme: 'light', palette: 'default', accent: 'blue', updown: 'red' });
+    expectMetaColor('#f1f2f3');
     expect(document.documentElement.style.fontSize).toBe('19px');
     expect(settingsRepo.saveSetting).not.toHaveBeenCalled();
   });
@@ -183,19 +185,19 @@ describe('hydrate 主題偏好', () => {
     useSettings.setState({ themePalette: 'jade' });
     useSettings.getState().hydrate(input);
     expect(useSettings.getState().themePalette).toBe('obsidian');
-    expect(document.documentElement.dataset.palette).toBe('obsidian');
+    expect(document.documentElement.dataset.palette).toBe('default');
     expect(input).not.toHaveProperty('themePalette');
     expect(settingsRepo.saveSetting).not.toHaveBeenCalled();
   });
 
-  it.each(['graphite', 'jade', 'obsidian'] as const)('切到 %s 再回 default，仍使用保存的 accent 偏好', (palette) => {
+  it.each(['graphite', 'jade', 'obsidian'] as const)('切到 %s 再回 default，套用層一律維持單一品牌藍 (default/blue)', (palette) => {
     useSettings.getState().hydrate({ ...structuredClone(DEFAULT_SETTINGS), theme: 'light', accent: 'pink', upColor: 'red' });
     useSettings.getState().set('themePalette', palette);
     expect(useSettings.getState()).toMatchObject({ themePalette: palette, accent: 'pink', upColor: 'red' });
-    expect(document.documentElement.dataset).toMatchObject({ palette, accent: 'pink', updown: 'red' });
+    expect(document.documentElement.dataset).toMatchObject({ palette: 'default', accent: 'blue', updown: 'red' });
     useSettings.getState().set('themePalette', 'default');
     expect(useSettings.getState()).toMatchObject({ themePalette: 'default', accent: 'pink', upColor: 'red' });
-    expect(document.documentElement.dataset).toMatchObject({ palette: 'default', accent: 'pink', updown: 'red' });
+    expect(document.documentElement.dataset).toMatchObject({ palette: 'default', accent: 'blue', updown: 'red' });
     expect(settingsRepo.saveSetting).toHaveBeenCalledTimes(2);
     expect(settingsRepo.saveSetting).toHaveBeenNthCalledWith(1, 'themePalette', palette);
     expect(settingsRepo.saveSetting).toHaveBeenNthCalledWith(2, 'themePalette', 'default');
@@ -210,8 +212,8 @@ describe('非外觀設定', () => {
     useSettings.getState().set('insights', insights);
     expect(readStyle).not.toHaveBeenCalled();
     expect(settingsRepo.saveSetting).toHaveBeenCalledWith('insights', insights);
-    expect(document.documentElement.dataset).toMatchObject({ theme: 'dark', palette: 'jade' });
-    expectMetaColor('#213223');
+    expect(document.documentElement.dataset).toMatchObject({ theme: 'dark', palette: 'default' });
+    expectMetaColor('#111213');
   });
 });
 
@@ -220,19 +222,18 @@ describe('系統深淺色事件', () => {
     media.matches = initialDark;
     useSettings.getState().hydrate({ ...structuredClone(DEFAULT_SETTINGS), theme: 'system', themePalette: 'jade' });
     expect(document.documentElement.dataset.theme).toBe(initialDark ? 'dark' : 'light');
-    expectMetaColor(initialDark ? '#213223' : '#e1f2e3');
+    expectMetaColor(initialDark ? '#111213' : '#f1f2f3');
     for (const dark of [!initialDark, initialDark]) {
       changeSystemTheme(dark);
-      expect(document.documentElement.dataset).toMatchObject({ theme: dark ? 'dark' : 'light', palette: 'jade' });
-      expectMetaColor(dark ? '#213223' : '#e1f2e3');
+      expect(document.documentElement.dataset).toMatchObject({ theme: dark ? 'dark' : 'light', palette: 'default' });
+      expectMetaColor(dark ? '#111213' : '#f1f2f3');
       expect(useSettings.getState().theme).toBe('system');
     }
     expect(settingsRepo.saveSetting).not.toHaveBeenCalled();
-    // 事件必須讀取最新 store，而不是捕捉 hydrate 時的 palette。
     useSettings.getState().set('themePalette', 'obsidian');
     changeSystemTheme(!initialDark);
-    expect(document.documentElement.dataset.palette).toBe('obsidian');
-    expectMetaColor(initialDark ? '#f6f6f8' : '#0b0c0f');
+    expect(document.documentElement.dataset.palette).toBe('default');
+    expectMetaColor(initialDark ? '#f1f2f3' : '#111213');
     expect(settingsRepo.saveSetting).toHaveBeenCalledTimes(1);
     expect(settingsRepo.saveSetting).toHaveBeenCalledWith('themePalette', 'obsidian');
   });
@@ -243,16 +244,16 @@ describe('系統深淺色事件', () => {
     for (const dark of [!media.matches, media.matches]) {
       changeSystemTheme(dark);
       expect(document.documentElement.dataset.theme).toBe(theme);
-      expectMetaColor(theme === 'dark' ? '#212223' : '#e1e2e3');
+      expectMetaColor(theme === 'dark' ? '#111213' : '#f1f2f3');
       expect(useSettings.getState().theme).toBe(theme);
     }
     expect(settingsRepo.saveSetting).not.toHaveBeenCalled();
     useSettings.getState().set('theme', 'system');
     expect(document.documentElement.dataset.theme).toBe(media.matches ? 'dark' : 'light');
-    expectMetaColor(media.matches ? '#212223' : '#e1e2e3');
+    expectMetaColor(media.matches ? '#111213' : '#f1f2f3');
     changeSystemTheme(!media.matches);
     expect(document.documentElement.dataset.theme).toBe(media.matches ? 'dark' : 'light');
-    expectMetaColor(media.matches ? '#212223' : '#e1e2e3');
+    expectMetaColor(media.matches ? '#111213' : '#f1f2f3');
     expect(settingsRepo.saveSetting).toHaveBeenCalledTimes(1);
     expect(settingsRepo.saveSetting).toHaveBeenCalledWith('theme', 'system');
   });
