@@ -2,12 +2,12 @@
 import 'fake-indexeddb/auto';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/schema';
-import { RemindersSheet } from '@/features/home/RemindersSheet';
+import { RemindersPage } from '@/features/home/RemindersSheet';
 
-describe('RemindersSheet 收件匣通知預設摺疊', () => {
+describe('RemindersPage 通知中心改版：收件匣單列直達不折疊', () => {
   let container: HTMLDivElement | null = null;
   let root: Root | null = null;
 
@@ -29,7 +29,7 @@ describe('RemindersSheet 收件匣通知預設摺疊', () => {
     container = null;
   });
 
-  it('kind=inbox 預設摺疊為單一摘要列，點擊後才展開明細；其他提醒仍直接顯示', async () => {
+  it('kind=inbox 僅顯示單一摘要列不折疊，點擊即標記已讀並前往 /inbox；其他提醒直接顯示', async () => {
     const now = Date.now();
     await db.reminders.bulkPut([
       { id: 'inbox:1', kind: 'inbox', refId: '/inbox', dueAt: now, done: 0, notifiedAt: now, title: '📥 收件匣有新項目', body: '星巴克 120 元' },
@@ -39,8 +39,11 @@ describe('RemindersSheet 收件匣通知預設摺疊', () => {
 
     await act(async () => {
       root!.render(
-        <MemoryRouter>
-          <RemindersSheet open onClose={() => {}} />
+        <MemoryRouter initialEntries={['/reminders']}>
+          <Routes>
+            <Route path="/reminders" element={<RemindersPage />} />
+            <Route path="/inbox" element={<div>INBOX_TARGET</div>} />
+          </Routes>
         </MemoryRouter>,
       );
     });
@@ -52,22 +55,28 @@ describe('RemindersSheet 收件匣通知預設摺疊', () => {
     }
 
     const textBefore = document.body.textContent ?? '';
+    expect(textBefore).toContain('通知中心');
     expect(textBefore).toContain('收件匣有新項目（2 則）');
+    expect(textBefore).toContain('點擊前往收件匣確認');
     expect(textBefore).toContain('飲食預算警示');
     expect(textBefore).not.toContain('星巴克 120 元');
     expect(textBefore).not.toContain('全聯 356 元');
 
-    const toggleRow = Array.from(document.querySelectorAll('[role="button"]')).find((el) =>
+    const inboxRow = Array.from(document.querySelectorAll('.row')).find((el) =>
       el.textContent?.includes('收件匣有新項目（2 則）'),
     ) as HTMLElement | undefined;
-    expect(toggleRow).toBeTruthy();
+    expect(inboxRow).toBeTruthy();
 
     await act(async () => {
-      toggleRow!.click();
+      inboxRow!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100 }));
+      inboxRow!.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 100, clientY: 100 }));
+      await new Promise((r) => setTimeout(r, 30));
     });
 
-    const textAfter = document.body.textContent ?? '';
-    expect(textAfter).toContain('星巴克 120 元');
-    expect(textAfter).toContain('全聯 356 元');
+    expect(document.body.textContent ?? '').toContain('INBOX_TARGET');
+    const updated1 = await db.reminders.get('inbox:1');
+    const updated2 = await db.reminders.get('inbox:2');
+    expect(updated1?.done).toBe(1);
+    expect(updated2?.done).toBe(1);
   });
 });

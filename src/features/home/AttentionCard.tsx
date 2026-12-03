@@ -30,7 +30,7 @@ export const isNewAttention = (hidden: HiddenMap, key: string, amount: number) =
 
 type Weekly = Awaited<ReturnType<typeof import('@/services/ai').autoWeeklyInsight>>;
 
-export function AttentionCard({ onGo }: { onGo?: () => void }) {
+export function AttentionCard({ onGo, hideInbox }: { onGo?: () => void; hideInbox?: boolean }) {
   const navigate = useNavigate();
   const inboxCount = useInboxTotal();
   const cfg = useSettings((s) => s.insights);
@@ -53,7 +53,7 @@ export function AttentionCard({ onGo }: { onGo?: () => void }) {
 
   const rows: { key: string; amount: number; icon: string; text: string; tone?: 'danger' | 'warn'; to?: string }[] = [];
   if (cfg?.budgetWarn) for (const w of (snap?.warnings ?? []).filter((w) => w.level === 'over').slice(0, 2)) rows.push({ key: w.id, amount: 1, icon: w.level === 'over' ? '⚠️' : '🔔', text: w.title, tone: w.level === 'over' ? 'danger' : 'warn', to: '/plan?tab=budget' });
-  if (inboxCount > 0) rows.push({ key: 'inbox', amount: inboxCount, icon: '📥', text: `收件匣有 ${inboxCount} 筆待確認`, to: '/inbox' });
+  if (!hideInbox && inboxCount > 0) rows.push({ key: 'inbox', amount: inboxCount, icon: '📥', text: `收件匣有 ${inboxCount} 筆待確認`, to: '/inbox' });
   const warnN = cfg?.anomaly ? (snap?.findings ?? []).filter((f) => f.severity === 'warn').length : 0;
   if (warnN > 0) rows.push({ key: 'anomaly', amount: warnN, icon: '🔎', text: `${warnN} 項消費異常或疑似重複`, });
   for (const t of taxRows) rows.push({ key: t.key, amount: 1, icon: '📅', text: t.text, tone: 'warn', to: '/reports/tax' });
@@ -73,14 +73,12 @@ export function AttentionCard({ onGo }: { onGo?: () => void }) {
   const showWeekly = !!weekly && isNewAttention(hidden, weeklyKey, 1);
   if (!visible.length && !showWeekly) return null;
 
-  const hideAll = () => {
+  const dismissOne = (key: string, amount: number, label: string) => {
     const prev = hidden;
-    const next: HiddenMap = { ...hidden };
-    for (const r of rows) next[r.key] = r.amount;
-    if (weeklyKey) next[weeklyKey] = 1;
+    const next: HiddenMap = { ...hidden, [key]: amount };
     setHidden(next);
     writeHidden(next);
-    snackUndo('已隱藏待處理事項', () => {
+    snackUndo(`已核實「${label}」`, () => {
       setHidden(prev);
       writeHidden(prev);
     });
@@ -88,32 +86,51 @@ export function AttentionCard({ onGo }: { onGo?: () => void }) {
   const toggleWeekly = () => setOpen((o) => { try { localStorage.setItem(KEY, o ? '0' : '1'); } catch { /* 忽略 */ } return !o; });
   const shown = visible.slice(0, 4);
   return (
-    <SwipeRow flat collapse onDelete={hideAll} action={{ label: '隱藏', icon: 'eyeOff' }}>
-    <section className="attn-card" aria-label="待處理事項">
-      <div className="attn-title">待處理事項</div>
-      {shown.map((r) => (
-        <button key={r.key} className={`attn-row${r.tone ? ` ${r.tone}` : ''}`} onClick={() => { onGo?.(); navigate(r.to ?? '/ai'); }}>
-          <span className="attn-ico" aria-hidden="true">{r.icon}</span>
-          <span className="attn-text">{r.text}</span>
-          <Icon name="chevronR" size={16} />
-        </button>
-      ))}
-      {showWeekly && weekly && (
-        <>
-          <button className="attn-row" onClick={toggleWeekly} aria-expanded={open}>
-            <span className="attn-ico" aria-hidden="true"><AiMark /></span>
-            <span className={`attn-text${open ? '' : ' one'}`}><b>{weekly.label}：</b>{weekly.value.headline}</span>
-            <span className={`attn-chev${open ? ' open' : ''}`} aria-hidden="true"><Icon name="chevronD" size={16} /></span>
-          </button>
-          {open && (
-            <div className="attn-more">
-              {weekly.value.suggestion && <p>💡 {weekly.value.suggestion}</p>}
-              <button className="attn-link" onClick={() => { onGo?.(); navigate('/reports/summary?unit=week'); }}>看完整週報 →</button>
+    <section aria-label="待處理事項">
+      <div className="rem-section-title">待處理事項（左滑核實）</div>
+      <div className="list">
+        {shown.map((r) => (
+          <SwipeRow
+            key={r.key}
+            flat
+            collapse
+            onDelete={() => dismissOne(r.key, r.amount, r.text)}
+            action={{ label: '已核實', icon: 'check', tone: 'accent' }}
+          >
+            <button type="button" className={`row attn-item${r.tone ? ` ${r.tone}` : ''}`} onClick={() => { onGo?.(); navigate(r.to ?? '/ai'); }}>
+              <span className="attn-ico" aria-hidden="true">{r.icon}</span>
+              <span className="row-main">
+                <span className="attn-text">{r.text}</span>
+              </span>
+              <Icon name="chevronR" size={16} className="row-chev" />
+            </button>
+          </SwipeRow>
+        ))}
+        {showWeekly && weekly && (
+          <SwipeRow
+            flat
+            collapse
+            onDelete={() => dismissOne(weeklyKey, 1, weekly.label)}
+            action={{ label: '已核實', icon: 'check', tone: 'accent' }}
+          >
+            <div>
+              <button type="button" className="row attn-item" onClick={toggleWeekly} aria-expanded={open}>
+                <span className="attn-ico" aria-hidden="true"><AiMark /></span>
+                <span className="row-main">
+                  <span className={`attn-text${open ? '' : ' one'}`}><b>{weekly.label}：</b>{weekly.value.headline}</span>
+                </span>
+                <span className={`attn-chev${open ? ' open' : ''}`} aria-hidden="true"><Icon name="chevronD" size={16} /></span>
+              </button>
+              {open && (
+                <div className="attn-more">
+                  {weekly.value.suggestion && <p>💡 {weekly.value.suggestion}</p>}
+                  <button type="button" className="attn-link" onClick={() => { onGo?.(); navigate('/reports/summary?unit=week'); }}>看完整週報 →</button>
+                </div>
+              )}
             </div>
-          )}
-        </>
-      )}
+          </SwipeRow>
+        )}
+      </div>
     </section>
-    </SwipeRow>
   );
 }

@@ -501,11 +501,17 @@ export default function ReportsPage() {
             </section>
           )}
 
-          <button className="card" style={{ width: '100%', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 12, background: 'linear-gradient(135deg, #5E5CE6, #BF5AF2 55%, #FF375F)', color: '#fff' }}
-            onClick={() => navigate(`/reports/review/${range.start.slice(0, 4)}`)}>
-            <span style={{ fontSize: 34 }} aria-hidden="true">🎁</span>
-            <span className="row-main"><b>{range.start.slice(0, 4)} 年度回顧</b><br /><span style={{ opacity: 0.85, fontSize: '0.85rem' }}>看看這一年的錢都花到哪裡去了</span></span>
-            <Icon name="chevronR" />
+          <button
+            type="button"
+            className="year-review-banner"
+            onClick={() => navigate(`/reports/review/${range.start.slice(0, 4)}`)}
+          >
+            <span className="year-review-emoji" aria-hidden="true">🎁</span>
+            <span className="row-main">
+              <span className="year-review-title">{range.start.slice(0, 4)} 年度回顧</span>
+              <span className="year-review-sub">看看這一年的錢都花到哪裡去了</span>
+            </span>
+            <Icon name="chevronR" size={16} className="row-chev" />
           </button>
           <div className="list" style={{ marginTop: 12 }}>
             <button className="row" onClick={() => navigate('/reports/cashflow')}>

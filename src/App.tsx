@@ -97,6 +97,7 @@ const WidgetsPage = lazy(() => import('./features/settings/WidgetsPage'));
 const SummaryPage = lazy(() => import('./features/reports/SummaryPage'));
 const AdminPage = lazy(() => import('./features/admin/AdminPage'));
 const InboxPage = lazy(() => import('./features/inbox/InboxPage'));
+const RemindersPage = lazy(() => import('./features/home/RemindersSheet'));
 const ShortcutsPage = lazy(() => import('./features/settings/ShortcutsPage'));
 const InboxWhitelistPage = lazy(() => import('./features/settings/InboxWhitelistPage'));
 
@@ -408,6 +409,7 @@ export default function App() {
             <Route path="/settings/inbox-whitelist" element={<InboxWhitelistPage />} />
             <Route path="/ai" element={<AiAssistant />} />
             <Route path="/inbox" element={<InboxPage />} />
+            <Route path="/reminders" element={<RemindersPage />} />
             <Route path="/insights" element={<Navigate to="/ai" replace />} />
             <Route path="/admin/*" element={<AdminPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

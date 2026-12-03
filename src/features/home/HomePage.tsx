@@ -27,7 +27,7 @@ import { MonthPicker } from './MonthPicker';
 import { HomeHero } from './HomeHero';
 import { TravelHero } from './TravelHero';
 import { TravelTimeline } from './TravelTimeline';
-import { RemindersSheet, useUnreadCount } from './RemindersSheet';
+import { useUnreadCount } from './RemindersSheet';
 import { GestureTour } from '../onboarding/GestureTour';
 import { syncNow } from '@/services/sync';
 import { refreshRates } from '@/services/fx';
@@ -61,7 +61,6 @@ export default function HomePage() {
   );
   const effectiveCalendarMode = (!travelProject && hasInvestments) ? calendarMode : 'ledger';
   const [monthOpen, setMonthOpen] = useState(false);
-  const [remindersOpen, setRemindersOpen] = useState(false);
   const unread = useUnreadCount();
 
   // 下拉刷新（Pull-to-Refresh）：共用 hook
@@ -264,7 +263,7 @@ export default function HomePage() {
           <button
             className="icon-btn"
             aria-label={`提醒${unread ? `（${unread} 則未讀）` : ''}`}
-            onClick={() => { haptic('selection'); setRemindersOpen(true); }}
+            onClick={() => { haptic('selection'); navigate('/reminders'); }}
             style={{ position: 'relative' }}
           >
             <Icon name="bell" />
@@ -488,7 +487,6 @@ export default function HomePage() {
       </div>
 
       <MonthPicker open={monthOpen} onClose={() => setMonthOpen(false)} year={year} month0={month0} onPick={goMonth} />
-      <RemindersSheet open={remindersOpen} onClose={() => setRemindersOpen(false)} />
       {onboarded && gestureTourDone === false && <GestureTour desktop={desktop} />}
     </main>
   );
