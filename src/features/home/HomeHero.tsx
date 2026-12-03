@@ -30,7 +30,11 @@ export function HomeHero({ selected, mode = 'ledger', pnlSummary }: Props) {
     const t = totals(await listStatTxs(month.start, month.end));
     // 本月的總預算（沒有指定分類的那一個）→ 今日還可花
     const budget = isCurrent ? (await computeBudgets(today)).find((b) => !b.budget.categoryId) : undefined;
-    return { t, left: budget && budget.status.todayBudget > 0 ? budget.status.todayLeft : null };
+    return {
+      t,
+      left: budget && budget.status.todayBudget > 0 ? budget.status.todayLeft : null,
+      todayBudget: budget && budget.status.todayBudget > 0 ? budget.status.todayBudget : null,
+    };
   }, [month.start, month.end, isCurrent, mode]);
 
   const monthNum = Number(selected.slice(5, 7));
@@ -108,6 +112,14 @@ export function HomeHero({ selected, mode = 'ledger', pnlSummary }: Props) {
           <span>結餘 <Amount minor={t?.net ?? 0} currency={base} tone={(t?.net ?? 0) >= 0 ? 'pos' : 'neg'} opts={{ decimals: 0, sign: (t?.net ?? 0) > 0 ? 'always' : undefined }} animate /></span>
         )}
       </div>
+      {data?.left !== null && data?.left !== undefined && data?.todayBudget && data.todayBudget > 0 && (
+        <div className="hero-budget-bar" aria-hidden="true">
+          <div
+            className={`hero-budget-fill${data.left < 0 ? ' over' : ''}`}
+            style={{ width: `${Math.max(0, Math.min(100, Math.round((data.left / data.todayBudget) * 100)))}%` }}
+          />
+        </div>
+      )}
     </section>
   );
 }

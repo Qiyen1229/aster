@@ -34,6 +34,7 @@
   --accent: #8a5f14;
   --accent-text: #7d560f;
   --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
+  --accent-border: color-mix(in srgb, var(--accent) 26%, var(--border));
   --on-accent: #ffffff;
 
   --radius-s: 8px;
@@ -83,6 +84,7 @@
   --accent: #e5b869;
   --accent-text: #f0ca7d;
   --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  --accent-border: color-mix(in srgb, var(--accent) 28%, transparent);
   --on-accent: #1a1205;
   color-scheme: dark;
 }
@@ -845,6 +847,7 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
   width: 44px; height: 44px; flex: none;
   display: grid; place-items: center; border-radius: 50%;
   background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--card-border);
   transition: transform 120ms ease, background 120ms ease;
 }
 .icon-btn:active { transform: scale(0.92); }
@@ -1849,9 +1852,35 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 /* ---------- 首頁（簡潔版）：主角、當日標題、提醒卡、AI 小圓球 ---------- */
 /* 間距只用 8／12／16 三級；字級只分三級：主數字、標題、說明 */
 .home-page { --gap-s: 8px; --gap-m: 12px; --gap-l: 16px; }
-.home-hero { margin: 4px 2px var(--gap-m); }
+.home-hero {
+  margin: 4px 0 var(--gap-m);
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--accent-border);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 11%, var(--surface)) 0%,
+    var(--surface) 64%
+  );
+  box-shadow: var(--shadow);
+}
 .hero-label { font-size: 0.85rem; font-weight: 600; color: var(--text-2); letter-spacing: 0.01em; }
-.hero-amount { font-size: clamp(2.3rem, 11vw, 3rem); font-weight: 800; letter-spacing: -0.035em; line-height: 1.1; margin: 2px 0 6px; }
+.hero-amount { font-size: clamp(2.25rem, 10.5vw, 2.9rem); font-weight: 800; letter-spacing: -0.035em; line-height: 1.1; margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
+.hero-budget-bar {
+  margin-top: 10px;
+  height: 5px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.hero-budget-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 280ms var(--ease);
+}
+.hero-budget-fill.over { background: var(--danger); }
 .hero-pnl-dual-amounts { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .hero-pnl-badge { display: inline-flex; align-items: baseline; font-size: clamp(1.8rem, 8vw, 2.4rem); font-weight: 800; letter-spacing: -0.03em; }
 .hero-pnl-badge.pos { color: var(--c-pos); }
@@ -1956,11 +1985,121 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 .swipe:has(> .swipe-content > .card) { margin-bottom: 12px; box-shadow: var(--shadow); }
 .swipe:has(> .swipe-content > .card) > .swipe-content { background: transparent; }
 .swipe:has(> .swipe-content > .card) > .swipe-content > .card { margin-bottom: 0; box-shadow: none; border: none; }
+/* 靜止與懸停時將右側刪除底色限制在最右 44px，避免滑出與圓角交界處從左上／左下露出紅角；實際拖曳時恢復滿寬 */
+.swipe:not([data-active]) > .swipe-action.right { left: auto; width: 44px; }
+.swipe[data-active] > .swipe-action.right { left: 0; width: auto; }
 /* 電腦滑鼠：停在可刪除的列上先偷看 14px 刪除邊，提示可以左滑 */
 @media (hover: hover) and (pointer: fine) {
   .swipe:not([data-active]):has(> .swipe-action.right:not(.neutral)) > .swipe-content { transition: transform 220ms var(--ease); }
   .swipe:not([data-active]):has(> .swipe-action.right:not(.neutral)):hover > .swipe-content { transform: translate3d(-14px, 0, 0); }
   .swipe:not([data-active]):has(> .swipe-action.right:not(.neutral)):hover > .swipe-action.right { opacity: 1; }
+}
+
+/* ---------- Noir Gold 互動微動效 ---------- */
+.home-hero {
+  transition: transform 220ms var(--ease), border-color 220ms var(--ease), box-shadow 220ms var(--ease);
+}
+.widget {
+  transition: transform 200ms var(--ease), border-color 180ms var(--ease), box-shadow 200ms var(--ease);
+}
+.icon-btn {
+  transition: transform 180ms var(--ease), background-color 180ms var(--ease), border-color 180ms var(--ease);
+}
+.cal-pill,
+.cal-grid-cell,
+.cal-nav-arrow-btn,
+.cal-toggle-btn {
+  transition: transform 180ms var(--ease), background-color 180ms var(--ease), color 180ms var(--ease);
+}
+.year-review-banner {
+  transition: transform 200ms var(--ease), border-color 200ms var(--ease), box-shadow 200ms var(--ease);
+}
+.year-review-banner svg:last-child,
+.home-inbox-banner svg:last-child,
+.day-head-all svg {
+  transition: transform 180ms var(--ease);
+}
+.tab svg {
+  transition: transform 200ms var(--ease), color 180ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .home-hero:hover {
+    transform: translateY(-1px);
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--card-border));
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24), 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  .widget:hover {
+    transform: translateY(-2px);
+    border-color: var(--accent-border);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+  }
+  .home-inbox-banner:hover,
+  .year-review-banner:hover,
+  .day-stock-card:hover {
+    transform: translateY(-1.5px);
+    border-color: var(--accent-border);
+  }
+  .year-review-banner:hover svg:last-child,
+  .home-inbox-banner:hover svg:last-child,
+  .day-head-all:hover svg {
+    transform: translateX(2px);
+  }
+  .icon-btn:hover {
+    transform: scale(1.05);
+    background: var(--surface-2);
+    border-color: var(--accent-border);
+  }
+  .dynamic-fab:hover {
+    transform: scale(1.06);
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 34%, transparent);
+  }
+  .btn-primary:hover {
+    transform: translateY(-1px);
+    filter: brightness(1.05);
+  }
+  .btn-secondary:hover {
+    border-color: var(--accent-border);
+    background: var(--surface-2);
+  }
+  .cal-pill:not(.selected):hover,
+  .cal-grid-cell:not(.selected):hover {
+    transform: translateY(-1px);
+    background: var(--surface-2);
+  }
+  .cal-nav-arrow-btn:hover,
+  .cal-toggle-btn:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .tab:not([aria-current='page']):hover {
+    color: var(--text);
+  }
+  .tab:not([aria-current='page']):hover svg {
+    transform: translateY(-1.5px);
+  }
+  button.row:hover,
+  a.row:hover,
+  .attn-row:hover {
+    background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-hero:hover,
+  .widget:hover,
+  .home-inbox-banner:hover,
+  .year-review-banner:hover,
+  .day-stock-card:hover,
+  .icon-btn:hover,
+  .dynamic-fab:hover,
+  .btn-primary:hover,
+  .cal-pill:hover,
+  .cal-grid-cell:hover,
+  .tab:hover svg,
+  .swipe:not([data-active]):hover > .swipe-content {
+    transform: none !important;
+  }
 }
 .selectable .check { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--text-3); flex: none; display: grid; place-items: center; }
 .selectable[aria-selected='true'] .check { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
@@ -3091,9 +3230,9 @@ button.row:active, a.row:active { transform: scale(0.985); transition-duration: 
 /* 首頁收件匣折線以上入口條 + 旅遊模式 pill */
 .home-inbox-banner {
   display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
-  padding: 10px 14px; margin: 0 0 10px; border-radius: var(--radius);
-  background: var(--surface); border: 0.5px solid var(--card-border); box-shadow: var(--shadow);
-  cursor: pointer; transition: transform 120ms ease;
+  padding: 11px 14px; margin: 0 0 10px; border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--card-border); box-shadow: var(--shadow);
+  cursor: pointer; transition: transform 120ms ease, border-color 140ms ease;
 }
 .home-inbox-banner:active { transform: scale(0.985); }
 .home-inbox-banner.has-attention { border-color: color-mix(in srgb, var(--warning) 40%, var(--card-border)); }
