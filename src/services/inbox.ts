@@ -18,7 +18,7 @@ import { findDuplicate, normalizeShopWithAliases, type DupCandidate, type FindDu
 import { normalizeMerchantAlias } from '@/domain/merchantAlias';
 import { formatMoney, toMinor } from '@/domain/money';
 import { addDays, toDateKey, todayKey } from '@/domain/period';
-import { detectTemplateDrift, isNonCompletedRefund, parseSourceTemplate, SOURCE_TEMPLATES, TEMPLATE_VERSION, type ParsedSourceTx, type SourceId, type TemplateParseRecord } from '@/domain/sourceTemplates';
+import { detectTemplateDrift, isFutureScheduledIncome, isNonCompletedRefund, parseSourceTemplate, SOURCE_TEMPLATES, TEMPLATE_VERSION, type ParsedSourceTx, type SourceId, type TemplateParseRecord } from '@/domain/sourceTemplates';
 import { db } from '@/db/schema';
 import type { AutoDecisionCandidate, ConfidenceLevel, FeedbackField } from '@/db/types';
 import { useSettings } from '@/stores/settings';
@@ -80,6 +80,7 @@ export interface MatchedRefundCandidate {
   categoryId: string;
   projectId?: string;
   matchKind: 'exact' | 'partial';
+  overAmountMinor?: number;
 }
 
 export interface InboxEntry {
@@ -241,14 +242,14 @@ export function matchesBlacklist(it: Pick<InboxRaw, 'text' | 'merchant'> & { car
 
 export function isConditionalPromoNotice(text: string): boolean {
   const t = text.normalize('NFKC');
-  const looksPromo = /(?:(?:單筆|累積|滿額)消費.{0,12}(?:享|送|贈|回饋)|現金回饋(?!已入帳)|刷.{0,10}卡.{0,8}享.{0,8}(?:優惠|回饋|折扣))/.test(t);
+  const looksPromo = /(?:(?:單筆|累積|滿額)消費.{0,20}(?:享|送|贈|回饋)|現金回饋(?!已入帳)|刷.{0,10}卡.{0,8}享.{0,8}(?:優惠|回饋|折扣))/.test(t);
   if (!looksPromo) return false;
   const hasCompletedTx = /已扣款|刷卡通知|消費通知|付款完成|授權成功|您於\s*\d/.test(t);
   return !hasCompletedTx;
 }
 
 /**
- * 通知來源把關：黑名單最優先直接丟棄；銀行／支付 App 的通知放行；LINE 聊天只放行重點官方帳號與使用者自訂的白名單。
+ * 通知來源把關：黑名單最優先直接丟棄；促銷／回饋活動推播優先留審（即使在白名單內）；銀行／支付 App 的通知放行；LINE 聊天只放行重點官方帳號與使用者自訂的白名單。
  * 不是官方的 LINE 訊息：看不出金額的直接丟掉（聊天雜訊）；剛好有金額的留在收件匣等確認，不自動入帳。
  */
 export function judgeNotice(it: Pick<InboxRaw, 'source' | 'card' | 'text' | 'merchant'>, hasDrafts: boolean, whitelist: string[] = [], blacklist: string[] = []): NoticeVerdict {
@@ -256,10 +257,10 @@ export function judgeNotice(it: Pick<InboxRaw, 'source' | 'card' | 'text' | 'mer
   if (!hasDrafts && it.source === 'applepay') {
     return { trust: 'review', reason: 'Apple Pay 通知未含金額，請點「手動記」或「編輯」補填金額' };
   }
-  if (matchesWhitelist(it, whitelist)) return { trust: 'ok' };
-  if (it.source === 'notify' && !isLineChat(it.card ?? '') && isConditionalPromoNotice(it.text ?? '')) {
+  if (it.source === 'notify' && isConditionalPromoNotice(it.text ?? '')) {
     return { trust: 'review', reason: '疑似促銷／回饋活動推播，請確認是否為實際消費' };
   }
+  if (matchesWhitelist(it, whitelist)) return { trust: 'ok' };
   if (it.source !== 'notify' || !isLineChat(it.card ?? '')) return { trust: 'ok' };
   if (isTrustedLineNotice(it.text ?? '')) return { trust: 'ok' };
   if (!hasDrafts && isOfficialLineActionNotice(it.text ?? '')) {
@@ -744,7 +745,7 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
         .replace(/(?:退款|退貨)(?:須知|說明|規定|辦法|政策)/g, '');
       // 優先排除出金語意（「您的轉帳已入帳至對方帳戶」「轉出」「扣款」「自動加值」）避免被「入帳」字眼反判為收入
       const isOutflow = /轉出|匯出|扣款|扣繳|自動加值|儲值|提款|提領|刷卡|消費|付款|已入帳至對方|入帳至對方|轉入他行/.test(strippedForIncome);
-      const isExplicitIncome = /退款|退貨|退刷|跨行轉入|薪資|薪水|發薪/.test(strippedForIncome)
+      const isExplicitIncome = /退款|退貨|退刷|跨行轉入|薪資|薪水|發薪|股利|配息|利息/.test(strippedForIncome)
         || (!isOutflow && (/入帳|進帳|存入|轉入/.test(strippedForIncome) || primary?.kind === 'income'));
       const fallbackNote = (primary?.note ?? it.text)
         .replace(/【[^】]{1,24}】/g, ' ')
@@ -761,7 +762,7 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
         resolvedKind = 'transfer';
       } else if (tpl?.matched && tpl.refundStatus === 'success') {
         resolvedKind = 'income';
-      } else if (tpl?.matched && (tpl.refundStatus === 'pending' || tpl.refundStatus === 'cancelled')) {
+      } else if (tpl?.refundStatus === 'pending' || tpl?.refundStatus === 'cancelled' || isNonCompletedRefund(it.text)) {
         return [];
       } else if (isOutflow) {
         resolvedKind = 'expense';
@@ -1059,6 +1060,8 @@ async function analyzeNoticeTemplateAndDrift(
     refundReview = '退款已取消，請確認是否需要記帳';
   } else if (tpl.refundStatus === 'pending' || isNonCompletedRefund(item.text)) {
     refundReview = '退款處理中，尚未入帳，請確認後再記帳';
+  } else if (isFutureScheduledIncome(item.text)) {
+    refundReview = '預計入帳通知，尚未實際入帳，請確認後再記帳';
   }
 
   let driftWarning: string | undefined;
@@ -1640,7 +1643,7 @@ export async function settleInboxEntryWithDebt(
 
 const REFUND_SIGNAL_RE = /退款|退刷|刷退|退費|退貨|折讓|refund|credit\s*back|chargeback/i;
 
-/** 收到退款通知時，自動尋找過去 60 天內同幣別、同金額或同店家的原消費，供一鍵沖銷原分類與帳戶 */
+/** 收到退款通知時，自動尋找過去 60 天（無候選時放寬至 180 天）內同幣別、具店家或帳戶佐證的原消費，供一鍵沖銷原分類與帳戶 */
 export async function matchInboxRefunds(entries: InboxEntry[]): Promise<void> {
   for (const e of entries) delete e.matchedRefunds;
   const targets = entries.filter((e) => {
@@ -1652,7 +1655,7 @@ export async function matchInboxRefunds(entries: InboxEntry[]): Promise<void> {
   if (!targets.length) return;
 
   const dates = targets.map((e) => e.drafts[0].date).sort();
-  const minDate = addDays(dates[0], -60);
+  const minDate = addDays(dates[0], -180);
   const maxDate = addDays(dates[dates.length - 1], 1);
   const [recentTxs, allRefunds] = await Promise.all([
     db.transactions.where('date').between(minDate, maxDate, true, true).toArray(),
@@ -1674,58 +1677,113 @@ export async function matchInboxRefunds(entries: InboxEntry[]): Promise<void> {
     const cur = (d.currency ?? accountsMap.get(d.accountId)?.currency ?? 'TWD').trim().toUpperCase();
     const amountMinor = toMinor(d.amount, cur);
     const refundShop = normalizeShopWithAliases([e.item.merchant, d.note].filter(Boolean).join(' '));
-    const eMinDate = addDays(d.date, -60);
 
-    const scored: Array<{ cand: MatchedRefundCandidate; score: number }> = [];
-    for (const t of expenses) {
-      if (t.date < eMinDate || t.date > d.date) continue;
-      if (t.currency.trim().toUpperCase() !== cur) continue;
-      const alreadyRefunded = refundedByOrig.get(t.id) ?? 0;
-      const remainingMinor = t.amountMinor - alreadyRefunded;
-      if (remainingMinor <= 0 || amountMinor > remainingMinor) continue;
+    const collectCandidates = (windowDays: number) => {
+      const eMinDate = addDays(d.date, -windowDays);
+      const normalScored: Array<{ cand: MatchedRefundCandidate; score: number }> = [];
+      const overScored: Array<{ cand: MatchedRefundCandidate; score: number; overMinor: number }> = [];
 
-      const txShop = normalizeShopWithAliases([t.merchant, t.note].filter(Boolean).join(' '));
-      const shopMatch = Boolean(refundShop && txShop && (txShop.includes(refundShop) || refundShop.includes(txShop)));
-      const exactAmt = amountMinor === remainingMinor;
+      for (const t of expenses) {
+        if (t.date < eMinDate || t.date > d.date) continue;
+        if (t.currency.trim().toUpperCase() !== cur) continue;
+        const alreadyRefunded = refundedByOrig.get(t.id) ?? 0;
+        const remainingMinor = t.amountMinor - alreadyRefunded;
+        if (remainingMinor <= 0) continue;
 
-      let score = 0;
-      let matchKind: 'exact' | 'partial' = 'exact';
-      if (exactAmt) {
-        score += 50;
-        if (shopMatch) score += 40;
-      } else {
-        // 部分退款必須有明確商家吻合才推薦
-        if (!shopMatch) continue;
-        score += 50;
-        matchKind = 'partial';
+        const txShop = normalizeShopWithAliases([t.merchant, t.note].filter(Boolean).join(' '));
+        const shopMatch = Boolean(refundShop && txShop && (txShop.includes(refundShop) || refundShop.includes(txShop)));
+        const sameAccount = t.accountId === d.accountId;
+
+        if (amountMinor <= remainingMinor) {
+          const exactAmt = amountMinor === remainingMinor;
+          if (exactAmt) {
+            // 純金額相符但無店家或帳戶佐證時不主動推薦，避免跨店誤配
+            if (!shopMatch && !sameAccount) continue;
+            const score = 50 + (shopMatch ? 40 : 0) + (sameAccount ? 15 : 0);
+            normalScored.push({
+              score,
+              cand: {
+                txId: t.id,
+                date: t.date,
+                merchant: t.merchant ?? '',
+                note: t.note,
+                amountMinor: t.amountMinor,
+                currency: t.currency,
+                accountId: t.accountId,
+                categoryId: t.categoryId,
+                projectId: t.projectId,
+                matchKind: 'exact',
+              },
+            });
+          } else {
+            // 部分退款必須有明確商家吻合才推薦
+            if (!shopMatch) continue;
+            const score = 50 + (sameAccount ? 15 : 0);
+            normalScored.push({
+              score,
+              cand: {
+                txId: t.id,
+                date: t.date,
+                merchant: t.merchant ?? '',
+                note: t.note,
+                amountMinor: t.amountMinor,
+                currency: t.currency,
+                accountId: t.accountId,
+                categoryId: t.categoryId,
+                projectId: t.projectId,
+                matchKind: 'partial',
+              },
+            });
+          }
+        } else if (shopMatch || sameAccount) {
+          const overAmountMinor = amountMinor - remainingMinor;
+          const score = (shopMatch ? 40 : 0) + (sameAccount ? 15 : 0);
+          overScored.push({
+            score,
+            overMinor: overAmountMinor,
+            cand: {
+              txId: t.id,
+              date: t.date,
+              merchant: t.merchant ?? '',
+              note: t.note,
+              amountMinor: t.amountMinor,
+              currency: t.currency,
+              accountId: t.accountId,
+              categoryId: t.categoryId,
+              projectId: t.projectId,
+              matchKind: 'partial',
+              overAmountMinor,
+            },
+          });
+        }
       }
-      if (t.accountId === d.accountId) score += 15;
-      if (score < 50) continue;
+      return { normalScored, overScored };
+    };
 
-      scored.push({
-        score,
-        cand: {
-          txId: t.id,
-          date: t.date,
-          merchant: t.merchant ?? '',
-          note: t.note,
-          amountMinor: t.amountMinor,
-          currency: t.currency,
-          accountId: t.accountId,
-          categoryId: t.categoryId,
-          projectId: t.projectId,
-          matchKind,
-        },
-      });
+    let { normalScored, overScored } = collectCandidates(60);
+    if (normalScored.length === 0) {
+      const extended = collectCandidates(180);
+      if (extended.normalScored.length > 0) {
+        normalScored = extended.normalScored;
+      } else if (overScored.length === 0) {
+        overScored = extended.overScored;
+      }
     }
 
-    if (scored.length > 0) {
-      scored.sort((a, b) => b.score - a.score || b.cand.date.localeCompare(a.cand.date));
-      e.matchedRefunds = scored.slice(0, 3).map((x) => x.cand);
+    if (normalScored.length > 0) {
+      normalScored.sort((a, b) => b.score - a.score || b.cand.date.localeCompare(a.cand.date));
+      e.matchedRefunds = normalScored.slice(0, 3).map((x) => x.cand);
       const top = e.matchedRefunds[0];
       const md = top.date.slice(5).replace('-', '/');
       const label = top.merchant || top.note || '原消費';
       e.review = e.review || `這筆 ${formatMoney(amountMinor, cur)} 退款是否抵銷 ${md} 的 ${label} 消費？`;
+    } else if (overScored.length > 0) {
+      overScored.sort((a, b) => b.score - a.score || a.overMinor - b.overMinor || b.cand.date.localeCompare(a.cand.date));
+      e.matchedRefunds = overScored.slice(0, 3).map((x) => x.cand);
+      const top = e.matchedRefunds[0];
+      const md = top.date.slice(5).replace('-', '/');
+      const label = top.merchant || top.note || '原消費';
+      e.review = e.review || `這筆 ${formatMoney(amountMinor, cur)} 退款與 ${md} 的 ${label} 消費最接近，但超額 ${formatMoney(top.overAmountMinor!, cur)}，請確認`;
     }
   }
 }
@@ -1737,11 +1795,24 @@ export async function offsetInboxEntryAsRefund(
 ): Promise<{ txId: string }> {
   const orig = await db.transactions.get(origTxId);
   if (!orig || orig.deletedAt) throw new Error('找不到原本的消費紀錄，請重新整理收件匣');
+  if (orig.type !== 'expense') throw new Error('只能沖銷支出類型的原消費紀錄');
   const sourceId = `inbox-${entry.item.id}`;
   const txId = `${sourceId}-0`;
   const draft = entry.drafts[0];
+  const origCur = orig.currency.trim().toUpperCase();
   const cur = (draft?.currency ?? orig.currency).trim().toUpperCase();
+  if (cur !== origCur) {
+    throw new Error(`退款幣別（${cur}）與原消費幣別（${origCur}）不一致`);
+  }
   const amountMinor = draft ? toMinor(draft.amount, cur) : orig.amountMinor;
+  const existingRefunds = await db.transactions
+    .filter((t) => !t.deletedAt && t.type === 'income' && t.refundOfTxId === orig.id && t.id !== txId)
+    .toArray();
+  const alreadyOffset = existingRefunds.reduce((sum, t) => sum + t.amountMinor, 0);
+  const remaining = orig.amountMinor - alreadyOffset;
+  if (amountMinor <= 0 || amountMinor > remaining) {
+    throw new Error(`退款金額超過原消費剩餘可沖銷額度（剩餘 ${formatMoney(Math.max(0, remaining), cur)}）`);
+  }
   const date = draft?.date ?? itemDate(entry.item);
   const ts = itemEventMs(entry.item) ?? Date.now();
   const existing = await db.transactions.get(txId);
@@ -2037,6 +2108,17 @@ export async function previewAutoBook(text: string, card = '', merchant = '', op
   };
 }
 
+function extractNumbersFromText(text: string): number[] {
+  const normalized = text.normalize('NFKC');
+  const matches = normalized.match(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g) ?? [];
+  const nums: number[] = [];
+  for (const m of matches) {
+    const val = Number(m.replace(/,/g, ''));
+    if (Number.isFinite(val) && val > 0) nums.push(val);
+  }
+  return nums;
+}
+
 /**
  * 特殊情況 AI 救援：當規則、商家記憶與關鍵字都無法判斷（例如沒見過的商店名、或完全看不懂金額）且使用者有開啟 AI 時，
  * 才交給 AI 協助解析／補分類，單次最多處理 5 筆避免過度消耗額度；失敗靜默退回原本規則結果。
@@ -2057,7 +2139,7 @@ export async function enrichAmbiguousInboxWithAi(entries: InboxEntry[]): Promise
     || e.ambiguous
     || isNoticeAmbiguous(e.item)
     || e.drafts.some((d) => d.kind !== 'transfer' && d.categorySource === 'default' && (d.categoryId === 'exp-other_exp' || d.categoryId === 'inc-other_inc')),
-  ).slice(0, 8);
+  ).slice(0, 5);
   if (!targets.length) return;
   const [ctx, fallback] = await Promise.all([parseContext(), fallbackAccount()]);
   const { cardMap, defaultAccountId } = useSettings.getState().inbox;
@@ -2082,21 +2164,45 @@ export async function enrichAmbiguousInboxWithAi(entries: InboxEntry[]): Promise
         }
         continue;
       }
+      const rawNumbers = extractNumbersFromText(raw);
+      const itemCurrency = e.item.currency ? e.item.currency.trim().toUpperCase() : undefined;
+      const prefAmt = extractPreferredNoticeAmountInternal(e.item.text, itemCurrency);
       const cardMapped = e.item.card && cardMap[e.item.card] && ctx.accounts.some((a) => a.id === cardMap[e.item.card])
         ? cardMap[e.item.card]
         : undefined;
       const byCard = cardAccount(e.item.card, ctx, cardMap);
       if (!e.drafts.length) {
+        const allInRaw = validDrafts.every((d) => rawNumbers.some((n) => Math.abs(n - d.amount) < 1e-6));
         e.drafts = await Promise.all(validDrafts.map((d) => {
           const preferredAcc = cardMapped ?? d.accountId ?? byCard;
           return resolveDraft({ ...d, accountId: preferredAcc }, base, raw, e.item.merchant || d.note);
         }));
-        e.ambiguous = false;
+        if (allInRaw) {
+          e.ambiguous = false;
+          e.review = e.review || 'AI 已協助解析金額，請確認後再記帳';
+        } else {
+          e.ambiguous = true;
+          e.review = e.review || 'AI 解析金額未出現在原文中，請確認後再記帳';
+        }
       } else if (isAmb) {
         const nextDrafts: ResolvedDraft[] = [];
+        let amountChanged = false;
+        let amountUnverified = false;
         for (let i = 0; i < e.drafts.length; i++) {
           const cur = e.drafts[i];
           const aiHit = validDrafts[i] ?? validDrafts[0];
+          const sameAsCur = Math.abs(aiHit.amount - cur.amount) < 1e-6;
+          const inRawNumbers = rawNumbers.some((n) => Math.abs(n - aiHit.amount) < 1e-6);
+          const curIsExplicitNet = Boolean(prefAmt.explicitNet && prefAmt.amount && Math.abs(cur.amount - prefAmt.amount) < 1e-6);
+          let nextAmount = aiHit.amount;
+          if (!sameAsCur) {
+            if (curIsExplicitNet) {
+              nextAmount = cur.amount;
+            } else {
+              amountChanged = true;
+              if (!inRawNumbers) amountUnverified = true;
+            }
+          }
           const nextAccId = cardMapped
             ?? (cur.accountSource === 'rule' ? cur.accountId : (aiHit.accountId ?? (cur.accountSource === 'default' ? undefined : cur.accountId)));
           const nextCatId = cur.categorySource === 'rule'
@@ -2104,8 +2210,8 @@ export async function enrichAmbiguousInboxWithAi(entries: InboxEntry[]): Promise
             : (aiHit.categoryId ?? (cur.categorySource !== 'default' ? cur.categoryId : undefined));
           const merged: DraftEntry = {
             ...cur,
-            amount: aiHit.amount,
-            currency: aiHit.currency ?? cur.currency ?? (e.item.currency ? e.item.currency.trim().toUpperCase() : undefined),
+            amount: nextAmount,
+            currency: aiHit.currency ?? cur.currency ?? itemCurrency,
             kind: aiHit.kind,
             date: aiHit.dateGiven ? aiHit.date : cur.date,
             dateGiven: cur.dateGiven || aiHit.dateGiven,
@@ -2124,7 +2230,14 @@ export async function enrichAmbiguousInboxWithAi(entries: InboxEntry[]): Promise
           );
         }
         e.drafts = nextDrafts;
-        e.ambiguous = false;
+        if (amountChanged) {
+          e.ambiguous = amountUnverified;
+          e.review = e.review || (amountUnverified
+            ? 'AI 調整金額未出現在原文中，請確認後再記帳'
+            : 'AI 已調整金額，請確認後再記帳');
+        } else {
+          e.ambiguous = false;
+        }
       } else {
         for (let i = 0; i < e.drafts.length; i++) {
           const cur = e.drafts[i];

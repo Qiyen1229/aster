@@ -302,21 +302,53 @@ function extractDates(
   return { txDate, authDate, postDate };
 }
 
-export const NON_COMPLETED_REFUND_RE =
-  /退款申請|申請退款|退款處理中|退款審核中|退貨處理中|預計退款|將於[^，。\n]*退款|退款已取消|退款取消|取消退款|退刷取消|退貨取消|退款失敗|退刷失敗|退款撤銷|撤銷退款|退款撤回/;
+export const REFUND_CANCELLED_RE =
+  /退款已取消|退款取消|取消退款|退刷取消|退貨取消|退款失敗|退刷失敗|退款撤銷|撤銷退款|退款撤回/;
+
+export const REFUND_PENDING_RE =
+  /退款申請|申請退款|退款處理中|退款審核中|退貨處理中|預計退款|將於[^，。\n]*(?:退款|退刷|刷退|退費)|(?:退款|退刷|刷退|退費|退貨)[^，。\n]{0,12}(?:將於|預計於|預計|將在|審核中|處理中|辦理中|作業中)/;
+
+export const NON_COMPLETED_REFUND_RE = new RegExp(
+  `${REFUND_PENDING_RE.source}|${REFUND_CANCELLED_RE.source}`,
+);
+
+const REFUND_SUCCESS_RE = /退款成功|已完成退款|退款入帳|已退款|退刷成功|刷退成功|退費成功|已退回|退款已入帳/;
+
+export function isPendingRefund(text: string): boolean {
+  const cleaned = text
+    .replace(/(?:點數|回饋|紅利|LINE\s*POINTS)[^。\n]{0,16}入帳/gi, '')
+    .replace(/(?:退款|退貨)(?:須知|說明|規定|辦法|政策)/g, '');
+  if (REFUND_CANCELLED_RE.test(cleaned)) return false;
+  if (REFUND_PENDING_RE.test(cleaned)) return true;
+  if (
+    /(?:退款|退刷|刷退|退費|退貨)/.test(cleaned)
+    && /(?:將於|預計於|預計|將在|\d+\s*個?工作天(?:內|後)?|審核中|處理中)/.test(cleaned)
+    && !REFUND_SUCCESS_RE.test(cleaned)
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export function isNonCompletedRefund(text: string): boolean {
-  return NON_COMPLETED_REFUND_RE.test(text);
+  return REFUND_CANCELLED_RE.test(text) || isPendingRefund(text);
+}
+
+export function isFutureScheduledIncome(text: string): boolean {
+  if (isNonCompletedRefund(text)) return false;
+  const stripped = text.replace(/(?:點數|回饋|紅利|LINE\s*POINTS)[^。\n]{0,16}入帳/gi, '');
+  if (/轉出|匯出|扣款|扣繳|入帳至對方|轉入他行/.test(stripped)) return false;
+  return /(?:薪資|薪水|發薪|股利|配息|利息|轉入|存入|收款)[^，。\n]{0,16}(?:將於|預計於|預計|將在)[^，。\n]{0,20}入帳|(?:將於|預計於|預計|將在)[^，。\n]{0,20}入帳[^，。\n]{0,16}(?:薪資|薪水|發薪|股利|配息|利息)/.test(stripped);
 }
 
 function extractRefundStatus(text: string): RefundStatus {
-  if (/退款已取消|退款取消|取消退款|退刷取消|退貨取消|退款失敗|退刷失敗|退款撤銷|撤銷退款|退款撤回/.test(text)) {
+  if (REFUND_CANCELLED_RE.test(text)) {
     return 'cancelled';
   }
-  if (/退款申請|申請退款|退款處理中|退款審核中|退貨處理中|預計退款|將於[^，。\n]*退款/.test(text)) {
+  if (isPendingRefund(text)) {
     return 'pending';
   }
-  if (/退款成功|已完成退款|退款入帳|已退款|退刷成功|刷退成功|退費成功|已退回/.test(text)) {
+  if (REFUND_SUCCESS_RE.test(text)) {
     return 'success';
   }
   return 'none';
@@ -605,18 +637,19 @@ export function parseSourceTemplate(
 
   // Determine kind carefully:
   // Pending or cancelled refunds MUST NOT be booked as income!
+  const strippedForKind = text.replace(/(?:點數|回饋|紅利|LINE\s*POINTS)[^。\n]{0,16}入帳/gi, '');
   let kind: 'expense' | 'income' | 'transfer' | undefined;
   if (refundStatus === 'success') {
     kind = 'income';
   } else if (refundStatus === 'pending' || refundStatus === 'cancelled') {
     kind = undefined;
-  } else if (/跨行轉出|轉出|匯出|提款|提領/.test(text)) {
+  } else if (/跨行轉出|轉出|匯出|提款|提領/.test(strippedForKind)) {
     kind = 'transfer';
-  } else if (/轉入|存入|入帳|薪資|股利|利息|收款/.test(text) && !/將於.*入帳/.test(text)) {
+  } else if (/轉入|存入|入帳|薪資|薪水|發薪|股利|配息|利息|收款/.test(strippedForKind)) {
     kind = 'income';
-  } else if (/跨行轉帳|轉帳|匯款/.test(text)) {
+  } else if (/跨行轉帳|轉帳|匯款/.test(strippedForKind)) {
     kind = 'transfer';
-  } else if (amounts.txAmount !== undefined) {
+  } else if (/刷卡|消費|付款|扣款|扣繳|支出|支付|購買|結帳|授權|交易金額|消費金額|刷卡金額/.test(text)) {
     kind = 'expense';
   }
 

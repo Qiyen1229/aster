@@ -211,13 +211,21 @@ describe('Wave 2 Inbox integration', () => {
     }];
 
     const withAi = await processInboxOnStartup();
-    expect(withAi).toMatchObject({ booked: 1, pending: 0 });
-    const txs = await db.transactions.toArray();
-    expect(txs).toHaveLength(1);
-    expect(txs[0].amountMinor).toBe(15000);
-    expect(txs[0].date).toBe('2026-11-17');
-    expect(txs[0].categoryId).toBe('exp-food');
-    expect(txs[0].accountId).toBe(esunId);
+    // AI 調整了金額（200 → 150）且 150 未出現在原文數字中：不可無條件自動入帳，應留在待確認並保留規則分類／帳戶
+    expect(withAi).toMatchObject({ booked: 0, pending: 1 });
+    expect(await db.transactions.count()).toBe(0);
+
+    const enriched: InboxEntry = {
+      item: mock.items[0],
+      drafts: await draftsFromItem(mock.items[0], await parseContext('2026-11-17'), twdAccId),
+      ambiguous: true,
+    };
+    await enrichAmbiguousInboxWithAi([enriched]);
+    expect(enriched.drafts[0].amount).toBe(150);
+    expect(enriched.drafts[0].date).toBe('2026-11-17');
+    expect(enriched.drafts[0].categoryId).toBe('exp-food');
+    expect(enriched.drafts[0].accountId).toBe(esunId);
+    expect(enriched.review).toBeTruthy();
 
     // AI 回傳無效金額時維持 review，不自動入帳
     mock.items = [raw(11, { text: '消費 200 元，點數折抵 50 點', merchant: '全家' })];
