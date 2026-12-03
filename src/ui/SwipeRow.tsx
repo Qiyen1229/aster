@@ -4,6 +4,7 @@
  * 垂直捲動優先：移動前 10px 若垂直位移較大，交還給瀏覽器捲動。
  */
 import { useRef, type ReactNode } from 'react';
+import { haptic } from '@/services/haptics';
 import { Icon, type IconName } from './Icon';
 
 const THRESHOLD = 88;
@@ -29,7 +30,7 @@ interface Props {
 export function SwipeRow({ children, onTap, onEdit, onDelete, onLongPress, disabled, flat, collapse, action, leftAction }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
-  const st = useRef<{ x0: number; y0: number; dx: number; mode: 'idle' | 'h' | 'v'; timer?: number; long: boolean } | null>(null);
+  const st = useRef<{ x0: number; y0: number; dx: number; mode: 'idle' | 'h' | 'v'; timer?: number; pressTimer?: number; long: boolean; armed: boolean } | null>(null);
 
   const set = (x: number, animate = false) => {
     const el = ref.current;
@@ -41,6 +42,10 @@ export function SwipeRow({ children, onTap, onEdit, onDelete, onLongPress, disab
       else wrap.current.removeAttribute('data-dir');
       // 只有真的在滑動時才顯示底下的編輯／刪除色塊；平常藏起來，不然圓角邊緣會透出紅色
       wrap.current.toggleAttribute('data-active', x !== 0);
+      if (x === 0) {
+        wrap.current.removeAttribute('data-armed');
+        wrap.current.removeAttribute('data-pressing');
+      }
     }
   };
 
@@ -62,11 +67,18 @@ export function SwipeRow({ children, onTap, onEdit, onDelete, onLongPress, disab
 
   const down = (e: React.PointerEvent) => {
     if (disabled || e.button !== 0) return;
-    const s = { x0: e.clientX, y0: e.clientY, dx: 0, mode: 'idle' as const, long: false, timer: 0 };
+    const s = { x0: e.clientX, y0: e.clientY, dx: 0, mode: 'idle' as const, long: false, armed: false, timer: 0, pressTimer: 0 };
+    if (onLongPress) {
+      s.pressTimer = window.setTimeout(() => {
+        if (st.current?.mode === 'idle') wrap.current?.setAttribute('data-pressing', '1');
+      }, 110);
+    }
     s.timer = window.setTimeout(() => {
       if (st.current?.mode === 'idle') {
         st.current.long = true;
+        wrap.current?.removeAttribute('data-pressing');
         window.getSelection?.()?.removeAllRanges?.();
+        haptic('medium');
         navigator.vibrate?.(10);
         onLongPress?.();
       }
@@ -82,6 +94,8 @@ export function SwipeRow({ children, onTap, onEdit, onDelete, onLongPress, disab
     if (s.mode === 'idle') {
       if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
       clearTimeout(s.timer);
+      clearTimeout(s.pressTimer);
+      wrap.current?.removeAttribute('data-pressing');
       s.mode = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
       if (s.mode === 'h') (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     }
@@ -90,6 +104,12 @@ export function SwipeRow({ children, onTap, onEdit, onDelete, onLongPress, disab
     let x = dx;
     if ((x > 0 && !onEdit) || (x < 0 && !onDelete)) x = x * 0.15;
     else if (Math.abs(x) > THRESHOLD) x = Math.sign(x) * (THRESHOLD + (Math.abs(x) - THRESHOLD) * 0.35);
+    const isArmed = (dx <= -THRESHOLD && Boolean(onDelete)) || (dx >= THRESHOLD && Boolean(onEdit));
+    if (isArmed !== s.armed) {
+      s.armed = isArmed;
+      wrap.current?.toggleAttribute('data-armed', isArmed);
+      haptic(isArmed ? 'medium' : 'light');
+    }
     s.dx = x;
     set(x);
   };
@@ -99,6 +119,9 @@ export function SwipeRow({ children, onTap, onEdit, onDelete, onLongPress, disab
     st.current = null;
     if (!s) return;
     clearTimeout(s.timer);
+    clearTimeout(s.pressTimer);
+    wrap.current?.removeAttribute('data-pressing');
+    wrap.current?.removeAttribute('data-armed');
     if (s.long) return;
     if (s.mode === 'idle') { onTap?.(); return; }
     if (s.mode !== 'h') return;
@@ -119,7 +142,7 @@ export function SwipeRow({ children, onTap, onEdit, onDelete, onLongPress, disab
       {onEdit && <div className={`swipe-action left${leftAction?.tone === 'danger' ? ' danger' : ''}`} aria-hidden="true"><Icon name={leftAction?.icon ?? 'edit'} />{leftAction?.label ?? '編輯'}</div>}
       {onDelete && <div className={`swipe-action right${action ? (action.tone ? ` ${action.tone}` : ' neutral') : ''}`} aria-hidden="true">{action?.label ?? '刪除'}<Icon name={action?.icon ?? 'trash'} /></div>}
       <div ref={ref} className="swipe-content" onPointerDown={down} onPointerMove={move} onPointerUp={up}
-        onPointerCancel={() => { if (st.current) clearTimeout(st.current.timer); st.current = null; set(0, true); }}
+        onPointerCancel={() => { if (st.current) { clearTimeout(st.current.timer); clearTimeout(st.current.pressTimer); } st.current = null; set(0, true); }}
         onContextMenu={(e) => { if (onLongPress) { e.preventDefault(); window.getSelection?.()?.removeAllRanges?.(); onLongPress(); } }}
         role={onTap ? 'button' : undefined} tabIndex={onTap ? 0 : undefined}
         onKeyDown={(e) => {

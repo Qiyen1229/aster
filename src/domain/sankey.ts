@@ -26,7 +26,7 @@ export interface SankeyModel {
 }
 
 /** 預設「必要支出」的主分類（其餘算非必要）；使用者可在圖表上自行調整 */
-export const DEFAULT_ESSENTIAL_MAIN_IDS = ['exp-food', 'exp-housing', 'exp-transport', 'exp-medical', 'exp-insurance', 'exp-tax', 'exp-education', 'exp-family'];
+export const DEFAULT_ESSENTIAL_MAIN_IDS = ['exp-food', 'exp-housing', 'exp-transport', 'exp-medical', 'exp-insurance', 'exp-tax', 'exp-education'];
 
 export interface SankeyOptions {
   essentialMainIds: ReadonlySet<string>;

@@ -397,7 +397,7 @@ export default function HomePage() {
           ) : items.length === 0 ? (
             <div className="day-empty-compact">這天尚無記帳紀錄，點下方「＋」新增</div>
           ) : (
-            <div className="day-ledger-list">
+            <div className="day-ledger-list" key={selected}>
               {items.map((it) => (
                 <LedgerRow key={it.id} item={it} cats={cats.map} accounts={accounts.map} tags={tags.map} />
               ))}

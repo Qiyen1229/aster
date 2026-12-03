@@ -1853,6 +1853,8 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 /* 間距只用 8／12／16 三級；字級只分三級：主數字、標題、說明 */
 .home-page { --gap-s: 8px; --gap-m: 12px; --gap-l: 16px; }
 .home-hero {
+  position: relative;
+  overflow: hidden;
   margin: 4px 0 var(--gap-m);
   padding: 14px 16px;
   border-radius: var(--radius);
@@ -1863,6 +1865,24 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
     var(--surface) 64%
   );
   box-shadow: var(--shadow);
+}
+.home-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms var(--ease);
+  background: radial-gradient(
+    220px circle at var(--touch-x, 50%) var(--touch-y, 50%),
+    color-mix(in srgb, var(--accent) 22%, transparent),
+    transparent 70%
+  );
+}
+.home-hero[data-touching='1']::after { opacity: 1; }
+.home-hero[data-touching='1'] {
+  transform: scale(0.988);
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--card-border));
 }
 .hero-label { font-size: 0.85rem; font-weight: 600; color: var(--text-2); letter-spacing: 0.01em; }
 .hero-amount { font-size: clamp(2.25rem, 10.5vw, 2.9rem); font-weight: 800; letter-spacing: -0.035em; line-height: 1.1; margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
@@ -2096,6 +2116,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 
 @media (prefers-reduced-motion: reduce) {
   .home-hero:hover,
+  .home-hero[data-touching='1'],
   .widget:hover,
   .home-inbox-banner:hover,
   .year-review-banner:hover,
@@ -2106,9 +2127,52 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
   .cal-pill:hover,
   .cal-grid-cell:hover,
   .tab:hover svg,
-  .swipe:not([data-active]):hover > .swipe-content {
+  .swipe:not([data-active]):hover > .swipe-content,
+  .swipe[data-pressing='1'] > .swipe-content,
+  .swipe[data-armed='1'] .swipe-action svg {
     transform: none !important;
   }
+  .home-hero[data-touching='1']::after { opacity: 0 !important; }
+  .day-ledger-list > .swipe { animation: none !important; }
+}
+
+/* ---------- 手機端觸控體感微動效 ---------- */
+.swipe[data-pressing='1'] > .swipe-content {
+  transform: scale(0.975);
+  box-shadow: 0 0 0 1px var(--accent-border);
+  transition: transform 180ms var(--ease), box-shadow 180ms var(--ease);
+}
+.swipe-action svg {
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.swipe[data-armed='1'] .swipe-action svg {
+  transform: scale(1.26);
+}
+@keyframes tx-stagger-in {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.day-ledger-list > .swipe {
+  animation: tx-stagger-in 220ms var(--ease) both;
+}
+.day-ledger-list > .swipe:nth-child(2) { animation-delay: 24ms; }
+.day-ledger-list > .swipe:nth-child(3) { animation-delay: 48ms; }
+.day-ledger-list > .swipe:nth-child(4) { animation-delay: 72ms; }
+.day-ledger-list > .swipe:nth-child(5) { animation-delay: 96ms; }
+.day-ledger-list > .swipe:nth-child(6) { animation-delay: 120ms; }
+.widget:active {
+  transform: scale(0.96);
+  border-color: var(--accent-border);
+}
+.home-inbox-banner:active,
+.year-review-banner:active,
+.day-stock-card:active {
+  transform: scale(0.98);
+  border-color: var(--accent-border);
+}
+.attn-row:active {
+  background: var(--surface-2);
+  transform: scale(0.99);
 }
 .selectable .check { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--text-3); flex: none; display: grid; place-items: center; }
 .selectable[aria-selected='true'] .check { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
@@ -3805,7 +3869,7 @@ html.voice-holding .sheet, html.voice-holding .sheet-backdrop { pointer-events: 
 .quota-note { margin: 4px 0 12px; font-size: 0.78rem; line-height: 1.5; color: var(--text-3); }
 
 /* 首頁小工具（橫向捲動卡片） */
-.widgets { display: flex; gap: 10px; overflow-x: auto; margin: 0 -16px 10px; padding: 2px 16px 6px; scroll-snap-type: x proximity; scroll-padding-inline: 16px; }
+.widgets { display: flex; gap: 10px; overflow-x: auto; margin: 0 -16px 10px; padding: 2px 16px 6px; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scroll-padding-inline: 16px; }
 .widgets-wrap { position: relative; }
 .widgets-nav { display: none; }
 /* 桌面（有滑鼠）：顯示可見的細捲軸與左右箭頭，不然右側被截斷時看不出還能橫滑 */

@@ -39,6 +39,25 @@ export function HomeHero({ selected, mode = 'ledger', pnlSummary }: Props) {
 
   const monthNum = Number(selected.slice(5, 7));
 
+  const setTouchCoords = (el: HTMLElement, clientX: number, clientY: number) => {
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty('--touch-x', `${clientX - rect.left}px`);
+    el.style.setProperty('--touch-y', `${clientY - rect.top}px`);
+    el.dataset.touching = '1';
+  };
+  const clearTouchCoords = (el: HTMLElement) => {
+    delete el.dataset.touching;
+  };
+  const heroTouchProps = {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => setTouchCoords(e.currentTarget, e.clientX, e.clientY),
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.currentTarget.dataset.touching === '1') setTouchCoords(e.currentTarget, e.clientX, e.clientY);
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLElement>) => clearTouchCoords(e.currentTarget),
+    onPointerCancel: (e: React.PointerEvent<HTMLElement>) => clearTouchCoords(e.currentTarget),
+    onPointerLeave: (e: React.PointerEvent<HTMLElement>) => clearTouchCoords(e.currentTarget),
+  };
+
   // 盈虧模式：某月股票損益
   if (mode === 'pnl') {
     const pnlCurrencies = pnlSummary?.currencies ?? [];
@@ -46,7 +65,7 @@ export function HomeHero({ selected, mode = 'ledger', pnlSummary }: Props) {
     const primary = hasPnl ? pnlCurrencies[0] : undefined;
 
     return (
-      <section className="home-hero pnl-hero" aria-label="本月股票損益概況">
+      <section className="home-hero pnl-hero" aria-label="本月股票損益概況" {...heroTouchProps}>
         <div className="hero-label">{monthNum} 月股票損益</div>
         <div className="hero-amount num">
           {!hasPnl ? (
@@ -98,7 +117,7 @@ export function HomeHero({ selected, mode = 'ledger', pnlSummary }: Props) {
   const t = data?.t;
   const label = `${Number(month.start.slice(5, 7))} 月支出`;
   return (
-    <section className="home-hero" aria-label="本月概況">
+    <section className="home-hero" aria-label="本月概況" {...heroTouchProps}>
       <div className="hero-label">{label}</div>
       <div className="hero-amount num">
         <Amount minor={t?.expense ?? 0} currency={base} tone="none" opts={{ decimals: 0 }} animate />

@@ -6,16 +6,17 @@ import { db } from './schema';
 import { markBaseline } from './sync-tracking';
 import { buildDefaultCategories } from './seed/categories';
 import { loadSettings } from './repo/settings';
-import { ensureOtherSubcategories } from './repo/categories';
+import { deleteOrArchiveCategory, ensureOtherSubcategories } from './repo/categories';
 
 export async function bootstrap() {
   await db.open();
   // 快速路徑：已完成初始化且分類表非空時，跳過讀寫交易以免啟動期與同步搶鎖
-  const [booted, catCount] = await Promise.all([
+  const [booted, familyCleaned, catCount] = await Promise.all([
     db.meta.get('seed:inc-salary-pocket'),
+    db.meta.get('migrate:remove-exp-family'),
     db.categories.count(),
   ]);
-  if (booted && catCount > 0) {
+  if (booted && familyCleaned && catCount > 0) {
     try {
       if (navigator.storage?.persist && !(await navigator.storage.persisted())) void navigator.storage.persist().catch(() => undefined);
     } catch { /* 不支援則略過 */ }
@@ -43,6 +44,13 @@ export async function bootstrap() {
   // 全新資料庫才補齊預設「其他」子分類，避免使用者刪除或封存後每次啟動又復活
   if (isFresh) {
     await ensureOtherSubcategories();
+  }
+  // 既有資料庫一次性清理已移除的預設「家庭」分類（無歷史紀錄直接刪除，有紀錄則封存）
+  if (!familyCleaned) {
+    if (await db.categories.get('exp-family')) {
+      await deleteOrArchiveCategory('exp-family');
+    }
+    await db.meta.put({ key: 'migrate:remove-exp-family', value: 1 });
   }
   // 要求瀏覽器將資料標記為「持久化」，降低 iOS／Safari 在空間不足時清除資料的機率
   try {

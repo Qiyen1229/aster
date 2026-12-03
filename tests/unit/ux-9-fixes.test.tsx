@@ -4,6 +4,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildDefaultCategories } from '@/db/seed/categories';
+import { bootstrap } from '@/db/bootstrap';
+import { db } from '@/db/schema';
 import { findDuplicate, INSTANT_SAME_ACCOUNT_MS } from '@/domain/dedupe';
 import { LedgerRow } from '@/features/ledger/LedgerRow';
 import { openWhatsNew, WhatsNewHost } from '@/features/whatsnew/WhatsNew';
@@ -192,5 +194,61 @@ describe('UX 與去重 9 項修正迴歸測試', () => {
     });
     const row = host!.querySelector('.tx-row');
     expect(row?.getAttribute('aria-label')).toBe('午餐，飲食，錢包，支出 120 元');
+  });
+
+  it('10. 既有資料庫啟動時會自動移除未使用的「家庭」分類並寫入遷移標記', async () => {
+    await db.open();
+    await db.categories.clear();
+    await db.meta.clear();
+    const now = Date.now();
+    await db.categories.bulkAdd([
+      {
+        id: 'exp-food',
+        kind: 'expense',
+        parentId: '',
+        name: '飲食',
+        icon: 'utensils',
+        color: '#f59e0b',
+        sort: 0,
+        archived: 0,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'exp-family',
+        kind: 'expense',
+        parentId: '',
+        name: '家庭',
+        icon: 'users',
+        color: '#60a5fa',
+        sort: 1,
+        archived: 0,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'exp-family-other',
+        kind: 'expense',
+        parentId: 'exp-family',
+        name: '其他',
+        icon: 'circle',
+        color: '#60a5fa',
+        sort: 0,
+        archived: 0,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+    await db.meta.put({ key: 'seed:inc-salary-pocket', value: 1 });
+
+    await bootstrap();
+
+    expect(await db.categories.get('exp-family')).toBeUndefined();
+    expect(await db.categories.get('exp-family-other')).toBeUndefined();
+    expect(await db.categories.get('exp-food')).toBeDefined();
+    expect(await db.meta.get('migrate:remove-exp-family')).toEqual({
+      key: 'migrate:remove-exp-family',
+      value: 1,
+    });
   });
 });
