@@ -1985,7 +1985,6 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 }
 .home-lower { overflow: hidden; }
 .home-lower:empty { display: none; }
-.home-lower::before { content: '快覽'; display: block; padding: 2px 6px 8px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; color: var(--text-3); }
 .home-lower .attn-card { margin: 0 0 10px; }
 .home-lower .attn-card:last-child { margin-bottom: 8px; }
 .day-ledger-list {
