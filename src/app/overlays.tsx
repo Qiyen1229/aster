@@ -90,9 +90,12 @@ export function ConfirmHost() {
 export function ActionSheetHost() {
   const actions = useUI((s) => s.actions);
   const close = useUI((s) => s.closeActions);
+  useEffect(() => {
+    if (actions) window.getSelection?.()?.removeAllRanges?.();
+  }, [actions]);
   return (
     <Sheet open={!!actions} onClose={close} title={actions?.title}>
-      <div className="list">
+      <div className="list action-sheet-list">
         {actions?.items.map((it) => (
           <button key={it.label} className={`row${it.danger ? ' danger' : ''}`}
             onClick={() => { close(); setTimeout(it.onSelect, 120); }}>

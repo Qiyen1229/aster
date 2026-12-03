@@ -122,7 +122,7 @@ export function SwipeRow({ children, onTap, onEdit, onDelete, onLongPress, disab
     clearTimeout(s.pressTimer);
     wrap.current?.removeAttribute('data-pressing');
     wrap.current?.removeAttribute('data-armed');
-    if (s.long) return;
+    if (s.long) { window.getSelection?.()?.removeAllRanges?.(); return; }
     if (s.mode === 'idle') { onTap?.(); return; }
     if (s.mode !== 'h') return;
     if (s.dx <= -THRESHOLD && onDelete) {

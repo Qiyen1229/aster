@@ -5,8 +5,8 @@
  * - 週曆 ⇄ 整月：容器高度用 WAAPI 平滑展開／收合，舊內容留一份「殘影」淡出、新內容從選取日那一列的位置滑開，像 iOS 行事曆。
  * - 微型小光點（•）採絕對定位鎖定底部基準線，藍點（支出）與紅點（收入）保證像素級水平置中。
  */
-import { useLayoutEffect, useMemo, useRef } from 'react';
-import { addDays, fromDateKey, monthGrid, todayKey, weekRange, type CalendarCell } from '@/domain/period';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { addDays, fromDateKey, monthGrid, todayKey, type CalendarCell } from '@/domain/period';
 import type { Totals } from '@/domain/ledger';
 import { currencyInfo } from '@/domain/money';
 import type { DayPnlResult, MonthPnlSummary } from '@/domain/invest/pnlCalendar';
@@ -15,6 +15,10 @@ import { haptic } from '@/services/haptics';
 import { Icon } from '@/ui/Icon';
 
 const SHORT_WEEK_LABELS = ['日', '一', '二', '三', '四', '五', '六'];
+
+function daysBetween(a: string, b: string): number {
+  return Math.round((fromDateKey(b).getTime() - fromDateKey(a).getTime()) / 86_400_000);
+}
 
 export function trimTrailingOutMonthRow(cells: CalendarCell[]): CalendarCell[] {
   if (cells.length >= 42 && cells.slice(35, 42).every((c) => !c.inMonth)) {
@@ -71,17 +75,89 @@ export function Calendar({
       : SHORT_WEEK_LABELS;
   }, [weekStart]);
 
-  // 週曆 3 頁：前一週、當週、下一週
-  const { prevWeekDays, currWeekDays, nextWeekDays } = useMemo(() => {
-    const { start: currStart } = weekRange(selected, weekStart);
-    const prevStart = addDays(currStart, -7);
-    const nextStart = addDays(currStart, 7);
-    return {
-      prevWeekDays: Array.from({ length: 7 }, (_, i) => addDays(prevStart, i)),
-      currWeekDays: Array.from({ length: 7 }, (_, i) => addDays(currStart, i)),
-      nextWeekDays: Array.from({ length: 7 }, (_, i) => addDays(nextStart, i)),
+  // 連續連結式週曆（以 weekAnchor 為中心前後各 30 天，共 61 天；滑近邊緣無縫延伸）
+  const [weekAnchor, setWeekAnchor] = useState(selected);
+  const weekScrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollRestoreRef = useRef<{ date: string; offsetInVp: number } | null>(null);
+  const didInitialCenter = useRef(false);
+
+  useLayoutEffect(() => {
+    if (Math.abs(daysBetween(weekAnchor, selected)) > 20) {
+      scrollRestoreRef.current = null;
+      didInitialCenter.current = false;
+      setWeekAnchor(selected);
+    }
+  }, [selected, weekAnchor]);
+
+  const weekRibbonDays = useMemo(
+    () => Array.from({ length: 61 }, (_, i) => addDays(weekAnchor, i - 30)),
+    [weekAnchor],
+  );
+
+  useLayoutEffect(() => {
+    if (!collapsed) {
+      didInitialCenter.current = false;
+      return;
+    }
+    const el = weekScrollRef.current;
+    if (!el) return;
+
+    if (scrollRestoreRef.current) {
+      const { date, offsetInVp } = scrollRestoreRef.current;
+      scrollRestoreRef.current = null;
+      const anchorPill = el.querySelector(`[data-date="${date}"]`) as HTMLElement | null;
+      if (anchorPill) {
+        el.scrollLeft = anchorPill.offsetLeft - offsetInVp;
+      }
+      return;
+    }
+
+    const pill = el.querySelector(`[data-date="${selected}"]`) as HTMLElement | null;
+    if (!pill) return;
+    const targetLeft = Math.max(0, pill.offsetLeft - (el.clientWidth - pill.offsetWidth) / 2);
+    if (!didInitialCenter.current) {
+      didInitialCenter.current = true;
+      el.scrollLeft = targetLeft;
+      return;
+    }
+    const pillLeft = pill.offsetLeft;
+    const pillRight = pillLeft + pill.offsetWidth;
+    const viewLeft = el.scrollLeft;
+    const viewRight = viewLeft + el.clientWidth;
+    if (pillLeft < viewLeft + 24 || pillRight > viewRight - 24) {
+      if (typeof el.scrollTo === 'function') {
+        el.scrollTo({ left: targetLeft, behavior: 'smooth' });
+      } else {
+        el.scrollLeft = targetLeft;
+      }
+    }
+  }, [collapsed, selected, weekAnchor]);
+
+  const handleWeekScroll = () => {
+    const el = weekScrollRef.current;
+    if (!el || scrollRestoreRef.current) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    if (maxScroll <= 0) return;
+    const nearLeft = el.scrollLeft < 200;
+    const nearRight = el.scrollLeft > maxScroll - 200;
+    if (!nearLeft && !nearRight) return;
+
+    const pills = el.querySelectorAll<HTMLElement>('.cal-pill[data-date]');
+    let anchorPill: HTMLElement | null = null;
+    for (const p of pills) {
+      if (p.offsetLeft + p.offsetWidth > el.scrollLeft) {
+        anchorPill = p;
+        break;
+      }
+    }
+    const anchorDate = anchorPill?.dataset.date;
+    if (!anchorPill || !anchorDate) return;
+    scrollRestoreRef.current = {
+      date: anchorDate,
+      offsetInVp: anchorPill.offsetLeft - el.scrollLeft,
     };
-  }, [selected, weekStart]);
+    setWeekAnchor((prev) => addDays(prev, nearLeft ? -21 : 21));
+  };
 
   // 月曆 3 頁：前一月、當月、下一月
   const { prevMonthCells, currMonthCells, nextMonthCells, prevLabel, currLabel, nextLabel } = useMemo(() => {
@@ -219,9 +295,9 @@ export function Calendar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collapsed]);
 
-  // 指標按下（滑鼠、觸控）
+  // 指標按下（滑鼠、觸控）：週曆模式使用原生橫向捲動，不攔截手勢
   const handlePointerDown = (e: React.PointerEvent) => {
-    if (isAnimating.current) return;
+    if (collapsed || isAnimating.current) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     dragStart.current = { x: e.clientX, y: e.clientY, time: performance.now() };
     last.current = { x: e.clientX, t: performance.now(), v: 0 };
@@ -230,7 +306,7 @@ export function Calendar({
 
   // 指標移動（直接更新 DOM transform，0 React 重新渲染）
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (!dragStart.current || isAnimating.current || !viewportRef.current || !trackRef.current) return;
+    if (collapsed || !dragStart.current || isAnimating.current || !viewportRef.current || !trackRef.current) return;
     const dx = e.clientX - dragStart.current.x;
     const dy = e.clientY - dragStart.current.y;
 
@@ -268,7 +344,7 @@ export function Calendar({
 
   // 指標放開：位移夠大或甩得夠快就換頁，否則彈回
   const handlePointerUp = (e: React.PointerEvent) => {
-    if (!dragStart.current || isAnimating.current) return;
+    if (collapsed || !dragStart.current || isAnimating.current) return;
     const dx = e.clientX - dragStart.current.x;
     const wasDrag = isDragging.current;
     const v = last.current.v; // px/ms，往右為正
@@ -295,7 +371,7 @@ export function Calendar({
   };
 
   const handlePointerCancel = (e: React.PointerEvent) => {
-    if (!dragStart.current || isAnimating.current) return;
+    if (collapsed || !dragStart.current || isAnimating.current) return;
     const wasDrag = isDragging.current;
     dragStart.current = null;
     isDragging.current = false;
@@ -309,7 +385,7 @@ export function Calendar({
 
   // 觸控板左右滑動（Mac 雙指水平捲動）
   const handleWheel = (e: React.WheelEvent) => {
-    if (isAnimating.current || isDragging.current) return;
+    if (collapsed || isAnimating.current || isDragging.current) return;
     if (Date.now() < wheelLock.current) return;
     if (Math.abs(e.deltaX) > 22 && Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.2) {
       wheelLock.current = Date.now() + 380;
@@ -317,10 +393,10 @@ export function Calendar({
     }
   };
 
-  // 繪製單週 7 天膠囊
+  // 繪製連續連結式週曆膠囊
   const renderWeekSlide = (days: string[], selDate: string) => (
     <div role="grid" aria-label="週曆">
-    <div className="cal-week-strip" role="row">
+    <div ref={weekScrollRef} className="cal-week-strip cal-week-scroll" role="row" onScroll={handleWeekScroll}>
       {days.map((k) => {
         const d = fromDateKey(k);
         const dayNum = d.getDate();
@@ -344,6 +420,7 @@ export function Calendar({
         return (
           <button
             key={k}
+            data-date={k}
             role="gridcell"
             className={`cal-pill ${mode === 'pnl' ? 'pnl-mode' : ''} ${(mode === 'pnl' ? !hasPnl : !has) ? 'cal-empty' : ''} ${isSelected ? 'selected' : ''} ${isToday ? 'today' : ''} ${isWeekend ? 'weekend' : ''} ${pnlTintClass}`}
             onClick={(e) => {
@@ -358,7 +435,9 @@ export function Calendar({
             aria-selected={isSelected}
             aria-label={`${k}${mode === 'pnl' ? (hasPnl ? '，有損益' : '') : has ? '，有紀錄' : ''}`}
           >
-            <span className="cal-pill-day">{SHORT_WEEK_LABELS[weekday]}</span>
+            <span className={dayNum === 1 ? 'cal-pill-day cal-pill-month-start' : 'cal-pill-day'}>
+              {dayNum === 1 ? `${d.getMonth() + 1}月` : SHORT_WEEK_LABELS[weekday]}
+            </span>
             <span className="cal-pill-num num">{dayNum}</span>
             {mode === 'ledger' ? (
               <span className="cal-pill-dots" aria-hidden="true">
@@ -555,23 +634,17 @@ export function Calendar({
         </div>
       )}
 
-      {/* 3 頁式 GPU 硬體加速視口 */}
+      {/* 週曆：連續橫向捲動；整月：3 頁式 GPU 硬體加速視口 */}
       <div ref={viewportRef} className="cal-viewport">
-        <div ref={trackRef} className="cal-track">
-          {collapsed ? (
-            <>
-              <div className="cal-slide" aria-hidden="true" {...({ inert: '' } as Record<string, unknown>)}>{renderWeekSlide(prevWeekDays, '')}</div>
-              <div className="cal-slide">{renderWeekSlide(currWeekDays, selected)}</div>
-              <div className="cal-slide" aria-hidden="true" {...({ inert: '' } as Record<string, unknown>)}>{renderWeekSlide(nextWeekDays, '')}</div>
-            </>
-          ) : (
-            <>
-              <div className="cal-slide" aria-hidden="true" {...({ inert: '' } as Record<string, unknown>)}>{renderMonthSlide(prevMonthCells, '', prevLabel)}</div>
-              <div className="cal-slide">{renderMonthSlide(currMonthCells, selected, currLabel)}</div>
-              <div className="cal-slide" aria-hidden="true" {...({ inert: '' } as Record<string, unknown>)}>{renderMonthSlide(nextMonthCells, '', nextLabel)}</div>
-            </>
-          )}
-        </div>
+        {collapsed ? (
+          renderWeekSlide(weekRibbonDays, selected)
+        ) : (
+          <div ref={trackRef} className="cal-track">
+            <div className="cal-slide" aria-hidden="true" {...({ inert: '' } as Record<string, unknown>)}>{renderMonthSlide(prevMonthCells, '', prevLabel)}</div>
+            <div className="cal-slide">{renderMonthSlide(currMonthCells, selected, currLabel)}</div>
+            <div className="cal-slide" aria-hidden="true" {...({ inert: '' } as Record<string, unknown>)}>{renderMonthSlide(nextMonthCells, '', nextLabel)}</div>
+          </div>
+        )}
       </div>
 
       {/* 控制列：左右切換箭頭 + 展開／收合開關 */}
@@ -580,7 +653,8 @@ export function Calendar({
           className="cal-nav-arrow-btn"
           onClick={(e) => {
             e.stopPropagation();
-            animateTo(-1);
+            if (collapsed) onWeekShift(-1);
+            else animateTo(-1);
           }}
           aria-label={collapsed ? '上一週' : '上一月'}
           title={collapsed ? '上一週' : '上一月'}
@@ -602,7 +676,8 @@ export function Calendar({
           className="cal-nav-arrow-btn"
           onClick={(e) => {
             e.stopPropagation();
-            animateTo(1);
+            if (collapsed) onWeekShift(1);
+            else animateTo(1);
           }}
           aria-label={collapsed ? '下一週' : '下一月'}
           title={collapsed ? '下一週' : '下一月'}

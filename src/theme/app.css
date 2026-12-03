@@ -1323,6 +1323,26 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
   gap: 6px;
   margin: 4px 0 6px;
 }
+.cal-week-scroll {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  margin: 4px -4px 6px;
+  padding: 2px 4px;
+}
+.cal-week-scroll .cal-pill {
+  flex: 0 0 calc((100% - 36px) / 7);
+  min-width: 48px;
+  scroll-snap-align: center;
+  touch-action: pan-x pan-y;
+}
+.cal-pill-month-start {
+  color: var(--accent-text);
+  font-weight: 700;
+}
 .cal-pill {
   position: relative;
   height: 66px;
@@ -1852,6 +1872,17 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 /* ---------- 首頁（簡潔版）：主角、當日標題、提醒卡、AI 小圓球 ---------- */
 /* 間距只用 8／12／16 三級；字級只分三級：主數字、標題、說明 */
 .home-page { --gap-s: 8px; --gap-m: 12px; --gap-l: 16px; }
+@property --hero-beam-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: -90deg;
+}
+@keyframes hero-beam-lap {
+  0%   { --hero-beam-angle: -90deg; opacity: 0; }
+  12%  { opacity: 1; }
+  82%  { opacity: 1; }
+  100% { --hero-beam-angle: 270deg; opacity: 0; }
+}
 .home-hero {
   position: relative;
   overflow: hidden;
@@ -1865,6 +1896,29 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
     var(--surface) 64%
   );
   box-shadow: var(--shadow);
+}
+.home-hero::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  z-index: 2;
+  background: conic-gradient(
+    from var(--hero-beam-angle),
+    transparent 0deg,
+    transparent 270deg,
+    color-mix(in srgb, var(--accent) 45%, transparent) 315deg,
+    #fff6dd 350deg,
+    var(--accent) 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  animation: hero-beam-lap 1.35s cubic-bezier(0.22, 1, 0.36, 1) 120ms 1 both;
 }
 .home-hero::after {
   content: '';
@@ -2133,6 +2187,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
     transform: none !important;
   }
   .home-hero[data-touching='1']::after { opacity: 0 !important; }
+  .home-hero::before { animation: none !important; opacity: 0 !important; }
   .day-ledger-list > .swipe { animation: none !important; }
 }
 
@@ -2208,6 +2263,11 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 .sheet-grab::before { content: ''; display: block; width: 38px; height: 5px; margin: 0 auto; border-radius: 3px; background: var(--surface-3); }
 .sheet-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 8px; }
 .sheet-head h2 { flex: 1; text-align: center; margin: 0; font-size: 1.05rem; font-weight: 600; }
+.sheet-head, .sheet-head *, .sheet-handle, .action-sheet-list, .action-sheet-list * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
 .sheet-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 16px; -webkit-overflow-scrolling: touch; }
 /* 系統鍵盤開啟時（app/viewport.ts 設定 --kb、--vvh、--vvt 與 .kb-open）：抽屜以視覺視口頂端錨定，貼齊鍵盤上緣、高度不超過可見範圍 */
 html:not(.is-desktop).kb-open .sheet-backdrop { inset: 0; }
