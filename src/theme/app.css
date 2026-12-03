@@ -1883,6 +1883,12 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
   82%  { opacity: 1; }
   100% { --hero-beam-angle: 270deg; opacity: 0; }
 }
+.home-hero,
+.home-hero * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
 .home-hero {
   position: relative;
   overflow: hidden;
