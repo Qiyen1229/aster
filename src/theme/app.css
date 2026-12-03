@@ -1959,6 +1959,15 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 }
 
 /* ---------- 帳目列 & 滑動操作 ---------- */
+.swipe, .swipe-content, .swipe-content *, .tx-row, .tx-row * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.swipe input, .swipe textarea, .swipe select {
+  -webkit-user-select: text;
+  user-select: text;
+}
 .tx-row { min-height: 64px; }
 .tx-amount { font-size: 1.05rem; font-weight: 600; }
 .swipe { position: relative; overflow: hidden; border-radius: var(--radius); margin-bottom: 8px; background: var(--surface-2); }

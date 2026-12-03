@@ -66,6 +66,7 @@ export function SwipeRow({ children, onTap, onEdit, onDelete, onLongPress, disab
     s.timer = window.setTimeout(() => {
       if (st.current?.mode === 'idle') {
         st.current.long = true;
+        window.getSelection?.()?.removeAllRanges?.();
         navigator.vibrate?.(10);
         onLongPress?.();
       }
@@ -119,7 +120,7 @@ export function SwipeRow({ children, onTap, onEdit, onDelete, onLongPress, disab
       {onDelete && <div className={`swipe-action right${action ? (action.tone ? ` ${action.tone}` : ' neutral') : ''}`} aria-hidden="true">{action?.label ?? '刪除'}<Icon name={action?.icon ?? 'trash'} /></div>}
       <div ref={ref} className="swipe-content" onPointerDown={down} onPointerMove={move} onPointerUp={up}
         onPointerCancel={() => { if (st.current) clearTimeout(st.current.timer); st.current = null; set(0, true); }}
-        onContextMenu={(e) => { if (onLongPress) { e.preventDefault(); onLongPress(); } }}
+        onContextMenu={(e) => { if (onLongPress) { e.preventDefault(); window.getSelection?.()?.removeAllRanges?.(); onLongPress(); } }}
         role={onTap ? 'button' : undefined} tabIndex={onTap ? 0 : undefined}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return;
