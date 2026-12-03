@@ -251,7 +251,7 @@ export function UpdatePrompt({ locked = false }: { locked?: boolean }) {
   }, [offlineReady]);
 
   if (locked || !updateFn || dismissed) return null;
-  return (
+  const banner = (
     <div className="banner" role="alert">
       <span>有新版本，點擊更新（更新後會跳出這次新增的功能說明）</span>
       <button type="button" className="btn small" disabled={updating} onClick={() => void handleUpdate()}>
@@ -262,6 +262,9 @@ export function UpdatePrompt({ locked = false }: { locked?: boolean }) {
       </button>
     </div>
   );
+  return typeof document !== 'undefined' && document.getElementById('root')
+    ? createPortal(banner, document.body)
+    : banner;
 }
 
 /** App 切到背景（App Switcher）時模糊畫面，避免金額外洩 */

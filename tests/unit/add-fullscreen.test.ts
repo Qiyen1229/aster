@@ -157,9 +157,9 @@ describe('全螢幕記帳畫布（AddSheet）', () => {
     const { buildTree } = await import('@/db/repo/categories');
     const { bootstrap } = await import('@/db/bootstrap');
 
-    // 全新資料庫預設種子：10 個支出大類別
+    // 全新資料庫預設種子：9 個支出大類別（移除家庭，讓 5×2 面板不裁切）
     await db.categories.bulkAdd(buildDefaultCategories());
-    expect(buildTree(await db.categories.toArray(), 'expense')).toHaveLength(10);
+    expect(buildTree(await db.categories.toArray(), 'expense')).toHaveLength(9);
 
     // 既有使用者的舊類別（如 exp-clothing）不會被 bootstrap 刪除或覆寫
     await db.categories.add({

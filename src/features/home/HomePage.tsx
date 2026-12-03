@@ -63,6 +63,16 @@ export default function HomePage() {
   const [monthOpen, setMonthOpen] = useState(false);
   const unread = useUnreadCount();
 
+  useEffect(() => {
+    const onScrollTop = () => {
+      window.scrollTo?.({ top: 0, behavior: 'smooth' });
+      const pageEl = document.querySelector<HTMLElement>('.page');
+      if (pageEl) pageEl.scrollTop = 0;
+    };
+    window.addEventListener('aster:home-scroll-top', onScrollTop);
+    return () => window.removeEventListener('aster:home-scroll-top', onScrollTop);
+  }, []);
+
   // 下拉刷新（Pull-to-Refresh）：共用 hook
   const { armed, refreshing, indicatorRef, bind: ptrBind } = usePullToRefresh(() =>
     Promise.allSettled([syncNow(), refreshRates(baseCurrency), import('@/services/inbox').then((m) => m.refreshInbox())]),
@@ -385,12 +395,7 @@ export default function HomePage() {
           {!items || cats.loading || accounts.loading ? (
             <SkeletonRows n={3} />
           ) : items.length === 0 ? (
-            <EmptyState
-              emoji=""
-              title="這天尚無記帳紀錄"
-              text="點下方「＋」或下方按鈕新增記帳。"
-              action={<button className="btn tinted small" onClick={() => openAdd({ date: selected })}>記一筆</button>}
-            />
+            <div className="day-empty-compact">這天尚無記帳紀錄，點下方「＋」新增</div>
           ) : (
             <div className="day-ledger-list">
               {items.map((it) => (

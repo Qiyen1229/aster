@@ -132,6 +132,9 @@ export function shopSimilar(a: string, b: string, aliases?: Record<string, strin
   return bigramDice(x, y) >= 0.58;
 }
 
+/** 兩筆同帳戶通知在 5 秒內送達（跨管道如 LINE／銀行 App／簡訊同時推播）視為同一筆交易 */
+export const INSTANT_SAME_ACCOUNT_MS = 5_000;
+
 /** 在已有的帳目裡找最像的一筆；沒有就回傳 null */
 export function findDuplicate(probe: DupProbe, existing: DupCandidate[], opts?: FindDupOptions): DupHit | null {
   let best: { hit: DupHit; rank: number } | null = null;
@@ -142,39 +145,47 @@ export function findDuplicate(probe: DupProbe, existing: DupCandidate[], opts?: 
 
   for (const c of existing) {
     if (c.currency !== probe.currency) continue;
+    const exactEvent = Boolean(probe.sourceEventId && c.sourceEventId && probe.sourceEventId === c.sourceEventId);
+    const gap = dayGap(c.date, probe.date);
+    if (!exactEvent && gap > maxGap) continue;
+
+    const sameSource = Boolean(probe.source && c.source && probe.source === c.source);
+    const sameAcc = !!probe.accountId && c.accountId === probe.accountId;
+    const timeDiff = probe.eventAt !== undefined && c.eventAt !== undefined
+      ? Math.abs(probe.eventAt - c.eventAt)
+      : null;
+
     const exactAmt = c.amountMinor === probe.amountMinor;
     const diffRatio = c.amountMinor > 0 ? Math.abs(c.amountMinor - probe.amountMinor) / c.amountMinor : 1;
     const nearAmt = allowFee && !exactAmt && diffRatio <= OVERSEAS_FEE_MAX_RATIO;
     if (!exactAmt && !nearAmt) continue;
 
-    const exactEvent = Boolean(probe.sourceEventId && c.sourceEventId && probe.sourceEventId === c.sourceEventId);
-    const gap = dayGap(c.date, probe.date);
-    if (!exactEvent && gap > maxGap) continue;
-
+    const genericBankNotice = (s: string) => {
+      const cleaned = normalizeShopWithAliases(s, opts?.aliases)
+        .replace(/(?:linepay|line錢包|街口支付|街口|全支付|applepay|國泰世華|國泰|中國信託|中信|玉山銀行|玉山|台新銀行|台新|台北富邦|富邦銀行|富邦|永豐銀行|永豐|聯邦銀行|簽帳金融卡|金融卡|信用卡|刷卡|消費|付款|通知)/gi, '');
+      return cleaned.length < 2;
+    };
     const sameShop = shopSimilar(c.text, probe.text, opts?.aliases);
+    const instantSameAccount = sameAcc
+      && !sameSource
+      && exactAmt
+      && gap === 0
+      && timeDiff !== null
+      && timeDiff <= INSTANT_SAME_ACCOUNT_MS
+      && (sameShop || genericBankNotice(probe.text) || genericBankNotice(c.text));
     if (nearAmt && !sameShop) continue; // 有差額（如海外手續費）必須店名相近才比對，避免誤判
 
-    const sameSource = Boolean(probe.source && c.source && probe.source === c.source);
-    const withinRetry = probe.eventAt !== undefined && c.eventAt !== undefined
-      && Math.abs(probe.eventAt - c.eventAt) <= RETRY_WINDOW_MS;
-    const timeDiff = probe.eventAt !== undefined && c.eventAt !== undefined
-      ? Math.abs(probe.eventAt - c.eventAt)
-      : null;
+    const withinRetry = timeDiff !== null && timeDiff <= RETRY_WINDOW_MS;
     // 僅當兩筆事件時間落於同一天（相差 30 分鐘～24 小時）才視為同日兩筆獨立消費
     const farApartInTime = timeDiff !== null && timeDiff > DISTINCT_TX_GAP_MS && timeDiff < 86_400_000;
     const sameSourceOutsideRetry = sameSource && !exactEvent && !withinRetry;
-    const sameAcc = !!probe.accountId && c.accountId === probe.accountId;
 
-    const genericBankNotice = (s: string) => {
-      const cleaned = normalizeShopWithAliases(s, opts?.aliases)
-        .replace(/(?:簽帳金融卡|金融卡|信用卡|刷卡|消費|付款|通知)/g, '');
-      return cleaned.length < 2;
-    };
     const withinCrossChannel = timeDiff !== null && timeDiff <= 5 * 60_000;
     const crossChannelGenericMatch = !sameSource && withinCrossChannel && sameAcc && (genericBankNotice(probe.text) || genericBankNotice(c.text));
 
     const strong =
       exactEvent ||
+      instantSameAccount ||
       (exactAmt &&
         !sameSourceOutsideRetry &&
         !farApartInTime &&
@@ -185,6 +196,7 @@ export function findDuplicate(probe: DupProbe, existing: DupCandidate[], opts?: 
 
     const rank =
       (exactEvent ? 8 : 0) +
+      (instantSameAccount ? 6 : 0) +
       (strong ? 4 : 0) +
       (exactAmt ? 2 : 0) +
       (sameShop ? 2 : 0) +

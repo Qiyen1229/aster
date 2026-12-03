@@ -68,6 +68,7 @@ export function WhatsNewHost() {
   const [state, setState] = useState<{ seen: string; items: WhatsNewItem[] } | null>(null);
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
+  const [showAll, setShowAll] = useState(false);
 
   const manualSeq = useWhatsNewStore((s) => s.manualSeq);
   const manualItems = useWhatsNewStore((s) => s.manualItems);
@@ -91,9 +92,10 @@ export function WhatsNewHost() {
     if (!items.length) return;
     setState({ seen: '', items });
     setPage(0);
+    setShowAll(false);
     setOpen(true);
     requestAnimationFrame(() => {
-      sliderRef.current?.scrollTo({ left: 0, behavior: 'instant' });
+      sliderRef.current?.scrollTo?.({ left: 0, behavior: 'instant' });
     });
   }, [manualSeq, manualItems]);
 
@@ -124,6 +126,7 @@ export function WhatsNewHost() {
     if (plan) {
       setState(plan);
       setPage(0);
+      setShowAll(false);
       const t = setTimeout(() => setOpen(true), 900);
       return () => clearTimeout(t);
     } // 等主畫面出來再跳，不搶開啟的瞬間
@@ -162,7 +165,10 @@ export function WhatsNewHost() {
     return () => el.removeEventListener('touchmove', onTouchMove);
   }, [open]);
 
-  const n = state?.items.length ?? 0;
+  const allItems = state?.items ?? [];
+  const visibleItems = showAll || allItems.length <= 3 ? allItems : allItems.slice(-3);
+  const hasMoreUpdates = !showAll && allItems.length > 3;
+  const n = visibleItems.length;
   const isLast = page >= n - 1;
 
   const goToPage = useCallback((idx: number) => {
@@ -259,7 +265,7 @@ export function WhatsNewHost() {
           onScroll={onScroll}
         >
           <div className="whatsnew-slides">
-            {state.items.map((f, i) => (
+            {visibleItems.map((f, i) => (
               <article key={`${f.version}-${f.title}-${i}`} className="whatsnew-slide">
                 <div className="whatsnew-card">
                   <header>
@@ -279,7 +285,7 @@ export function WhatsNewHost() {
 
         {n > 1 && (
           <div className="whatsnew-dots" role="tablist" aria-label="切換功能">
-            {state.items.map((f, i) => (
+            {visibleItems.map((f, i) => (
               <button
                 key={`${f.title}-${i}`}
                 role="tab"
@@ -290,6 +296,22 @@ export function WhatsNewHost() {
               />
             ))}
           </div>
+        )}
+
+        {hasMoreUpdates && (
+          <button
+            type="button"
+            className="whatsnew-all-btn"
+            onClick={() => {
+              setShowAll(true);
+              setPage(0);
+              requestAnimationFrame(() => {
+                sliderRef.current?.scrollTo?.({ left: 0, behavior: 'instant' });
+              });
+            }}
+          >
+            查看全部更新（共 {allItems.length} 項）
+          </button>
         )}
 
         <div className={`whatsnew-actions${n <= 1 ? ' single' : ''}`}>

@@ -1913,6 +1913,21 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
   display: flex;
   flex-direction: column;
 }
+.day-empty-compact {
+  padding: 16px 12px;
+  text-align: center;
+  font-size: var(--fs-sub);
+  color: var(--text-3);
+}
+.whatsnew-all-btn {
+  display: block;
+  margin: 0 auto 8px;
+  padding: 4px 10px;
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--accent-text);
+  background: transparent;
+}
 
 /* ---------- 帳目列 & 滑動操作 ---------- */
 .tx-row { min-height: 64px; }
@@ -2106,7 +2121,7 @@ html:not(.is-desktop).kb-open .dlg-wrap {
 .add-amount .expr { font-size: 0.85rem; color: var(--text-2); min-height: 1.2em; text-align: right; }
 .add-amount .value { font-size: min(2.3rem, 10vw); font-weight: 700; text-align: right; line-height: 1.1; word-break: break-all; }
 .cur-btn { height: 32px; padding: 0 10px; border-radius: var(--radius-s); background: var(--surface-2); font-size: 0.85rem; font-weight: 600; flex: none; }
-.cat-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px 4px; margin: 0 -4px; max-height: min(30dvh, 220px); overflow-y: auto; overscroll-behavior: contain; }
+.cat-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px 4px; margin: 0 -4px; max-height: min(32dvh, 224px); overflow-y: auto; overscroll-behavior: contain; }
 .cat-cell { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; border-radius: 12px; font-size: 0.72rem; color: var(--text-2); min-height: 64px; }
 .cat-cell[aria-pressed='true'] { color: var(--text); background: var(--accent-soft); }
 .cat-cell[aria-pressed='true'] .cat-icon { box-shadow: 0 0 0 2px var(--accent); }

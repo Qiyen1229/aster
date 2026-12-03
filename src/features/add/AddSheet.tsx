@@ -26,7 +26,7 @@ import { useAccounts, useCategories, useProjects, useTags } from '@/app/hooks';
 import { lockBodyScroll } from '@/app/viewport';
 import { useSettings } from '@/stores/settings';
 import { askConfirm, snackUndo, useUI, type AddMode } from '@/stores/ui';
-import { confirmDeleteById } from '../ledger/deleteGuard';
+import { deleteWarning, withTransferBase } from '../ledger/deleteGuard';
 import { Sheet } from '@/ui/Sheet';
 import { activateModalFocus } from '@/ui/focusTrap';
 import { EmptyState, Segmented, Switch } from '@/ui/controls';
@@ -402,11 +402,19 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
   };
   requestCloseRef.current = requestClose;
   const handleDelete = async () => {
-    if (!(await confirmDeleteById(editTxId ? 'tx' : 'transfer', (editTxId ?? editTransferId)!))) return;
+    const kind = editTxId ? 'tx' : 'transfer';
+    const id = (editTxId ?? editTransferId)!;
+    const row = kind === 'tx' ? await db.transactions.get(id) : await db.transfers.get(id);
+    const warn = row
+      ? deleteWarning(await withTransferBase(kind === 'tx' ? { tx: row as import('@/db/types').Transaction } : { tr: row as import('@/db/types').Transfer }))
+      : null;
+    const message = warn ? `${warn}\n刪除後可以在提示上按「復原」。` : '刪除後可以在提示上按「復原」。';
+    if (!(await askConfirm({ title: '確定要刪除這筆帳目嗎？', message, confirmText: '刪除', danger: true }))) return;
     try {
       if (editTxId) { await deleteTransactions([editTxId]); snackUndo('已刪除', () => restoreTransactions([editTxId])); }
       if (editTransferId) { await deleteTransfers([editTransferId]); snackUndo('已刪除轉帳', () => restoreTransfers([editTransferId])); }
       saved.current = true;
+      window.dispatchEvent(new CustomEvent('aster:home-scroll-top'));
       onClose();
     } catch (e) { useUI.getState().showSnack({ text: (e as Error).message }); }
   };
@@ -639,6 +647,7 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
         saved.current = true;
         haptic('success');
         if (editing) useUI.getState().showSnack({ text: '已更新' });
+        window.dispatchEvent(new CustomEvent('aster:home-scroll-top'));
         onClose();
       }
     } catch (e) {

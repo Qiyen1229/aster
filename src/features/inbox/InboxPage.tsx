@@ -25,6 +25,7 @@ import { saveSetting } from '@/db/repo/settings';
 import { aiEnabledLocally, aiParseText } from '@/services/ai';
 import { fallbackAccount, resolveDraft } from '@/services/quickentry';
 import { snackUndo, useUI, askInput } from '@/stores/ui';
+import { AUTH_ENABLED } from '@/stores/auth';
 import { useSettings } from '@/stores/settings';
 import { EmptyState, SkeletonRows } from '@/ui/controls';
 import { CustomSelect } from '@/ui/form';
@@ -97,6 +98,11 @@ export default function InboxPage() {
 
   const selfReloadingRef = useRef(false);
   const reload = useCallback(async () => {
+    if (!AUTH_ENABLED) {
+      setEntries([]);
+      setLoadError('');
+      return;
+    }
     selfReloadingRef.current = true;
     try {
       const loaded = await loadInbox();
@@ -678,7 +684,14 @@ export default function InboxPage() {
               <p style={{ margin: '0 0 8px' }}>收件匣暫時讀不到：{loadError}</p>
               <button type="button" className="btn-primary" onClick={() => void reload()}>重試</button>
             </div>
-          ) : entries === null ? <SkeletonRows n={2} /> : (entries.length === 0 && fcCount === 0) ? (
+          ) : entries === null ? <SkeletonRows n={2} /> : (!AUTH_ENABLED && fcCount === 0) ? (
+            <EmptyState
+              emoji="📥"
+              title="收件匣需要啟用帳號與自動記帳"
+              text="目前為本機離線模式。啟用帳號同步或設定自動記帳捷徑後，消費通知會自動送到這裡。"
+              action={<button type="button" className="btn tinted small" onClick={() => navigate('/settings/shortcuts')}>設定自動記帳</button>}
+            />
+          ) : (entries.length === 0 && fcCount === 0) ? (
             <EmptyState emoji="" title="收件匣是空的" text="消費通知與預計扣款會出現在這裡等待核對。" />
           ) : (
             <>

@@ -36,10 +36,6 @@ const EXPENSE: Main[] = [
   ['subscription', '訂閱', '🔁', '#30D158', [
     ['video', '影音串流', '📺'], ['musicsub', '音樂串流', '🎧'], ['cloud', '雲端軟體', '☁️'], ['membership', '會員', '🎫'],
   ]],
-  ['family', '家庭', '👨‍👩‍👧', '#FFB340', [
-    ['parents', '孝親', '👴'], ['kids', '育兒', '🍼'], ['gift', '禮物', '🎁'], ['redenvelope', '紅白包', '🧧'],
-    ['treat', '請客', '🍽️'], ['donation', '捐款', '🤲'], ['petfood', '飼料', '🦴'], ['vet', '獸醫', '💉'], ['petgoods', '用品', '🧸'],
-  ]],
   ['tax', '稅費', '🏛️', '#8E8E93', [
     ['incometax', '所得稅', '🧮'], ['housetax', '房屋地價稅', '🏘️'], ['cartax', '牌照燃料稅', '🚘'],
     ['bankfee', '銀行手續費', '🏦'], ['stock_fee', '交易手續費', '🧾'],

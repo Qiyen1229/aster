@@ -40,7 +40,7 @@ function LedgerRowImpl({ item, cats, accounts, tags, showDate, selectMode, selec
   const { editTx, editTransfer, showActions, openAdd } = useUI.getState();
   const edit = () => (item.kind === 'tx' ? editTx(item.id) : editTransfer(item.id));
 
-  let icon: string, color: string, title: string, sub: string, amount: number, currency: string, tone: 'pos' | 'neg' | 'none';
+  let icon: string, color: string, title: string, sub: string, amount: number, currency: string, tone: 'pos' | 'neg' | 'none', ariaLabel: string;
   let tagIds: string[] = [];
   if (item.kind === 'tx') {
     const t = item.tx;
@@ -54,6 +54,11 @@ function LedgerRowImpl({ item, cats, accounts, tags, showDate, selectMode, selec
     currency = t.currency;
     tone = t.type === 'income' ? 'pos' : t.type === 'adjust' ? 'none' : 'neg';
     tagIds = t.tagIds;
+    const parentCat = c?.parentId ? cats.get(c.parentId)?.name : undefined;
+    const catPart = c ? (parentCat && title === c.name ? parentCat : title === c.name ? '' : c.name) : '';
+    const kindWord = t.type === 'income' ? '收入' : t.type === 'adjust' ? '調整' : '支出';
+    const amtText = `${fromMinor(Math.abs(t.amountMinor), t.currency).toString()} ${t.currency === 'TWD' ? '元' : t.currency}`;
+    ariaLabel = [title, catPart, acc?.name, `${kindWord} ${amtText}`].filter(Boolean).join('，');
   } else {
     const tr = item.tr;
     const from = accounts.get(tr.fromAccountId);
@@ -66,6 +71,8 @@ function LedgerRowImpl({ item, cats, accounts, tags, showDate, selectMode, selec
     currency = from?.currency ?? 'TWD';
     tone = 'none';
     tagIds = tr.tagIds;
+    const amtText = `${fromMinor(tr.fromAmountMinor, currency).toString()} ${currency === 'TWD' ? '元' : currency}`;
+    ariaLabel = [title, `${from?.name ?? '?'} 轉至 ${to?.name ?? '?'}`, amtText].filter(Boolean).join('，');
   }
 
   const longPress = () => showActions(title, [
@@ -95,7 +102,7 @@ function LedgerRowImpl({ item, cats, accounts, tags, showDate, selectMode, selec
   ]);
 
   const body = (
-    <div className={`row tx-row${selectMode ? ' selectable' : ''}`} aria-selected={selectMode ? selected : undefined}>
+    <div className={`row tx-row${selectMode ? ' selectable' : ''}`} aria-label={ariaLabel} aria-selected={selectMode ? selected : undefined}>
       {selectMode && <span className="check" aria-hidden="true">{selected && <Icon name="check" size={14} stroke={3} />}</span>}
       <span className="cat-icon" style={{ ['--c' as string]: color }} aria-hidden="true"><CatIcon icon={icon} /></span>
       <div className="row-main">
