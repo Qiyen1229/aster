@@ -380,9 +380,12 @@ describe('InboxPage & HomeInbox 1-tap settle UI', () => {
         React.createElement(MemoryRouter, null, React.createElement(InboxPage)),
       );
     });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
+    for (let i = 0; i < 20; i++) {
+      if (host.querySelectorAll('button').length > 0 && Array.from(host.querySelectorAll('button')).some((b) => b.textContent?.trim() === '沖銷 小明')) break;
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 25));
+      });
+    }
 
     expect(host.textContent).toContain('疑為朋友還款：小明 $450');
     const settleBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('沖銷 小明 應收'));
@@ -419,9 +422,12 @@ describe('InboxPage & HomeInbox 1-tap settle UI', () => {
         React.createElement(MemoryRouter, null, React.createElement(HomeInbox)),
       );
     });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
+    for (let i = 0; i < 20; i++) {
+      if (host.querySelectorAll('button').length > 0 && Array.from(host.querySelectorAll('button')).some((b) => b.textContent?.trim() === '沖銷 小明')) break;
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 25));
+      });
+    }
     expect(host.textContent).toContain('收件匣有 1 筆待處理');
     expect(host.textContent).toContain('1 筆需注意');
 
@@ -430,9 +436,12 @@ describe('InboxPage & HomeInbox 1-tap settle UI', () => {
         React.createElement(MemoryRouter, null, React.createElement(InboxPage)),
       );
     });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
+    for (let i = 0; i < 20; i++) {
+      if (host.querySelectorAll('button').length > 0 && Array.from(host.querySelectorAll('button')).some((b) => b.textContent?.trim() === '沖銷 小明')) break;
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 25));
+      });
+    }
 
     const btn1 = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '沖銷 小明');
     const btn2 = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === '沖銷 小華');

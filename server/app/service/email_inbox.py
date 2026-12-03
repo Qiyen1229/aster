@@ -7,10 +7,10 @@ import imaplib
 import logging
 import os
 import re
-from datetime import timedelta
+from datetime import timedelta, timezone
 from email.header import decode_header
 from email.message import Message
-from email.utils import parseaddr
+from email.utils import parseaddr, parsedate_to_datetime
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
@@ -104,6 +104,19 @@ def _extract_uidvalidity(imap: imaplib.IMAP4_SSL) -> str:
     return ""
 
 
+def _email_occurred_date(msg: Message, fallback_now) -> str:
+    raw_date = msg.get("Date")
+    if raw_date:
+        try:
+            dt = parsedate_to_datetime(raw_date)
+            if dt.tzinfo is not None:
+                dt = dt.astimezone(timezone(timedelta(hours=8)))
+            return dt.strftime("%Y-%m-%d")
+        except Exception:
+            pass
+    return fallback_now.strftime("%Y-%m-%d")
+
+
 def _email_dedupe_key(parsed: Message, folder: str, uidvalidity: str, uid: bytes, sender: str, subject: str, body: str) -> str:
     msg_id = (parsed.get("Message-ID") or "").strip()
     if msg_id:
@@ -195,7 +208,7 @@ def poll_imap_once(db: Session) -> int:
                 item = InboxItem(
                     user_id=user.id, token_id=None, source="email",
                     text=combined, amount="", merchant="", card=sender[:60],
-                    occurred=now.strftime("%Y-%m-%d"), source_event_id=dedupe_key,
+                    occurred=_email_occurred_date(parsed, now), source_event_id=dedupe_key,
                 )
                 db.add(item)
                 db.flush()

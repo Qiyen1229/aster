@@ -147,7 +147,21 @@ export async function commitManualEntry(sourceId: string | undefined, save: () =
   return db.transaction('rw', [db.transactions, db.transfers, db.accounts, db.attachments, db.debts, db.people, db.durables, db.rules, db.meta, db.settings, db.exchange_rates, db.categories, db.stock_trades, db.wishes], async () => {
     const key = sourceId ? `booked:${sourceId}` : undefined;
     const rowId = sourceId ? `${sourceId}-0` : undefined;
-    if (key && (await db.meta.get(key) || await db.transactions.get(rowId!) || await db.transfers.get(rowId!) || await db.debts.get(rowId!))) return false;
+    if (key) {
+      const [metaRow, txRow, trRow, debtRow] = await Promise.all([
+        db.meta.get(key),
+        db.transactions.get(rowId!),
+        db.transfers.get(rowId!),
+        db.debts.get(rowId!),
+      ]);
+      const hasLiveRow = Boolean(
+        metaRow
+        || (txRow && !txRow.deletedAt)
+        || (trRow && !trRow.deletedAt)
+        || (debtRow && !debtRow.deletedAt),
+      );
+      if (hasLiveRow) return false;
+    }
     await save();
     if (key) await db.meta.put({ key, value: true });
     return true;
@@ -213,7 +227,10 @@ export async function bookDrafts(list: ResolvedDraft[], opts: { sourceId?: strin
     if (receiptKey && await db.meta.get(receiptKey)) return;
     for (const p of prepared) {
       if (p.kind === 'installment') { installmentsToAdd.push(p); continue; }
-      if (p.input.id && (await db.transactions.get(p.input.id) || await db.transfers.get(p.input.id))) continue;
+      if (p.input.id) {
+        const [exTx, exTr] = await Promise.all([db.transactions.get(p.input.id), db.transfers.get(p.input.id)]);
+        if ((exTx && !exTx.deletedAt) || (exTr && !exTr.deletedAt)) continue;
+      }
       const ids = p.kind === 'tx' ? [p.input.accountId] : [p.input.fromAccountId, p.input.toAccountId];
       for (const aid of ids) {
         const acc = await db.accounts.get(aid);
@@ -228,6 +245,10 @@ export async function bookDrafts(list: ResolvedDraft[], opts: { sourceId?: strin
   if (installmentsToAdd.length) {
     const { addInstallment } = await import('@/db/repo/plan');
     for (const p of installmentsToAdd) {
+      if (p.input.id) {
+        const exInst = await db.installments.get(p.input.id);
+        if (exInst && !exInst.deletedAt) continue;
+      }
       const instId = await addInstallment(p.input);
       const inst = await db.installments.get(instId);
       for (const s of inst?.schedule ?? []) {

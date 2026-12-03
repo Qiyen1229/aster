@@ -194,9 +194,14 @@ export async function saveRecurring(input: RecurringInput, id?: string): Promise
     const old = await db.recurring_rules.get(id);
     if (!old) throw new Error('規則不存在');
     const ruleChanged = JSON.stringify(old.rule) !== JSON.stringify(input.rule) || old.startDate !== input.startDate;
-    const nextDue = ruleChanged
-      ? (input.startDate > today ? input.startDate : nextAfter(input.rule, input.startDate, old.nextDue < today ? today : old.nextDue) ?? old.nextDue)
-      : old.nextDue;
+    let nextDue = old.nextDue;
+    if (ruleChanged) {
+      if (input.startDate > today || (old.doneCount === 0 && input.startDate >= today)) {
+        nextDue = input.startDate;
+      } else {
+        nextDue = nextAfter(input.rule, input.startDate, old.nextDue < today ? today : old.nextDue) ?? old.nextDue;
+      }
+    }
     await db.recurring_rules.update(id, { ...input, nextDue, updatedAt: now() });
     return id;
   }

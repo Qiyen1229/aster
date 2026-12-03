@@ -109,7 +109,7 @@ export function parseEinvoiceCsv(text: string): Invoice[] {
 }
 
 /** 發票是否作廢／折讓（不入帳） */
-export const isVoided = (inv: Invoice) => /作廢|註銷|退回/.test(inv.status);
+export const isVoided = (inv: Invoice) => /作廢|註銷|退回|折讓/.test(inv.status);
 
 /** 給記帳用的簡短備註：前 3 個品名 */
 export function invoiceNote(inv: Invoice): string {

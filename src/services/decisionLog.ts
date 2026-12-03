@@ -156,8 +156,10 @@ export function computeRuleConfidence(
     stats.editedAccount +
     stats.editedAmount +
     stats.rejected;
-  const effectiveShown = Math.max(stats.shown, feedbackTotal);
-  const rawScore = (stats.cleanAccepted + 2) / (effectiveShown + 4);
+  const unconfirmedAuto = Math.max(0, stats.autoBooked - feedbackTotal);
+  const positive = stats.cleanAccepted + unconfirmedAuto;
+  const effectiveShown = Math.max(stats.shown, feedbackTotal, stats.autoBooked);
+  const rawScore = (positive + 2) / (effectiveShown + 4);
 
   let score = rawScore;
   if (stats.lastMatchedAt !== undefined && now > stats.lastMatchedAt) {
@@ -218,7 +220,7 @@ export async function recordRuleExposure(
     if (opts.shown) stats.shown += 1;
     if (opts.autoBooked) stats.autoBooked += 1;
     stats.lastMatchedAt = Math.max(stats.lastMatchedAt ?? 0, ts);
-    await db.rules.put({ ...rule, stats, updatedAt: ts });
+    await db.rules.put({ ...rule, stats });
     changed = true;
   });
   if (changed) invalidateAutocat();
@@ -239,9 +241,17 @@ export async function recordFeedback(input: RecordFeedbackInput): Promise<Record
       const decision = await db.auto_decisions.get(input.decisionId);
       if (input.signalType === 'edit_field' && input.field === 'account') {
         ruleId = decision?.matchedAccountRuleId;
+      } else if (input.signalType === 'edit_field' && input.field === 'category') {
+        if (decision?.matchedRuleId) {
+          const catRule = await db.rules.get(decision.matchedRuleId);
+          if (catRule?.categoryId) ruleId = decision.matchedRuleId;
+        }
       } else if (decision?.matchedRuleId) {
         ruleId = decision.matchedRuleId;
       }
+    } else if (ruleId && input.signalType === 'edit_field' && input.field === 'category') {
+      const catRule = await db.rules.get(ruleId);
+      if (!catRule?.categoryId) ruleId = undefined;
     }
 
     const signal: FeedbackSignal = {

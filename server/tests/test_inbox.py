@@ -325,3 +325,18 @@ def test_audit_fixes_promo_email_multiline_and_retry_window() -> None:
 
     # C6: retry dedupe window shortened to 90s
     assert RETRY_DEDUPE_WINDOW == timedelta(seconds=90)
+
+
+def test_email_occurred_date_parses_rfc2822_date_header() -> None:
+    from datetime import datetime, timezone
+    from email.message import EmailMessage
+    from app.service.email_inbox import _email_occurred_date
+
+    fallback = datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc)
+    msg = EmailMessage()
+    # 2026-11-28 23:30 UTC -> 2026-11-29 07:30 +08:00
+    msg["Date"] = "Sat, 28 Nov 2026 23:30:00 +0000"
+    assert _email_occurred_date(msg, fallback) == "2026-11-29"
+
+    msg_empty = EmailMessage()
+    assert _email_occurred_date(msg_empty, fallback) == "2026-12-03"

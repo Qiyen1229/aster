@@ -79,6 +79,7 @@ export const useAuth = create<AuthState>((set, get) => ({
         } else {
         saveSession(null);
         clearAuthTokens();
+        void import('@/services/inbox').then((m) => m.clearNativeHookCredentials()).catch(() => undefined);
         void import('@/services/sync').then((m) => m.stopSync()).catch(() => undefined);
         set({ status: 'anon', user: null });
       }
@@ -88,6 +89,9 @@ export const useAuth = create<AuthState>((set, get) => ({
   login: async (identifier, password, totp) => {
     const user = await api<AuthUser>('/auth/login', { method: 'POST', body: { identifier, password, ...(totp ? { totp } : {}) } });
     const prev = cachedSession();
+    if (prev && prev.id !== user.id) {
+      void import('@/services/inbox').then((m) => m.clearNativeHookCredentials()).catch(() => undefined);
+    }
     saveSession(user);
     // 換人登入：重新載入以確保切換到新使用者的資料庫與設定
     if (prev && prev.id !== user.id && get().status !== 'anon') location.replace('/');
@@ -96,6 +100,7 @@ export const useAuth = create<AuthState>((set, get) => ({
   },
 
   register: async (username, email, password, verificationCode, verificationToken) => {
+    const prev = cachedSession();
     const user = await api<AuthUser>('/auth/register', {
       method: 'POST',
       body: {
@@ -106,6 +111,9 @@ export const useAuth = create<AuthState>((set, get) => ({
         ...(verificationToken ? { verification_token: verificationToken } : {}),
       },
     });
+    if (prev && prev.id !== user.id) {
+      void import('@/services/inbox').then((m) => m.clearNativeHookCredentials()).catch(() => undefined);
+    }
     saveSession(user);
     set({ status: 'authed', user });
     return user;

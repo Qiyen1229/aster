@@ -87,6 +87,7 @@ export function RulesSimulatorTab() {
         const evalRes = await evaluateDraftContext({
           rawText,
           merchant: tx.merchant,
+          card: accMap.get(tx.accountId)?.name,
           kind: tx.type as 'expense' | 'income',
           amount: fromMinor(tx.amountMinor, tx.currency).toNumber(),
           currency: tx.currency,

@@ -118,8 +118,6 @@ export function ShortcutWizard({
       const updated = await onRefreshTokens();
       if (ok && countTokenUses(updated) > baselineCount) {
         setVerified(true);
-      } else if (ok && countTokenUses(updated) > 0) {
-        setVerified(true);
       }
     } finally {
       setTesting(false);

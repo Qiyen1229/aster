@@ -72,7 +72,7 @@ export default {
       date: (parsed.date || message.headers.get('date') || '').toString().slice(0, 64) || undefined,
     });
 
-    const delays = [0, 1000, 2500];
+    const delays = [0, 1000, 2500, 5000, 10000];
     let lastErr = '';
     for (let attempt = 0; attempt < delays.length; attempt++) {
       if (delays[attempt] > 0) await new Promise((r) => setTimeout(r, delays[attempt]));
@@ -93,9 +93,12 @@ export default {
         const detail = await res.text().catch(() => '');
         lastErr = `Aster webhook failed (${res.status}): ${detail.slice(0, 200)}`;
         if (res.status < 500 && res.status !== 429) {
-          throw new Error(lastErr);
+          const nonRetryable = new Error(lastErr);
+          nonRetryable.nonRetryable = true;
+          throw nonRetryable;
         }
       } catch (err) {
+        if (err && err.nonRetryable) throw err;
         lastErr = String(err && err.message ? err.message : err);
         if (attempt === delays.length - 1) throw new Error(lastErr);
       }

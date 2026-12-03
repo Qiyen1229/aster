@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CategoryKind, ConfidenceLevel } from '@/db/types';
+import { normalizeMerchantAlias } from '@/domain/merchantAlias';
+import { parseSourceTemplate } from '@/domain/sourceTemplates';
 import { createScopedRule } from '@/services/autocat';
 import type { InboxEntry } from '@/services/inbox';
 import { useUI } from '@/stores/ui';
@@ -305,11 +307,14 @@ export function ScopeRuleSheet({
 
     setBusy(true);
     try {
+      const normalizedAlias = normalizeMerchantAlias(kw).alias || kw;
+      const tpl = entry.item.text ? parseSourceTemplate(entry.item.text) : undefined;
+      const resolvedSource = tpl && tpl.templateId !== 'unknown' ? tpl.templateId : entry.item.source;
       await createScopedRule({
         keyword: kw,
-        merchantAlias: scope === 'merchant' || scope === 'card_merchant' ? kw : undefined,
+        merchantAlias: scope === 'merchant' || scope === 'card_merchant' ? normalizedAlias : undefined,
         card: scope === 'card_merchant' ? card.trim() : undefined,
-        source: scope === 'source' ? entry.item.source : undefined,
+        source: scope === 'source' ? resolvedSource : undefined,
         minAmount: minVal !== undefined && Number.isFinite(minVal) ? minVal : undefined,
         maxAmount: maxVal !== undefined && Number.isFinite(maxVal) ? maxVal : undefined,
         kind,

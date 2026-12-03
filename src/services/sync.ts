@@ -26,6 +26,7 @@ import {
 import { recomputeBalances } from '@/db/repo/accounts';
 import { loadSettings } from '@/db/repo/settings';
 import { useSettings } from '@/stores/settings';
+import { invalidateAutocat } from './autocat';
 import { notifyUser } from './notify';
 import { api, ApiError } from './api';
 import {
@@ -229,6 +230,9 @@ export async function applyRemoteChanges(changes: SyncChange[]): Promise<Set<str
     await (await import('@/db/dedupe')).reconcileDuplicates().catch(() => undefined);
   }
   if (touched.has('settings')) useSettings.getState().hydrate(await loadSettings());
+  if (touched.has('rules') || touched.has('merchant_aliases') || touched.has('categories')) {
+    invalidateAutocat();
+  }
   return touched;
 }
 

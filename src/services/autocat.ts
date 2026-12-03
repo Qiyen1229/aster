@@ -300,10 +300,13 @@ export async function countRuleHit(ruleId: string): Promise<void> {
 export async function saveRule(input: Omit<CategoryRule, 'id' | 'createdAt' | 'updatedAt' | 'hits'> & { id?: string }): Promise<CategoryRule> {
   if ([input.minAmount, input.maxAmount].some((n) => n !== undefined && (!Number.isFinite(n) || n < 0))) throw new Error('金額範圍必須是非負數');
   if (input.minAmount !== undefined && input.maxAmount !== undefined && input.minAmount > input.maxAmount) throw new Error('最低金額不能大於最高金額');
-  const now = Date.now();
-  const old = input.id ? await db.rules.get(input.id) : undefined;
-  const row: CategoryRule = { hits: 0, ...old, ...input, id: input.id ?? uid(), createdAt: old?.createdAt ?? now, updatedAt: now };
-  await db.rules.put(row);
+  const row = await db.transaction('rw', [db.rules], async () => {
+    const now = Date.now();
+    const old = input.id ? await db.rules.get(input.id) : undefined;
+    const next: CategoryRule = { hits: 0, ...old, ...input, id: input.id ?? uid(), createdAt: old?.createdAt ?? now, updatedAt: now };
+    await db.rules.put(next);
+    return next;
+  });
   invalidateAutocat();
   return row;
 }
@@ -338,39 +341,48 @@ export async function learnImplicitMapping(opts: {
 
   const targetCard = opts.card ?? '';
   const targetSource = opts.source ?? '';
-  const existing = (await db.rules.toArray()).find(
-    (r) =>
-      !r.deletedAt &&
-      r.kind === kind &&
-      r.keyword.trim().toLowerCase() === kw.toLowerCase() &&
-      (r.card ?? '') === targetCard &&
-      (r.source ?? '') === targetSource &&
-      !r.currency &&
-      r.minAmount === undefined &&
-      r.maxAmount === undefined,
-  );
-  if (existing) {
-    await saveRule({
-      ...existing,
-      categoryId: validCat || existing.categoryId,
-      renameNote: renameNote ?? existing.renameNote,
-      accountId: opts.accountId ?? existing.accountId,
-    });
-    return true;
-  }
-  await saveRule({
-    keyword: kw,
-    match: 'contains',
-    kind,
-    categoryId: validCat,
-    tagIds: [],
-    accountId: opts.accountId,
-    renameNote,
-    enabled: true,
-    priority: 50,
-    status: 'shadow',
-    version: 1,
+  await db.transaction('rw', [db.rules], async () => {
+    const now = Date.now();
+    const existing = (await db.rules.toArray()).find(
+      (r) =>
+        !r.deletedAt &&
+        r.kind === kind &&
+        r.keyword.trim().toLowerCase() === kw.toLowerCase() &&
+        (r.card ?? '') === targetCard &&
+        (r.source ?? '') === targetSource &&
+        !r.currency &&
+        r.minAmount === undefined &&
+        r.maxAmount === undefined,
+    );
+    if (existing) {
+      await db.rules.put({
+        ...existing,
+        categoryId: validCat || existing.categoryId,
+        renameNote: renameNote ?? existing.renameNote,
+        accountId: opts.accountId ?? existing.accountId,
+        updatedAt: now,
+      });
+    } else {
+      await db.rules.put({
+        id: uid(),
+        hits: 0,
+        keyword: kw,
+        match: 'contains',
+        kind,
+        categoryId: validCat,
+        tagIds: [],
+        accountId: opts.accountId,
+        renameNote,
+        enabled: true,
+        priority: 50,
+        status: 'shadow',
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
   });
+  invalidateAutocat();
   return true;
 }
 

@@ -5,6 +5,8 @@
  * Respects rule status ('active' | 'shadow' | 'candidate' | 'paused' | 'retired').
  */
 
+import { normalizeMerchantAlias } from './merchantAlias';
+
 export type RuleStatus = 'active' | 'shadow' | 'candidate' | 'paused' | 'retired';
 
 export type ContextLayer =
@@ -162,7 +164,9 @@ function evaluateSingleRule(ctx: ContextInput, rule: ContextRule): RankedCandida
 
   // Layer 3: merchantAlias
   if (rule.merchantAlias !== undefined && rule.merchantAlias !== '') {
-    if (norm(rule.merchantAlias) !== norm(ctx.merchantAlias)) return null;
+    const ruleAlias = normalizeMerchantAlias(rule.merchantAlias).alias || norm(rule.merchantAlias);
+    const ctxAlias = ctx.merchantAlias ? (normalizeMerchantAlias(ctx.merchantAlias).alias || norm(ctx.merchantAlias)) : '';
+    if (!ctxAlias || norm(ruleAlias) !== norm(ctxAlias)) return null;
     matchedLayers.push('merchantAlias');
     score += LAYER_WEIGHTS.merchantAlias;
     reasons.push(`merchantAlias:${rule.merchantAlias}`);

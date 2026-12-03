@@ -74,9 +74,10 @@ export const fetchPushStatus = async (): Promise<PushStatus> => api<PushStatus>(
 export async function ensurePushSubscription(): Promise<boolean> {
   if (Capacitor.isNativePlatform()) {
     if (!AUTH_ENABLED) return false;
-    if (cachedNativeToken) return true;
     const device = await deviceId();
-    const token = await registerNativePushToken();
+    const st = await api<PushStatus>('/push/status', { query: { device_id: device } }).catch(() => null);
+    if (cachedNativeToken && st?.subscribed) return true;
+    const token = cachedNativeToken || await registerNativePushToken();
     cachedNativeToken = token;
     await api('/push/subscribe', {
       method: 'POST',

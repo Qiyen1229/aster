@@ -6,7 +6,7 @@
  *
  * - 入帳成功後才清除通知；固定來源 ID 與本機收據讓失敗重試不重複扣款
  * - 帳戶：學到的卡片對應 → 文字裡的帳戶名稱 → 規則／商家記憶 → 收件匣預設帳戶 → 上次使用的帳戶
- * - 暫存在伺服器上的內容沒有端對端加密（捷徑沒有你的加密密碼）；處理後立即刪除，3 天未處理自動清除
+ * - 暫存在伺服器上的內容沒有端對端加密（捷徑沒有你的加密密碼）；處理後立即刪除，7 天未處理自動清除
  */
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
@@ -698,6 +698,9 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
   if (tpl?.matched && (tpl.refundStatus === 'pending' || tpl.refundStatus === 'cancelled')) {
     return [];
   }
+  if (it.text && isNonCompletedRefund(it.text)) {
+    return [];
+  }
   const effectiveCard = (it.source === 'email' && tpl?.card && (!it.card || /@/.test(it.card) || /^email$/i.test(it.card.trim())))
     ? tpl.card
     : (it.card || tpl?.card || '');
@@ -1182,6 +1185,9 @@ async function attachDecisionContext(
       const matchedAccountRuleId = evalRes?.primary?.rule.accountId
         ? evalRes.primary.rule.id
         : d?.ruleIds?.find((id) => id !== evalRes?.primary?.rule.id);
+      const matchedCategoryRuleId = evalRes?.primary?.rule.categoryId
+        ? evalRes.primary.rule.id
+        : undefined;
       const outcome = e.dup?.level === 'strong' ? 'skipped_duplicate' : 'review';
       const dec = await recordDecision({
         id: existingDec?.id,
@@ -1191,7 +1197,7 @@ async function attachDecisionContext(
         outcome,
         parserVersion: tpl && tpl.templateId !== 'unknown' ? `${tpl.templateId}@${tpl.templateVersion}` : TEMPLATE_VERSION,
         rawText,
-        matchedRuleId: evalRes?.primary?.rule.id,
+        matchedRuleId: matchedCategoryRuleId,
         matchedAccountRuleId,
         confidence: evalRes?.primary ? Math.min(1, evalRes.primary.score / 100) : 0.3,
         confidenceLevel: evalRes?.confidence ?? 'low',
@@ -1858,6 +1864,40 @@ export function meetsAutoConfidence(
   return confidence === 'high' || confidence === 'medium';
 }
 
+/** 撤銷／復原入帳時清除本機收據與 ack 標記，避免重試時誤判為已入帳 */
+export async function clearInboxBookingReceipt(itemIds: number[]): Promise<void> {
+  const uniqueIds = [...new Set(itemIds.filter((id) => Number.isFinite(id)))];
+  if (!uniqueIds.length) return;
+  const keys = uniqueIds.flatMap((id) => [
+    `booked:inbox-${id}`,
+    `acked:inbox-${id}`,
+    `booking:inbox-${id}`,
+  ]);
+  await db.meta.bulkDelete(keys).catch(() => undefined);
+  invalidateInboxReadOnly();
+}
+
+async function isInboxEntryAlreadyBooked(sourceId: string, drafts: ResolvedDraft[]): Promise<boolean> {
+  const receipt = await db.meta.get(`booked:${sourceId}`);
+  if (receipt) return true;
+  if (!drafts.length) return false;
+  for (let i = 0; i < drafts.length; i++) {
+    const d = drafts[i];
+    const rowId = `${sourceId}-${i}`;
+    if (d.kind === 'transfer') {
+      const tr = await db.transfers.get(rowId);
+      if (!tr || tr.deletedAt) return false;
+    } else if (d.kind === 'expense' && d.installmentPeriods && d.installmentPeriods >= 2 && d.installmentPeriods <= 60) {
+      const inst = await db.installments.get(rowId);
+      if (!inst || inst.deletedAt) return false;
+    } else {
+      const tx = await db.transactions.get(rowId);
+      if (!tx || tx.deletedAt) return false;
+    }
+  }
+  return true;
+}
+
 /** 一次記下多則；先寫入本機資料庫，入帳成功後才向伺服器認領刪除（避免入帳中途失敗導致伺服器資料永久遺失）。skipDuplicates：很可能重複的留在收件匣等你確認 */
 export async function bookInboxEntries(
   entries: InboxEntry[],
@@ -1870,11 +1910,10 @@ export async function bookInboxEntries(
     if (bookedItemIds.includes(e.item.id)) continue;
     try {
       const sourceId = `inbox-${e.item.id}`;
-      const [receipt, ackedReceipt] = await Promise.all([
-        db.meta.get(`booked:${sourceId}`),
+      const [existing, ackedReceipt] = await Promise.all([
+        isInboxEntryAlreadyBooked(sourceId, e.drafts),
         db.meta.get(`acked:${sourceId}`),
       ]);
-      const existing = receipt || await db.transactions.get(`${sourceId}-0`) || await db.transfers.get(`${sourceId}-0`);
       const cfg = useSettings.getState().inbox;
       const hasActiveRuleMatch = e.drafts.some((d) => d.categorySource === 'rule' || d.accountSource === 'rule');
       const belowConfidence = opts.auto && !meetsAutoConfidence(e.confidence, cfg.autoBookMinConfidence);
@@ -1951,9 +1990,11 @@ export async function bookInboxEntries(
   }
   if (bookedItemIds.length) {
     try {
-      await ackInbox(bookedItemIds);
-      clearedItemIds.push(...bookedItemIds);
-      await db.meta.bulkPut(bookedItemIds.map((id) => ({ key: `acked:inbox-${id}`, value: true }))).catch(() => undefined);
+      const acked = await ackInbox(bookedItemIds);
+      if (acked.length) {
+        clearedItemIds.push(...acked);
+        await db.meta.bulkPut(acked.map((id) => ({ key: `acked:inbox-${id}`, value: true }))).catch(() => undefined);
+      }
     } catch (err) {
       const acked = (err as { ackedIds?: number[] })?.ackedIds ?? [];
       if (acked.length) {

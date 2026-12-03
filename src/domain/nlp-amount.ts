@@ -102,9 +102,9 @@ export const CURRENCY_WORDS: [RegExp, string][] = [
 const CURRENCY_AFTER = /^(?:新台幣|新臺幣|台幣|臺幣|美金|美元|日幣|日圓|日元|円|港幣|港元|歐元|人民幣|韓元|韓幣|英鎊|泰銖|新加坡幣|新幣|澳幣|USD|TWD|NTD|JPY|HKD|EUR|CNY|RMB|KRW|GBP|THB|SGD|AUD)(?![a-zA-Z])/i;
 /** 會被誤認為金額的店名與行銷檔期詞 */
 const PROTECTED = new RegExp([
-  '7\\s*-?\\s*11', '7\\s*-?\\s*eleven', '85\\s*度\\s*c', '50\\s*嵐', '五十嵐', '21\\s*世紀', '(?:台北|臺北)?101(?:大樓|購物中心|觀景台)', '3\\s*m(?![a-z])',
+  '(?<!\\d)7\\s*-?\\s*11(?!\\d|\\s*(?:元|塊|圓|块))', '7\\s*-?\\s*eleven', '(?<!\\d)85\\s*度\\s*c', '(?<!\\d)50\\s*嵐', '五十嵐', '(?<!\\d)21\\s*世紀', '(?:台北|臺北)?101(?:大樓|購物中心|觀景台)', '(?<!\\d)3\\s*m(?![a-z])',
   // 雙11、雙12、618 等電商行銷檔期詞（避免中信、國泰等銀行推播「雙11刷中信卡享優惠」被誤記成 $11）
-  '雙\\s*11', '雙\\s*十一', '雙\\s*12', '雙\\s*十二', '618', '99\\s*購物',
+  '雙\\s*11', '雙\\s*十一', '雙\\s*12', '雙\\s*十二', '(?<![\\d$￥¥])618(?!\\d|\\s*(?:元|塊|圓|块))', '(?<!\\d)99\\s*購物',
   // 簡訊裡的電話、帳號、會員編號、網址不是金額（例如「電話 0912345678」不可以變成 $912,345,678）
   'https?:\\/\\/\\S+', '(?<![\\d.,])\\d{9,}(?![\\d])', '(?<![\\d.,])0\\d{1,2}[- ]\\d{3,4}[- ]\\d{3,4}(?![\\d])',
 ].join('|'), 'gi');
@@ -134,9 +134,11 @@ export function findAmounts(text: string): AmountHit[] {
     const weak = !prefix && !glued && !isNeg && NOT_AMOUNT_BEFORE.test(before) && !/\d$/.test(before) && /[A-Za-z]$/.test(before);
     if (glued || (!prefix && !isNeg && NOT_AMOUNT_BEFORE.test(before) && !/\d$/.test(before) && !weak)) continue;
     if (!prefix && NOT_AMOUNT_AFTER_WORD.test(before)) continue;
-    // 「1200 日圓」：後面接幣別，不是「日」
-    const curAfter = !suffix ? after.trimStart().match(CURRENCY_AFTER)?.[0] : undefined;
-    if (!suffix && !curAfter && NOT_AMOUNT_AFTER.test(after.trimStart())) continue;
+    // 「1200 日圓」：後面接幣別，不是「日」；「12000分12期」：後面接分期期數，不是「分鐘／數量」
+    const afterTrimmed = after.trimStart();
+    const curAfter = !suffix ? afterTrimmed.match(CURRENCY_AFTER)?.[0] : undefined;
+    const isInstallmentAfter = /^分\s*\d{1,2}\s*期/.test(afterTrimmed);
+    if (!suffix && !curAfter && !isInstallmentAfter && NOT_AMOUNT_AFTER.test(afterTrimmed)) continue;
     if (!suffix && !curAfter && /^[A-Za-z/\-:]/.test(after)) continue;
     if (isCn) {
       if (/第$/.test(before)) continue;

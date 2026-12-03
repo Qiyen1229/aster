@@ -14,8 +14,9 @@ import { formatMoney, fromMinor, toMinor } from '@/domain/money';
 import { shortDate } from '@/domain/nlp';
 import { todayKey } from '@/domain/period';
 import { deleteTransactions, deleteTransfers } from '@/db/repo/ledger';
+import { unsettleDebt } from '@/db/repo/plan';
 import {
-  ackInbox, bookInboxEntries, confirmInboxEntry, getChannelHealthAlerts, getInboxSyncState, inboxPrefix4, isLineChat, mergeDuplicate, loadInbox, markDuplicates, offsetInboxEntryAsRefund, settleInboxEntryWithDebt, skipInboxEntry, SOURCE_LABEL, useInboxCount,
+  ackInbox, bookInboxEntries, clearInboxBookingReceipt, confirmInboxEntry, getChannelHealthAlerts, getInboxSyncState, inboxPrefix4, isLineChat, mergeDuplicate, loadInbox, markDuplicates, offsetInboxEntryAsRefund, settleInboxEntryWithDebt, skipInboxEntry, SOURCE_LABEL, useInboxCount,
   type ChannelHealthAlert,
   type InboxEntry,
   type MatchedRefundCandidate,
@@ -145,9 +146,12 @@ export default function InboxPage() {
     setBusy(true);
     try {
       const r = await bookInboxEntries(list);
+      const itemIds = list.map((x) => x.item.id);
       snackUndo(`已記下 ${r.count} 筆${r.alreadyBooked ? `，${r.alreadyBooked} 則先前已入帳` : ''}${r.skipped ? `，${r.skipped} 則入帳失敗，保留待確認` : ''}${r.ackPending ? `，${r.ackPending} 則已儲存但尚待清除通知` : ''}`, async () => {
         if (r.txIds.length) await deleteTransactions(r.txIds);
         if (r.transferIds.length) await deleteTransfers(r.transferIds);
+        await clearInboxBookingReceipt(itemIds);
+        await reload();
       });
       await reload();
     } catch (e) { snack((e as Error).message); } finally { setBusy(false); }
@@ -175,6 +179,8 @@ export default function InboxPage() {
       snackUndo(`已記下 ${r.count} 筆${r.alreadyBooked ? `，${r.alreadyBooked} 則先前已入帳` : ''}${r.skipped ? `，${r.skipped} 則入帳失敗，保留待確認` : ''}${r.ackPending ? `，${r.ackPending} 則已儲存但尚待清除通知` : ''}`, async () => {
         if (r.txIds.length) await deleteTransactions(r.txIds);
         if (r.transferIds.length) await deleteTransfers(r.transferIds);
+        await clearInboxBookingReceipt([e.item.id]);
+        await reload();
       });
       await reload();
     } catch (err) { snack((err as Error).message); } finally { setBusy(false); }
@@ -199,7 +205,11 @@ export default function InboxPage() {
     try {
       const accId = e.drafts[0]?.accountId;
       await settleInboxEntryWithDebt(e, debtId, accId ? { accountId: accId } : undefined);
-      snack(`已沖銷 ${personName} 的應收帳款`);
+      snackUndo(`已沖銷 ${personName} 的應收帳款`, async () => {
+        await unsettleDebt(debtId);
+        await clearInboxBookingReceipt([e.item.id]);
+        await reload();
+      });
       await reload();
     } catch (err) {
       snack((err as Error).message);
@@ -216,6 +226,7 @@ export default function InboxPage() {
       const label = cand.merchant || cand.note || '原消費';
       snackUndo(`已抵銷 ${md} ${label} 消費`, async () => {
         await deleteTransactions([res.txId]);
+        await clearInboxBookingReceipt([e.item.id]);
         await reload();
       });
       await reload();

@@ -44,8 +44,8 @@ export interface ParseContext {
 }
 
 const INCOME_RE = /薪水|薪資|月薪|領薪|發薪|收入|進帳|入帳|收到|領到|拿到|賺了|賺到|獎金|年終|收紅包|紅包收入|退款|退費|退稅|退刷|退貨|刷退|折讓|利息|股利|中獎|報帳|還我|還錢給我/;
-// 「轉5000到錢包」「轉 3000 入 零用金」「轉5000玉山到中國信託」也算轉帳
-const TRANSFER_RE = /轉帳|轉到|轉入|轉進|轉給|轉\s*[\d０-９,.]+\s*(?:元|塊|圓)?\s*[^到入進至給。\n]{0,12}?(?:到|入|進|至|給)|存到|存入|存進|提款|提領|領錢|領現/;
+// 「轉5000到錢包」「轉出5000到玉山」「轉 3000 入 零用金」「轉5000玉山到中國信託」也算轉帳
+const TRANSFER_RE = /轉帳|轉出|匯出|轉到|轉入|轉進|轉給|轉\s*[\d０-９,.]+\s*(?:元|塊|圓)?\s*[^到入進至給。\n]{0,12}?(?:到|入|進|至|給)|存到|存入|存進|提款|提領|領錢|領現/;
 const CASH_OUT_RE = /提款|提領|領錢|領現/;
 /** 備註裡不需要保留的贅字 */
 const FILLER_RE = /(花了|花掉|總共|一共|大概|付了|付款|消費了?|買了|用掉|共計|金額|元整|全部都是|都是|全部|都用|都刷|都付|皆為|各自|統一|一起|我|了)/g;
@@ -227,7 +227,7 @@ export function parseEntries(input: string, ctx: ParseContext): DraftEntry[] {
     const match = kind === 'transfer' ? undefined : matchCategory(rawNote || seg.text, ctx.categories, kind);
     const cat = match?.category;
     // 轉帳的備註只留真正的說明；「轉」「到」「從」這類連接詞不是備註
-    const note = kind === 'transfer' ? rawNote.replace(/轉帳|轉出|轉|匯款|匯|到|至|去|從|由|給|的/g, ' ').replace(/\s+/g, ' ').trim() : tidyNote(rawNote, match, kind);
+    const note = kind === 'transfer' ? rawNote.replace(/轉帳|轉出|轉|匯款|匯出|匯|到|至|去|從|由|給|的/g, ' ').replace(/\s+/g, ' ').trim() : tidyNote(rawNote, match, kind);
     drafts.push({
       kind, amount: Math.abs(a.value), currency, date: dt.date ?? ctx.today, dateGiven: !!dt.date, ...(clock.time ? { time: clock.time } : {}),
       ...(installmentPeriods ? { installmentPeriods } : {}),
