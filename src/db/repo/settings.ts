@@ -153,6 +153,11 @@ export interface Settings {
   excludeTravelFromReports: boolean;
 }
 
+export interface InboxBlockRule {
+  field: 'sender' | 'merchant' | 'keyword';
+  value: string;
+}
+
 export interface InboxSettings {
   /** 金額看得懂的項目開啟 App 時直接記帳（否則全部放在收件匣等確認） */
   autoBook: boolean;
@@ -170,6 +175,7 @@ export interface InboxSettings {
   whitelist: string[];
   /** 黑名單發送者或關鍵字：命中就直接忽略並從收件匣清除，不跳審核 */
   blacklist?: string[];
+  blockRules?: InboxBlockRule[];
 }
 
 export interface EinvoiceSettings {

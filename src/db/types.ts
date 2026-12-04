@@ -113,6 +113,8 @@ export interface Transaction extends BaseRow {
   refundOfTxId?: string;
   decisionId?: string;
   split?: { myShareMinor: number; debtIds: string[] };
+  /** 已存在的收入被用於分帳結清，解除連結時還原原有統計設定。 */
+  splitReceipt?: { excludeFromStats?: boolean; excludeFromBudget?: boolean };
   undoSettledDebts?: Array<{ debtId: string; settledAt?: number }>;
   excludeFromBudget?: boolean;
   excludeFromStats?: boolean;

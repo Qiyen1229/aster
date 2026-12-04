@@ -269,6 +269,12 @@ export function Sheet({ open, onClose, title, left, right, full, half, variant, 
     sheetRef.current.style.transform = '';
     if (dy > 110) requestClose();
   };
+  const cancelDrag = () => {
+    drag.current = null;
+    if (!sheetRef.current) return;
+    sheetRef.current.style.transition = 'transform 240ms var(--ease)';
+    sheetRef.current.style.transform = '';
+  };
 
   if (!mounted) return null;
   // 每多一層 +2：背景蓋住下層抽屜，抽屜本身再高一層
@@ -286,7 +292,7 @@ export function Sheet({ open, onClose, title, left, right, full, half, variant, 
           }
         }}>
         <div className="sheet-grab" onPointerDown={onPointerDown} onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp} onPointerCancel={onPointerUp} />
+          onPointerUp={onPointerUp} onPointerCancel={cancelDrag} />
         {(title || left || right) && (
           <div className="sheet-head">
             <div style={{ minWidth: 44 }}>{left ?? (

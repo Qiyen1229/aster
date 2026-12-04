@@ -55,7 +55,8 @@ function useAnimatedInt(target: number, duration = 420): { value: number; dir: '
     const step = (now: number) => {
       const p = Math.min(1, (now - start) / duration);
       const eased = 1 - Math.pow(1 - p, 3);
-      setV(p === 1 ? target : Math.round(a + (target - a) * eased));
+      from.current = p === 1 ? target : Math.round(a + (target - a) * eased);
+      setV(from.current);
       if (p < 1) {
         raf = requestAnimationFrame(step);
       } else {
@@ -64,7 +65,7 @@ function useAnimatedInt(target: number, duration = 420): { value: number; dir: '
       }
     };
     raf = requestAnimationFrame(step);
-    return () => { cancelAnimationFrame(raf); from.current = target; };
+    return () => cancelAnimationFrame(raf);
   }, [target, duration]);
   return { value: v, dir };
 }

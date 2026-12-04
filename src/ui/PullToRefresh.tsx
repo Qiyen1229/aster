@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { haptic } from '@/services/haptics';
+import type { RefreshResult } from '@/services/refresh';
 
 const PTR_THRESHOLD = 48;
 
@@ -15,8 +16,11 @@ export function isOverlayTouch(target: EventTarget | null): boolean {
 export function usePullToRefresh(onRefresh: () => Promise<unknown>) {
   const [armed, setArmed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [result, setResult] = useState<RefreshResult | null>(null);
+  const pending = useRef(false);
+  const mounted = useRef(true);
   const indicatorRef = useRef<HTMLDivElement>(null);
-  const timersRef = useRef<number[]>([]);
+  const timer = useRef<number>();
   const ptrRef = useRef<{
     startY: number;
     startX: number;
@@ -26,9 +30,13 @@ export function usePullToRefresh(onRefresh: () => Promise<unknown>) {
     rafId: number;
   } | null>(null);
 
-  useEffect(() => () => {
-    if (ptrRef.current?.rafId) cancelAnimationFrame(ptrRef.current.rafId);
-    while (timersRef.current.length) clearTimeout(timersRef.current.pop());
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (ptrRef.current?.rafId) cancelAnimationFrame(ptrRef.current.rafId);
+      clearTimeout(timer.current);
+    };
   }, []);
 
   const hideIndicator = () => {
@@ -37,6 +45,38 @@ export function usePullToRefresh(onRefresh: () => Promise<unknown>) {
     el.style.transition = 'transform 240ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease';
     el.style.transform = 'translate3d(0, -60px, 0)';
     el.style.opacity = '0';
+  };
+
+  const refresh = async () => {
+    if (pending.current) return;
+    pending.current = true;
+    setRefreshing(true);
+    setResult(null);
+    const el = indicatorRef.current;
+    if (el) {
+      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      el.style.transition = reducedMotion ? 'opacity 160ms ease' : 'transform 260ms var(--ease), opacity 160ms ease';
+      el.style.transform = 'translate3d(0, calc(var(--safe-t, 0px) + 52px), 0)';
+      el.style.opacity = '1';
+    }
+    let outcome: RefreshResult;
+    try {
+      const data = await onRefresh();
+      outcome = data && typeof data === 'object' && 'status' in data && 'message' in data
+        ? data as RefreshResult : { status: 'success', message: '更新完成' };
+    } catch {
+      outcome = { status: 'error', message: '更新失敗，請稍後再試' };
+    }
+    if (!mounted.current) return;
+    setResult(outcome);
+    if (outcome.status === 'success') haptic('success');
+    timer.current = window.setTimeout(() => {
+      hideIndicator();
+      pending.current = false;
+      setRefreshing(false);
+      setArmed(false);
+      setResult(null);
+    }, 1250);
   };
 
   const bind = {
@@ -101,24 +141,8 @@ export function usePullToRefresh(onRefresh: () => Promise<unknown>) {
       if (!st || !st.active) return;
       if (st.rafId) cancelAnimationFrame(st.rafId);
 
-      const el = indicatorRef.current;
       if (st.armed && !refreshing) {
-        setRefreshing(true);
-        if (el) {
-          el.style.transition = 'transform 260ms cubic-bezier(0.2, 0.9, 0.3, 1), opacity 200ms ease';
-          el.style.transform = 'translate3d(0, calc(var(--safe-t, 0px) + 52px), 0)';
-          el.style.opacity = '1';
-        }
-        Promise.resolve(onRefresh()).finally(() => {
-          haptic('success');
-          timersRef.current.push(window.setTimeout(() => {
-            hideIndicator();
-            timersRef.current.push(window.setTimeout(() => {
-              setRefreshing(false);
-              setArmed(false);
-            }, 240));
-          }, 260));
-        });
+        void refresh();
       } else {
         setArmed(false);
         hideIndicator();
@@ -126,11 +150,11 @@ export function usePullToRefresh(onRefresh: () => Promise<unknown>) {
     },
   };
 
-  return { armed, refreshing, indicatorRef, bind };
+  return { armed, refreshing, result, refresh, indicatorRef, bind };
 }
 
 export function PullToRefresh({ onRefresh, children }: { onRefresh: () => Promise<unknown>; children: ReactNode }) {
-  const { armed, refreshing, indicatorRef, bind } = usePullToRefresh(onRefresh);
+  const { armed, refreshing, result, indicatorRef, bind } = usePullToRefresh(onRefresh);
   return (
     <div {...bind}>
       <div
@@ -139,8 +163,8 @@ export function PullToRefresh({ onRefresh, children }: { onRefresh: () => Promis
         aria-hidden={!refreshing}
       >
         <span className="ptr-pill">
-          <span className="ptr-spinner" aria-hidden="true" />
-          <span>{refreshing ? '更新中…' : armed ? '放開以更新' : '下拉更新'}</span>
+          {!result && <span className="ptr-spinner" aria-hidden="true" />}
+          <span role="status">{result?.message ?? (refreshing ? '更新中…' : armed ? '放開以更新' : '下拉更新')}</span>
         </span>
       </div>
       {children}

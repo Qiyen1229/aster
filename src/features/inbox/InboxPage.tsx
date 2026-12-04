@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { categoryLabel, useAccounts, useCategories } from '@/app/hooks';
 import { db } from '@/db/schema';
 import type { FeedbackField } from '@/db/types';
@@ -16,35 +16,52 @@ import { todayKey } from '@/domain/period';
 import { deleteTransactions, deleteTransfers } from '@/db/repo/ledger';
 import { unsettleDebt } from '@/db/repo/plan';
 import {
-  ackInbox, bookInboxEntries, clearInboxBookingReceipt, confirmInboxEntry, effectiveChannelSource, evaluateInboxAutoBook, getChannelHealthAlerts, getInboxSyncState, getPendingInboxPair, inboxExpiresAt, inboxExpiresSoon, inboxPrefix4, isLineChat, itemEventMs, mergeDuplicate, mergePendingInboxPair, loadInbox, markDuplicates, needsInboxAccountConfirmation, offsetInboxEntryAsRefund, settleInboxEntryWithDebt, skipInboxEntry, SOURCE_LABEL, useInboxCount,
+  ackInbox, bookInboxEntries, clearInboxBookingReceipt, confirmInboxEntry, effectiveChannelSource, evaluateInboxAutoBook, getChannelHealthAlerts, getInboxSyncState, getPendingInboxPair, inboxExpiresAt, inboxExpiresSoon, inboxSender, itemEventMs, mergeDuplicate, mergePendingInboxPair, loadInbox, markDuplicates, needsInboxAccountConfirmation, offsetInboxEntryAsRefund, settleInboxEntryWithDebt, skipInboxEntry, SOURCE_LABEL, useInboxCount,
   type ChannelHealthAlert,
   type InboxEntry,
   type MatchedRefundCandidate,
 } from '@/services/inbox';
 import { INBOX_PENDING_SNAPSHOT, type InboxPendingSnapshot } from '@/services/inboxCount';
 import { listInboxHistory } from '@/services/inboxHistory';
-import { saveSetting } from '@/db/repo/settings';
+import { saveSetting, type InboxBlockRule } from '@/db/repo/settings';
 import { aiEnabledLocally, aiParseText } from '@/services/ai';
+import { inboxBookingOutcome } from '@/services/decisionLog';
 import { fallbackAccount, resolveDraft, travelDraftDefaults, type ResolvedDraft } from '@/services/quickentry';
-import { snackUndo, useUI, ask, askInput } from '@/stores/ui';
+import { snackUndo, useUI, ask } from '@/stores/ui';
 import { AUTH_ENABLED } from '@/stores/auth';
 import { useSettings } from '@/stores/settings';
 import { EmptyState, SkeletonRows } from '@/ui/controls';
 import { CustomSelect } from '@/ui/form';
+import { Sheet } from '@/ui/Sheet';
 import { SwipeRow } from '@/ui/SwipeRow';
 import { AiMark, CatIcon, Icon } from '@/ui/Icon';
 import { bookForecast, confirmRulePending, loadForecast, registerForecast, skipForecast, skipRulePending, type ForecastData } from '@/services/forecast';
 import type { ForecastItem } from '@/domain/forecast';
 import { blankRule, RuleEditorSheet, type RuleDraft } from '@/features/settings/RuleEditorSheet';
-import { InboxDecisionMeta, ScopeRuleSheet, SplitSkipControl } from './InboxDecisionUI';
+import { InboxBlockSheet, InboxDecisionMeta, redactNoticeAmounts, ScopeRuleSheet, SplitSkipControl } from './InboxDecisionUI';
 import { InboxHistoryPanel } from './InboxHistoryPanel';
 
 const snack = (text: string, duration?: number) => useUI.getState().showSnack({ text, duration });
 const noticeClock = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 const expiryClock = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+type DraftChanges = Pick<Partial<ResolvedDraft>, 'categoryId' | 'accountId'>;
+interface InboxEdits { patches: Map<number, DraftChanges>; parsed?: ResolvedDraft[] }
+
+function withInboxEdits(entry: InboxEntry, edits?: InboxEdits): InboxEntry {
+  if (!edits) return entry;
+  return { ...entry, drafts: (edits.parsed ?? entry.drafts).map((draft, index) => {
+    const patch = edits.patches.get(index);
+    if (!patch) return draft;
+    const appliedRuleIds = { ...draft.appliedRuleIds };
+    if (patch.categoryId && patch.categoryId !== draft.categoryId) delete appliedRuleIds.category;
+    if (patch.accountId && patch.accountId !== draft.accountId) delete appliedRuleIds.account;
+    return { ...draft, ...patch, appliedRuleIds };
+  }) };
+}
 
 export default function InboxPage() {
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const { list: accounts, map: accMap } = useAccounts();
   const { all: categories, map: catMap } = useCategories();
   const count = useInboxCount((s) => s.n);
@@ -52,19 +69,36 @@ export default function InboxPage() {
   const [healthAlerts, setHealthAlerts] = useState<ChannelHealthAlert[]>([]);
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
+  const handlingRef = useRef(false);
+  const beginHandling = () => {
+    if (handlingRef.current) return false;
+    handlingRef.current = true;
+    setBusy(true);
+    return true;
+  };
+  const endHandling = () => { handlingRef.current = false; setBusy(false); };
   const [ruleDraft, setRuleDraft] = useState<RuleDraft | null>(null);
   const [scopeEntry, setScopeEntry] = useState<InboxEntry | null>(null);
-  const [tab, setTab] = useState<'pending' | 'history'>('pending');
+  const [automationEntry, setAutomationEntry] = useState<InboxEntry | null>(null);
+  const [blockEntry, setBlockEntry] = useState<InboxEntry | null>(null);
+  const tab = params.get('tab') === 'history' ? 'history' : 'pending';
+  const setTab = (next: 'pending' | 'history') => setParams(next === 'history' ? { tab: next } : {}, { replace: true });
   const [expandedIds, setExpandedIds] = useState<Set<number>>(() => new Set());
   const [separateIds, setSeparateIds] = useState<Set<number>>(() => new Set());
   const [pairAccounts, setPairAccounts] = useState<Record<number, string>>({});
   const [moreId, setMoreId] = useState<number | null>(null);
   const [fcMoreId, setFcMoreId] = useState<string | null>(null);
   const initialDraftsRef = useRef<Map<number, Array<{ categoryId?: string; accountId?: string; amount?: number }>>>(new Map());
+  const editsRef = useRef(new Map<number, InboxEdits>());
+  const focusAfterHandling = useRef(false);
+  const listRef = useRef<HTMLElement>(null);
   const today = todayKey();
   const inboxSettings = useSettings((s) => s.inbox);
   const { defaultAccountId } = inboxSettings;
   const baseCurrency = useSettings((s) => s.baseCurrency);
+  const hideAmounts = useSettings((s) => s.hideAmounts);
+  const inboxHint = (value: string) => hideAmounts ? redactNoticeAmounts(value) : value;
+  const inboxMoney = (amount: number, currency: string) => hideAmounts ? '••••' : formatMoney(amount, currency);
   const travelProjectId = useSettings((s) => s.travelModeProjectId);
   const travelProject = useLiveQuery(() => travelProjectId ? db.projects.get(travelProjectId) : undefined, [travelProjectId]);
   const draftCurrency = (draft: ResolvedDraft) =>
@@ -84,6 +118,18 @@ export default function InboxPage() {
 
   const history = useLiveQuery(listInboxHistory, [], []);
   const pendingSnapshot = useLiveQuery(() => db.meta.get(INBOX_PENDING_SNAPSHOT), [])?.value as InboxPendingSnapshot | undefined;
+  const bookedIds = useLiveQuery(async () => new Set((await db.auto_decisions.toArray())
+    .filter((decision) => inboxBookingOutcome(decision) && decision.inboxItemId)
+    .map((decision) => Number(decision.inboxItemId))), [], new Set<number>());
+  useEffect(() => {
+    if (busy || !focusAfterHandling.current) return;
+    focusAfterHandling.current = false;
+    if (!document.activeElement || document.activeElement === document.body) {
+      const target = listRef.current?.querySelector<HTMLElement>('.inbox-row-trigger')
+        ?? listRef.current?.querySelector<HTMLElement>('.inbox-tab.active');
+      target?.focus({ preventScroll: true });
+    }
+  }, [entries, busy]);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -100,19 +146,11 @@ export default function InboxPage() {
     </time></>;
   };
 
-  const updateDraft = (itemId: number, idx: number, patch: { categoryId?: string; accountId?: string }) => {
-    setEntries((prev) => prev?.map((entry) => (
-      entry.item.id !== itemId ? entry : {
-        ...entry,
-        drafts: entry.drafts.map((d, di) => {
-          if (di !== idx) return d;
-          const appliedRuleIds = { ...d.appliedRuleIds };
-          if (patch.categoryId && patch.categoryId !== d.categoryId) delete appliedRuleIds.category;
-          if (patch.accountId && patch.accountId !== d.accountId) delete appliedRuleIds.account;
-          return { ...d, ...patch, appliedRuleIds };
-        }),
-      }
-    )) ?? null);
+  const updateDraft = (itemId: number, idx: number, patch: DraftChanges) => {
+    const edits = editsRef.current.get(itemId) ?? { patches: new Map<number, DraftChanges>() };
+    edits.patches.set(idx, { ...edits.patches.get(idx), ...patch });
+    editsRef.current.set(itemId, edits);
+    setEntries((prev) => prev?.map((entry) => entry.item.id === itemId ? withInboxEdits(entry, edits) : entry) ?? null);
   };
 
   // 預計扣款：週期帳目的待確認 + 看起來是固定扣款、預計日到了的項目（本機推算）
@@ -120,50 +158,60 @@ export default function InboxPage() {
   const loadFc = useCallback(() => loadForecast().then(setFc, () => setFc({ rules: [], predicted: [] })), []);
   useEffect(() => { void loadFc(); }, [loadFc]);
   const fcRun = async (fn: () => Promise<unknown>) => {
-    setBusy(true);
-    try { await fn(); await loadFc(); } catch (e) { snack((e as Error).message); } finally { setBusy(false); }
+    if (!beginHandling()) return;
+    try { await fn(); await loadFc(); } catch (e) { snack((e as Error).message); } finally { endHandling(); }
   };
   const bookFc = (p: ForecastItem) => fcRun(async () => {
     const id = await bookForecast(p);
-    snackUndo(`已記下 ${p.name} ${formatMoney(p.amountMinor, p.currency)}`, async () => { await deleteTransactions([id]); await loadFc(); });
+    snackUndo(`已記下 ${p.name} ${inboxMoney(p.amountMinor, p.currency)}`, async () => { await deleteTransactions([id]); await loadFc(); });
   });
   const editFc = (p: ForecastItem) => useUI.getState().openAdd({
     mode: 'expense', amount: fromMinor(p.amountMinor, p.currency).toString(), date: p.dueDate, accountId: p.accountId, categoryId: p.categoryId, note: p.name,
   });
   const fcCount = (fc?.rules.length ?? 0) + (fc?.predicted.length ?? 0);
 
-  const selfReloadingRef = useRef(false);
-  const reload = useCallback(async () => {
+  const reloadRevision = useRef(0);
+  const loadingEntries = useRef<Promise<InboxEntry[]> | null>(null);
+  const reload = useCallback(async (afterChange = false) => {
     if (!AUTH_ENABLED) {
       setEntries([]);
       setLoadError('');
       return;
     }
-    selfReloadingRef.current = true;
+    const revision = ++reloadRevision.current;
     try {
-      const loaded = await loadInbox();
+      const previous = loadingEntries.current;
+      const request = previous && afterChange
+        ? previous.catch(() => undefined).then(() => loadInbox())
+        : previous ?? loadInbox();
+      loadingEntries.current = request;
+      const loaded = await request;
+      if (revision !== reloadRevision.current) return;
       const map = new Map<number, Array<{ categoryId?: string; accountId?: string; amount?: number }>>();
       for (const item of loaded) {
         map.set(item.item.id, item.drafts.map((d) => ({ categoryId: d.categoryId, accountId: d.accountId, amount: d.amount })));
       }
       initialDraftsRef.current = map;
-      setEntries(loaded);
+      const activeIds = new Set(loaded.map(({ item }) => item.id));
+      for (const id of editsRef.current.keys()) if (!activeIds.has(id)) editsRef.current.delete(id);
+      setEntries(loaded.map((entry) => withInboxEdits(entry, editsRef.current.get(entry.item.id))));
       setLoadError('');
       void getChannelHealthAlerts().then(setHealthAlerts).catch(() => undefined);
     } catch (e) {
+      if (revision !== reloadRevision.current) return;
       const msg = (e as Error)?.message;
       if (msg) {
         setLoadError(msg);
         return;
       }
       const state = await getInboxSyncState().catch(() => ({ lastSyncAt: null, lastError: null }));
-      setLoadError(state.lastError || '無法連線到伺服器');
+      if (revision === reloadRevision.current) setLoadError(state.lastError || '無法連線到伺服器');
     } finally {
-      selfReloadingRef.current = false;
+      if (revision === reloadRevision.current) loadingEntries.current = null;
     }
   }, []);
   useEffect(() => {
-    if (!selfReloadingRef.current) void reload();
+    void reload();
   }, [reload, count]);
   useEffect(() => {
     const onRefresh = () => { void reload(); };
@@ -200,12 +248,12 @@ export default function InboxPage() {
   const isAttentionEntry = (e: InboxEntry) =>
     Boolean(e.review || e.ambiguous || e.dup || !e.drafts.length || e.matchedDebts?.length || e.matchedRefunds?.length
       || pairedIds.has(e.item.id) || e.item.merge_with_id || separateIds.has(e.item.id)
-      || needsInboxAccountConfirmation(e.drafts, defaultAccountId));
+      || bookedIds.has(e.item.id) || needsInboxAccountConfirmation(e.drafts, defaultAccountId));
   const attentionEntries = entries?.filter(isAttentionEntry) ?? [];
   const ready = entries?.filter((e) => !isAttentionEntry(e)) ?? [];
 
   const book = async (list: InboxEntry[]) => {
-    setBusy(true);
+    if (!beginHandling()) return;
     try {
       const r = await bookInboxEntries(list);
       const itemIds = list.map((x) => x.item.id);
@@ -213,21 +261,21 @@ export default function InboxPage() {
         if (r.txIds.length) await deleteTransactions(r.txIds);
         if (r.transferIds.length) await deleteTransfers(r.transferIds);
         await clearInboxBookingReceipt(itemIds);
-        await reload();
+        await reload(true);
       });
-      await reload();
-    } catch (e) { snack((e as Error).message); } finally { setBusy(false); }
+      await reload(true);
+    } catch (e) { snack((e as Error).message); } finally { endHandling(); }
   };
 
   const confirmSingle = async (e: InboxEntry) => {
-    if (needsInboxAccountConfirmation(e.drafts, defaultAccountId)) {
-      const usable = e.drafts.every((d) => accMap.has(d.accountId));
-      if (!usable) { edit(e); return; }
-      const names = [...new Set(e.drafts.map((d) => accMap.get(d.accountId)!.name))].join('、');
-      if (!await ask(`要使用「${names}」入帳嗎？可取消後更改付款帳戶。`)) return;
-    }
-    setBusy(true);
+    if (!beginHandling()) return;
     try {
+      if (needsInboxAccountConfirmation(e.drafts, defaultAccountId)) {
+        const usable = e.drafts.every((d) => accMap.has(d.accountId));
+        if (!usable) { edit(e); return; }
+        const names = [...new Set(e.drafts.map((d) => accMap.get(d.accountId)!.name))].join('、');
+        if (!await ask(`要使用「${names}」入帳嗎？可取消後更改付款帳戶。`)) return;
+      }
       const origList = initialDraftsRef.current.get(e.item.id) ?? [];
       const editedFields: Array<{ field: FeedbackField; draftIndex?: number; beforeValue?: string; afterValue?: string }> = [];
       e.drafts.forEach((d, idx) => {
@@ -245,14 +293,15 @@ export default function InboxPage() {
         }
       });
       const r = await confirmInboxEntry(e, { editedFields });
+      focusAfterHandling.current = true;
       snackUndo(`已記下 ${r.count} 筆${r.alreadyBooked ? `，${r.alreadyBooked} 則先前已入帳` : ''}${r.skipped ? `，${r.skipped} 則入帳失敗，保留待確認` : ''}${r.ackPending ? `，${r.ackPending} 則已儲存但尚待清除通知` : ''}`, async () => {
         if (r.txIds.length) await deleteTransactions(r.txIds);
         if (r.transferIds.length) await deleteTransfers(r.transferIds);
         await clearInboxBookingReceipt([e.item.id]);
-        await reload();
+        await reload(true);
       });
-      await reload();
-    } catch (err) { snack((err as Error).message); } finally { setBusy(false); }
+      await reload(true);
+    } catch (err) { snack((err as Error).message); } finally { endHandling(); }
   };
 
   const applySecondCandidate = (itemId: number, cand: NonNullable<InboxEntry['secondCandidate']>) => {
@@ -264,7 +313,7 @@ export default function InboxPage() {
 
   const merge = async (e: InboxEntry) => {
     const pair = pairFor(e);
-    setBusy(true);
+    if (!beginHandling()) return;
     try {
       if (pair) {
         const accountId = pairAccounts[pair.first.item.id] ?? pair.chosen.accountId;
@@ -277,33 +326,33 @@ export default function InboxPage() {
         const result = await mergePendingInboxPair(e, pair.first === e ? pair.second : pair.first, accountId);
         snack(result.ackPending ? '已入帳，通知清除待同步' : '已合併，記下一筆帳目');
       } else if (await mergeDuplicate(e)) snack('已合併，沒有重複記帳');
-      await reload();
+      await reload(true);
     } catch (err) {
       snack((err as Error).message);
-      await reload();
-    } finally { setBusy(false); }
+      await reload(true);
+    } finally { endHandling(); }
   };
 
   const settleDebtEntry = async (e: InboxEntry, debtId: string, personName: string) => {
-    setBusy(true);
+    if (!beginHandling()) return;
     try {
       const accId = e.drafts[0]?.accountId;
       await settleInboxEntryWithDebt(e, debtId, accId ? { accountId: accId } : undefined);
       snackUndo(`已沖銷 ${personName} 的應收帳款`, async () => {
         await unsettleDebt(debtId);
         await clearInboxBookingReceipt([e.item.id]);
-        await reload();
+        await reload(true);
       });
-      await reload();
+      await reload(true);
     } catch (err) {
       snack((err as Error).message);
     } finally {
-      setBusy(false);
+      endHandling();
     }
   };
 
   const offsetRefundEntry = async (e: InboxEntry, cand: MatchedRefundCandidate) => {
-    setBusy(true);
+    if (!beginHandling()) return;
     try {
       const res = await offsetInboxEntryAsRefund(e, cand.txId);
       const md = cand.date.slice(5).replace('-', '/');
@@ -311,93 +360,51 @@ export default function InboxPage() {
       snackUndo(`已抵銷 ${md} ${label} 消費`, async () => {
         await deleteTransactions([res.txId]);
         await clearInboxBookingReceipt([e.item.id]);
-        await reload();
+        await reload(true);
       });
-      await reload();
+      await reload(true);
     } catch (err) {
       snack((err as Error).message);
     } finally {
-      setBusy(false);
+      endHandling();
     }
   };
 
-  const blockItem = async (e: InboxEntry) => {
-    const def = (e.item.merchant || e.item.card || e.item.text.slice(0, 20)).trim();
-    const word = await askInput({
-      title: '加入自動記帳黑名單',
-      message: '之後通知或發送者包含這個字詞時，會直接略過不進收件匣：',
-      defaultValue: def,
-      required: true,
-      maxLength: 40,
-      confirmText: '封鎖並清除',
-    });
-    if (!word) return;
-    const st = useSettings.getState();
-    const prev = st.inbox.blacklist ?? [];
-    if (!prev.some((x) => x.toLowerCase() === word.toLowerCase())) {
-      st.set('inbox', { ...st.inbox, blacklist: [...prev, word] });
-    }
+  const blockNotice = async (rule: InboxBlockRule) => {
+    if (!beginHandling()) return;
     try {
-      await ackInbox([e.item.id]);
-      snack(`已封鎖「${word}」並清除通知`);
-      await reload();
-    } catch (err) { snack(`已封鎖「${word}」，但通知尚未清除：${(err as Error).message}`); }
+      const current = useSettings.getState().inbox;
+      const rules = current.blockRules ?? [];
+      const next = rules.some((other) => other.field === rule.field && other.value.toLowerCase() === rule.value.toLowerCase())
+        ? current : { ...current, blockRules: [...rules, rule] };
+      await saveSetting('inbox', next);
+      useSettings.setState({ inbox: next });
+      setBlockEntry(null);
+      await reload(true);
+      snack('已儲存封鎖條件');
+    } catch (error) { snack((error as Error).message); }
+    finally { endHandling(); }
   };
 
-  /** 左滑：自動取發送者前 4 字加入白名單（無發送者時改提示使用自動分類規則） */
-  const whitelistBySwipe = async (e: InboxEntry) => {
-    const rawCard = (e.item.card ?? '').trim();
-    const isLine = isLineChat(rawCard);
-    if (!rawCard && !isLine) {
-      snack('此通知沒有發送者名稱，請改用「自動分類規則」設定自動入帳');
-      return;
-    }
-    const word = /^\+?\d{6,}$/.test(rawCard)
-      ? rawCard
-      : inboxPrefix4({ card: e.item.card, merchant: '', text: isLine ? e.item.text : '' });
-    if (!word || word.length < 2 || /^(?:\+886|【)$/.test(word)) {
-      snack('此通知沒有可辨識的發送者名稱，請改用「自動分類規則」設定自動入帳');
-      return;
-    }
-    const st = useSettings.getState();
-    const prev = st.inbox.whitelist ?? [];
-    const exists = prev.some((x) => x.normalize('NFKC').toLowerCase() === word.normalize('NFKC').toLowerCase());
-    if (!exists) {
-      const next = { ...st.inbox, whitelist: [...prev, word] };
-      st.set('inbox', next);
-      await saveSetting('inbox', next);
-    }
-    snackUndo(`已將「${word}」加入白名單`, async () => {
-      const cur = useSettings.getState();
-      const restored = { ...cur.inbox, whitelist: (cur.inbox.whitelist ?? []).filter((x) => x !== word) };
-      cur.set('inbox', restored);
-      await saveSetting('inbox', restored);
-    });
-  };
-
-  /** 右滑：安全擷取發送者／商家前 4 字加入黑名單並清除通知（避免誤擷通用內文造成大規模誤殺） */
-  const blacklistBySwipe = async (e: InboxEntry) => {
-    const rawCard = (e.item.card ?? '').trim();
-    const isLine = isLineChat(rawCard);
-    const word = /^\+?\d{6,}$/.test(rawCard)
-      ? rawCard
-      : inboxPrefix4({ card: e.item.card, merchant: e.item.merchant, text: isLine ? e.item.text : '' });
-    if (!word || word.length < 2 || /^(?:您於\d|[\d/:-]{2,}|【|\+886)$/.test(word)) {
-      await blockItem(e);
-      return;
-    }
-    const st = useSettings.getState();
-    const prev = st.inbox.blacklist ?? [];
-    if (!prev.some((x) => x.normalize('NFKC').toLowerCase() === word.normalize('NFKC').toLowerCase())) {
-      const next = { ...st.inbox, blacklist: [...prev, word] };
-      st.set('inbox', next);
-      await saveSetting('inbox', next);
-    }
+  const allowSender = async (entry: InboxEntry) => {
+    const sender = inboxSender(entry.item);
+    if (!sender || !beginHandling()) return;
     try {
-      await ackInbox([e.item.id]);
-      setEntries((l) => l?.filter((x) => x.item.id !== e.item.id) ?? null);
-      snack(`已將「${word}」加入黑名單並清除通知（可於收件匣設定移除）`);
-    } catch (err) { snack(`已將「${word}」加入黑名單，但通知尚未清除：${(err as Error).message}`); }
+      if (!await ask(`要信任「${sender}」嗎？符合條件的通知可能直接入帳，即使未開啟全域自動入帳。`)) return;
+      const current = useSettings.getState().inbox;
+      if (current.whitelist.some((name) => name.normalize('NFKC').toLowerCase() === sender.normalize('NFKC').toLowerCase())) {
+        setAutomationEntry(null);
+        snack('此發送者已在白名單');
+        return;
+      }
+      const next = { ...current, whitelist: [...current.whitelist, sender] };
+      await saveSetting('inbox', next);
+      useSettings.setState({ inbox: next });
+      setAutomationEntry(null);
+      snack('已加入白名單');
+      await reload(true);
+    } catch (error) { snack((error as Error).message); }
+    finally { endHandling(); }
   };
 
   /** 規則看不懂的簡訊／通知：請 AI 解析成草稿（扣 1 點額度）。解析結果只改在畫面上，確認記帳才會寫入帳本 */
@@ -411,15 +418,22 @@ export default function InboxPage() {
       const list = await Promise.all(drafts.map((d) => resolveDraft(d, fb)));
       const next = (entries ?? []).map((x) => ({ ...x, ...(x.item.id === e.item.id ? { drafts: list } : {}) }));
       await markDuplicates(next);
-      setEntries(next);
+      const edits = editsRef.current.get(e.item.id) ?? { patches: new Map<number, DraftChanges>() };
+      editsRef.current.set(e.item.id, { ...edits, parsed: list });
+      const duplicate = next.find(({ item }) => item.id === e.item.id)?.dup;
+      setEntries((prev) => prev?.map((entry) => entry.item.id === e.item.id
+        ? withInboxEdits({ ...entry, dup: duplicate }, editsRef.current.get(e.item.id)) : entry) ?? null);
       snack('AI 已解析，確認後按「記帳」');
     } catch (err) { snack((err as Error).message); } finally { setAiBusyId(null); }
   };
   const skip = async (e: InboxEntry, reason: 'non_tx' | 'duplicate' | 'ignore') => {
+    if (!beginHandling()) return;
     try {
       await skipInboxEntry(e, reason);
-      setEntries((l) => l?.filter((x) => x.item.id !== e.item.id) ?? null);
+      focusAfterHandling.current = true;
+      await reload(true);
     } catch (err) { snack(`略過失敗，通知仍保留：${(err as Error).message}`); }
+    finally { endHandling(); }
   };
 
   const edit = (e: InboxEntry) => {
@@ -433,6 +447,15 @@ export default function InboxPage() {
       });
     } else useUI.getState().openAdd({ ...base, note: (e.item.merchant || e.item.text).slice(0, 200) });
   };
+
+  const renderNoticeMenu = (entry: InboxEntry, onEdit: () => void) => (
+    <div className="inbox-more-menu">
+      <button type="button" className="touch-action-text" disabled={busy} onClick={() => { setMoreId(null); onEdit(); }}>編輯</button>
+      <button type="button" className="touch-action-text" disabled={busy} onClick={() => { setMoreId(null); setAutomationEntry(entry); }}>自動化</button>
+      <button type="button" className="touch-action-text" disabled={busy} onClick={() => { setMoreId(null); setBlockEntry(entry); }}>封鎖</button>
+      <SplitSkipControl disabled={busy} onSkip={(reason) => skip(entry, reason)} />
+    </div>
+  );
 
   const renderEntryRow = (e: InboxEntry) => {
     const src = SOURCE_LABEL[effectiveChannelSource(e.item)] ?? SOURCE_LABEL.other;
@@ -452,12 +475,12 @@ export default function InboxPage() {
       return (
         <div key={e.item.id} className="row inbox-card-row">
           <div className="inbox-row-top">
-            <button type="button" className="inbox-row-main inbox-row-trigger" aria-expanded={isExpanded} aria-controls={detailsId} onClick={() => toggleExpand(e.item.id)}>
+            <button type="button" className="inbox-row-main inbox-row-trigger touch-action-row" data-notice-id={e.item.id} aria-expanded={isExpanded} aria-controls={detailsId} onClick={() => toggleExpand(e.item.id)}>
               <span className="inbox-row-title">{chosen.note || '可能是同一筆交易'}</span>
               <span className="inbox-row-meta">{reserved ? '已登記合併' : '疑似同一筆交易'} · {accMap.get(accountId)?.name ?? '未選帳戶'}</span>
               <span className="inbox-detail-link">{isExpanded ? '收合判斷細節' : '判斷細節'}</span>
             </button>
-            <span className={`num inbox-row-amt ${chosen.kind === 'income' ? 'pos' : 'neg'}`}>{formatMoney(toMinor(chosen.amount, currency), currency)}</span>
+            <span className={`num inbox-row-amt ${chosen.kind === 'income' ? 'pos' : 'neg'}`}>{inboxMoney(toMinor(chosen.amount, currency), currency)}</span>
           </div>
           {[first, second].map(({ item, drafts: [draft] }) => {
             const stamp = itemEventMs(item);
@@ -467,7 +490,7 @@ export default function InboxPage() {
               item.card === accountName ? accountName : [item.card, accountName].filter(Boolean).join('／'),
               [shortDate(draft.date, today), stamp === undefined ? '' : noticeClock.format(stamp)].filter(Boolean).join(' '),
               item.merchant || draft.note,
-              formatMoney(toMinor(draft.amount, currency), currency),
+              inboxMoney(toMinor(draft.amount, currency), currency),
             ];
             return <div key={item.id} className="inbox-note-bar">{details.join(' · ')}{expiryLabel(item)}</div>;
           })}
@@ -503,19 +526,36 @@ export default function InboxPage() {
       );
     }
     if (pairedIds.has(e.item.id)) return null;
+    if (bookedIds.has(e.item.id) && !e.item.merge_with_id) {
+      return <div key={e.item.id} className="row inbox-card-row" data-notice-id={e.item.id}>
+        <strong>{e.item.merchant || e.drafts[0]?.note || src.label}</strong>
+        <div className="inbox-note-bar" role="status">帳目已儲存，通知待清除</div>
+        <button type="button" className="touch-action-text" disabled={busy} onClick={async () => {
+          if (!beginHandling()) return;
+          try {
+            await ackInbox([e.item.id]);
+            focusAfterHandling.current = true;
+            await reload(true);
+          } catch { snack('通知清除失敗，請稍後重試'); }
+          finally { endHandling(); }
+        }}>重試清除</button>
+      </div>;
+    }
 
     if (!e.drafts.length) {
       return (
         <SwipeRow
           key={e.item.id}
           flat
+          disabled={busy}
+          revealDelete
           action={{ label: '略過', icon: 'close', tone: 'neutral' }}
           onDelete={() => void skip(e, 'ignore')}
         >
           <div className="row inbox-card-row">
             <div className="inbox-row-top">
               <span className="cat-icon sm" aria-hidden="true"><CatIcon icon="inbox" size={16} /></span>
-              <button type="button" className="inbox-row-main inbox-row-trigger" aria-expanded={isExpanded} aria-controls={detailsId} onClick={() => toggleExpand(e.item.id)}>
+              <button type="button" className="inbox-row-main inbox-row-trigger touch-action-row" data-swipe-handle data-notice-id={e.item.id} aria-expanded={isExpanded} aria-controls={detailsId} onClick={() => toggleExpand(e.item.id)}>
                 <span className="inbox-row-title">{e.item.merchant || e.item.text.slice(0, 40) || '（沒有內容）'}</span>
                 <span className="inbox-row-meta">{shortDate(e.item.occurred || today, today)} · {src.label}</span>
                 <span className="inbox-row-meta"><span className="inbox-detail-link">{isExpanded ? '收合判斷細節' : '判斷細節'}</span>{expiryLabel(e.item)}</span>
@@ -523,7 +563,7 @@ export default function InboxPage() {
             </div>
             {(e.review || !e.drafts.length) && (
               <div className="inbox-note-bar warning" role="note">
-                {e.review || '無法辨識金額，請手動補填'}
+                {inboxHint(e.review || '無法辨識金額，請手動補填')}
               </div>
             )}
             <div className="inbox-row-actions">
@@ -546,23 +586,7 @@ export default function InboxPage() {
             <div id={detailsId} hidden={!isExpanded}>
               {isExpanded && <div className="inbox-inline-editor"><InboxDecisionMeta entry={e} disposition={evaluateInboxAutoBook(e, inboxSettings)} /></div>}
             </div>
-            {isMoreOpen && (
-              <div className="inbox-more-menu">
-                <button type="button" className="btn-secondary" onClick={() => { toggleExpand(e.item.id); setMoreId(null); }}>
-                  {isExpanded ? '收合詳情' : '判斷細節'}
-                </button>
-                <button type="button" className="btn-secondary" onClick={() => { setRuleDraft(blankRule('expense', '', e.item.merchant || e.item.text.slice(0, 60))); setMoreId(null); }}>
-                  存為規則
-                </button>
-                <button type="button" className="btn-secondary" onClick={() => { void whitelistBySwipe(e); setMoreId(null); }}>
-                  加入白名單
-                </button>
-                <button type="button" className="btn-destructive" onClick={() => { void blockItem(e); setMoreId(null); }}>
-                  封鎖來源
-                </button>
-                <SplitSkipControl disabled={busy} onSkip={(reason) => skip(e, reason)} />
-              </div>
-            )}
+            {isMoreOpen && renderNoticeMenu(e, () => edit(e))}
           </div>
         </SwipeRow>
       );
@@ -572,6 +596,8 @@ export default function InboxPage() {
       <SwipeRow
         key={e.item.id}
         flat
+        disabled={busy}
+        revealDelete
         leftAction={canQuickBook ? { label: '入帳', icon: 'check', tone: 'accent' } : undefined}
         action={{ label: '略過', icon: 'close', tone: 'neutral' }}
         onEdit={canQuickBook ? () => void confirmSingle(e) : undefined}
@@ -588,7 +614,7 @@ export default function InboxPage() {
                 <span className="cat-icon sm" style={{ ['--c' as string]: c?.color }} aria-hidden="true">
                   <CatIcon icon={d.kind === 'transfer' ? 'repeat' : c?.icon ?? 'sparkles'} size={16} />
                 </span>
-                <button type="button" className="inbox-row-main inbox-row-trigger" aria-expanded={isExpanded} aria-controls={`${detailsId}-${i}`} onClick={() => toggleExpand(e.item.id)}>
+                <button type="button" className="inbox-row-main inbox-row-trigger touch-action-row" data-swipe-handle data-notice-id={e.item.id} aria-expanded={isExpanded} aria-controls={`${detailsId}-${i}`} onClick={() => toggleExpand(e.item.id)}>
                   <span className="inbox-row-title">{d.note || c?.name || src.label}</span>
                   <span className="inbox-row-meta">
                     {shortDate(d.date, today)} · {acc?.name ?? '未選帳戶'} · {src.label}
@@ -597,23 +623,23 @@ export default function InboxPage() {
                 </button>
                 <div className="inbox-row-right">
                   <span className={`num inbox-row-amt ${d.kind === 'income' ? 'pos' : 'neg'}`}>
-                    {formatMoney(toMinor(d.amount, cur), cur)}
+                    {inboxMoney(toMinor(d.amount, cur), cur)}
                   </span>
                 </div>
               </div>
 
               {isLast && e.matchedDebts && e.matchedDebts.length > 0 && (
                 <div className="inbox-note-bar" role="note">
-                  疑為朋友還款：{e.matchedDebts.map((md) => `${md.personName} ${formatMoney(md.amountMinor, md.currency)}`).join('／')}
+                  疑為朋友還款：{e.matchedDebts.map((md) => `${md.personName} ${inboxMoney(md.amountMinor, md.currency)}`).join('／')}
                 </div>
               )}
               {isLast && e.matchedRefunds && e.matchedRefunds.length > 0 && !e.matchedDebts?.length && (
                 <div className="inbox-note-bar" role="note">
-                  這筆 {formatMoney(toMinor(d.amount, cur), cur)} 退款是否抵銷 {e.matchedRefunds[0].date.slice(5).replace('-', '/')} 的 {e.matchedRefunds[0].merchant || e.matchedRefunds[0].note || '原消費'} 消費？
+                  這筆 {inboxMoney(toMinor(d.amount, cur), cur)} 退款是否抵銷 {e.matchedRefunds[0].date.slice(5).replace('-', '/')} 的 {e.matchedRefunds[0].merchant || e.matchedRefunds[0].note || '原消費'} 消費？
                 </div>
               )}
               {isLast && e.review && !e.matchedDebts?.length && !e.matchedRefunds?.length && (
-                <div className="inbox-note-bar warning" role="note">{e.review}</div>
+                <div className="inbox-note-bar warning" role="note">{inboxHint(e.review)}</div>
               )}
               {isLast && accountNeedsReview && (
                 <div className="inbox-note-bar warning" role="note">無法判斷付款帳戶，請確認或更改後再入帳。</div>
@@ -728,33 +754,9 @@ export default function InboxPage() {
                 </div>
               )}
 
-              {isLast && isMoreOpen && (
-                <div className="inbox-more-menu">
-                  <button type="button" className="btn-secondary" onClick={() => { toggleExpand(e.item.id); setMoreId(null); }}>
-                    {isExpanded ? '收合編輯與細節' : '編輯分類／判斷細節'}
-                  </button>
-                  <button type="button" className="btn-secondary" onClick={() => { setScopeEntry(e); setMoreId(null); }}>
-                    以後這類都這樣
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={() => {
-                      setRuleDraft(blankRule(d.kind === 'income' ? 'income' : 'expense', d.categoryId || '', e.item.merchant || d.note || e.item.text.slice(0, 60)));
-                      setMoreId(null);
-                    }}
-                  >
-                    存為規則
-                  </button>
-                  <button type="button" className="btn-secondary" onClick={() => { void whitelistBySwipe(e); setMoreId(null); }}>
-                    加入白名單
-                  </button>
-                  <button type="button" className="btn-destructive" onClick={() => { void blacklistBySwipe(e); setMoreId(null); }}>
-                    封鎖此來源
-                  </button>
-                  <SplitSkipControl disabled={busy} onSkip={(reason) => skip(e, reason)} />
-                </div>
-              )}
+              {isLast && isMoreOpen && renderNoticeMenu(e, () => {
+                if (!isExpanded) toggleExpand(e.item.id);
+              })}
             </div>
           );
         })}
@@ -765,7 +767,7 @@ export default function InboxPage() {
   const pendingTotal = (entries?.length ?? 0) + fcCount;
 
   return (
-    <main className="page">
+    <main className="page" ref={listRef}>
       <header className="topbar">
         <button className="icon-btn" aria-label="返回" onClick={() => navigate(-1)}><Icon name="chevronL" /></button>
         <h1>收件匣</h1>
@@ -798,7 +800,14 @@ export default function InboxPage() {
         <>
           {(expiringCount > 0 || expiredCount > 0) && (
             <div className={`inbox-note-bar inbox-expiry-summary${expiringCount ? ' warning' : ''}`} role="status">
-              {expiringCount > 0 && <div>24 小時內到期 {expiringCount} 則</div>}
+              {expiringCount > 0 && <button type="button" className="touch-action-text" onClick={() => {
+                const expiring = entries?.find(({ item }) => inboxExpiresSoon(now, inboxExpiresAt(item)));
+                if (!expiring) return;
+                const id = [...pairs.entries()].find(([, pair]) => pair.first.item.id === expiring.item.id || pair.second.item.id === expiring.item.id)?.[0] ?? expiring.item.id;
+                const target = listRef.current?.querySelector<HTMLElement>(`[data-notice-id="${id}"]`);
+                target?.scrollIntoView?.({ block: 'center', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+                target?.focus({ preventScroll: true });
+              }}>24 小時內到期 {expiringCount} 則 <Icon name="chevronR" size={14} /></button>}
               {expiredCount > 0 && <div>近 7 天已到期清除 {expiredCount} 則</div>}
             </div>
           )}
@@ -881,7 +890,7 @@ export default function InboxPage() {
                               <span className="inbox-row-title">{it.rule.name}</span>
                               <span className="inbox-row-meta">{shortDate(it.date, today)} · {accMap.get(t.accountId ?? '')?.name ?? '?'} · 週期帳目</span>
                             </div>
-                            <span className="num inbox-row-amt neg">{formatMoney(t.amountMinor ?? 0, cur)}</span>
+                            <span className="num inbox-row-amt neg">{inboxMoney(t.amountMinor ?? 0, cur)}</span>
                           </div>
                           <div className="inbox-row-actions">
                             <button type="button" className="btn-primary" disabled={busy} onClick={() => void fcRun(() => confirmRulePending(it))}>入帳</button>
@@ -905,7 +914,7 @@ export default function InboxPage() {
                                 {shortDate(p.dueDate, today)}{p.lateDays > 0 ? `（已過 ${p.lateDays} 天）` : ''} · {accMap.get(p.accountId)?.name ?? '?'} · {p.period === 'week' ? '每週' : p.period === 'month' ? '每月' : '每年'}推算
                               </span>
                             </div>
-                            <span className="num inbox-row-amt neg">{formatMoney(p.amountMinor, p.currency)}</span>
+                            <span className="num inbox-row-amt neg">{inboxMoney(p.amountMinor, p.currency)}</span>
                           </div>
                           <div className="inbox-row-actions">
                             <button type="button" className="btn-primary" disabled={busy} onClick={() => void bookFc(p)}>入帳</button>
@@ -930,16 +939,35 @@ export default function InboxPage() {
       ) : (
         <InboxHistoryPanel history={history} accounts={accMap} categories={catMap} today={today} />
       )}
+      <Sheet open={!!automationEntry} onClose={() => setAutomationEntry(null)} title="自動化">
+        {automationEntry && <div className="list">
+          <button type="button" className="row touch-action-row" onClick={() => {
+            const draft = automationEntry.drafts[0];
+            if (draft?.categoryId) setScopeEntry(automationEntry);
+            else setRuleDraft(blankRule(draft?.kind === 'income' ? 'income' : 'expense', '', automationEntry.item.merchant || draft?.note || automationEntry.item.text.slice(0, 60)));
+            setAutomationEntry(null);
+          }}>
+            <span className="row-main"><span className="row-title">建立規則</span><span className="row-sub">設定分類、帳戶與套用條件</span></span>
+            <Icon name="chevronR" className="row-chev" />
+          </button>
+          <button type="button" className="row touch-action-row" disabled={busy || !inboxSender(automationEntry.item)}
+            onClick={() => void allowSender(automationEntry)}>
+            <span className="row-main"><span className="row-title">加入白名單</span><span className="row-sub">{inboxSender(automationEntry.item) || '此通知沒有可辨識的發送者'}</span></span>
+            <Icon name="chevronR" className="row-chev" />
+          </button>
+        </div>}
+      </Sheet>
+      {blockEntry && <InboxBlockSheet entry={blockEntry} entries={entries ?? []} onClose={() => setBlockEntry(null)} onSave={blockNotice} />}
       <RuleEditorSheet
         draft={ruleDraft}
         onChange={setRuleDraft}
         onClose={() => setRuleDraft(null)}
-        onSaved={() => void reload()}
+        onSaved={() => void reload(true)}
       />
       <ScopeRuleSheet
         entry={scopeEntry}
         onClose={() => setScopeEntry(null)}
-        onCreated={() => void reload()}
+        onCreated={() => void reload(true)}
       />
     </main>
   );

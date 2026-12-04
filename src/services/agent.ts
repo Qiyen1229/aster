@@ -31,7 +31,7 @@ import { addDays, todayKey } from '@/domain/period';
 import { applyTheme, useSettings } from '@/stores/settings';
 import { resolveRate } from './fx';
 import { travelDraftDefaults } from './quickentry';
-import { ackInbox, invalidateInboxReadOnly, loadInboxReadOnly, matchesBlacklist } from './inbox';
+import { ackInbox, invalidateInboxReadOnly, isBlockedInboxNotice, loadInboxReadOnly, needsInboxAccountConfirmation } from './inbox';
 
 const OPS_KEY = 'agent.ops';
 const KEEP_DAYS = 7;
@@ -94,7 +94,9 @@ export async function loadAgentData(): Promise<AgentData> {
     db.transfers.where('date').aboveOrEqual(addDays(today, -365)).toArray().then((rows) => rows.filter((t) => !t.deletedAt)),
     db.watchlist.toArray(), db.exchange_rates.toArray(), stateRevision(),
   ]));
-  const inbox = await loadInboxReadOnly().catch(() => []);
+  const inbox = (await loadInboxReadOnly().catch(() => [])).map((entry) => ({
+    ...entry, needsAccountConfirmation: needsInboxAccountConfirmation(entry.drafts, st.inbox.defaultAccountId),
+  }));
   const personName = new Map(people.map((p) => [p.id, p.name]));
   const priceOf = new Map(prices.map((p) => [p.stockId, p.priceDec]));
   // 目前持股股數（賣出要檢查夠不夠賣）：照投資頁同一套持倉算法
@@ -271,6 +273,9 @@ async function executePlan(steps: ResolvedStep[], summary: string, idempotencyKe
       throw new Error('帳本或設定已在預覽後變更，請重新預覽並確認');
     }
     for (const { op } of dbOps) if (op.kind === 'inbox' && op.action === 'book') {
+      if (op.entries.some((entry) => entry.item.merge_with_id || entry.ambiguous || needsInboxAccountConfirmation(entry.drafts))) {
+        throw new Error('請先在收件匣核對通知和付款帳戶');
+      }
       for (const entry of op.entries) await reserveInboxSource(`inbox-${entry.item.id}`, inboxDraftShape(entry.drafts));
     }
   }
@@ -538,7 +543,10 @@ async function executePlan(steps: ResolvedStep[], summary: string, idempotencyKe
       } else if (o.kind === 'inbox') {
         for (const entry of o.entries) {
           if (o.action === 'book') {
-            if (matchesBlacklist(entry.item, useSettings.getState().inbox.blacklist ?? []) || entry.review || !entry.drafts.length || entry.dup?.level === 'strong') throw new Error('通知需要重新確認，請重新預覽');
+            if (isBlockedInboxNotice(entry.item, useSettings.getState().inbox) || entry.review || !entry.drafts.length
+              || entry.dup?.level === 'strong' || entry.ambiguous || entry.item.merge_with_id || needsInboxAccountConfirmation(entry.drafts)) {
+              throw new Error('通知需要重新確認，請重新預覽');
+            }
             const result = await bookDrafts(entry.drafts, { sourceId: `inbox-${entry.item.id}`, travelProjectId: o.travelProjectId ?? '', updateLastAccount: false });
             if (result.txIds.length || result.transferIds.length) {
               await completeInboxDecision({

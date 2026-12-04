@@ -505,6 +505,18 @@ describe('Wave 2A Service Integration', () => {
       expect(signals[0].field).toBe('category');
     });
 
+    it('略過已入帳的舊卡片時保留正式結果與帳目', async () => {
+      mock.items = [raw(508, { text: '【中國信託】消費通知：於 全家 消費 NT$ 65' })];
+      const [entry] = await loadInbox();
+      const result = await confirmInboxEntry(entry);
+      expect(result.count).toBe(1);
+      await skipInboxEntry(entry, 'ignore');
+      expect((await db.auto_decisions.get(entry.decisionId!))?.outcome).toBe('manual_booked');
+      expect(await db.transactions.count()).toBe(1);
+      expect((await db.feedback_signals.where('decisionId').equals(entry.decisionId!).toArray())
+        .some((signal) => signal.signalType === 'skip_ignore')).toBe(false);
+    });
+
     it('skipInboxEntry and mergeDuplicate emit their respective feedback signals', async () => {
       mock.items = [
         raw(501, { text: '【中國信託】消費通知：於 7-ELEVEN 消費 NT$ 85' }),

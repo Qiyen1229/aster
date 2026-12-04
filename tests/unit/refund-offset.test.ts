@@ -68,6 +68,27 @@ describe('退款自動連回原交易與沖銷統計／預算', () => {
     await db.categories.bulkPut(buildDefaultCategories());
   });
 
+  it('同時送出兩筆各 70 元退款抵銷 100 元原交易，只允許一筆且重試保留原筆數', async () => {
+    const { id } = await addAccount({
+      name: '銀行', type: 'bank', currency: 'TWD', initialBalanceMinor: 50000,
+      icon: '', color: '', includeInNetWorth: true, isLiability: false,
+    });
+    const original = await addTransaction({
+      type: 'expense', accountId: id, categoryId: 'exp-food', amountMinor: 10000,
+      currency: 'TWD', date: '2026-11-24', ts: Date.parse('2026-11-24'), note: '原付款',
+    });
+    const entries = [101, 102].map((noticeId) => makeRefundEntry(noticeId, '退款 NT$70', 70, '2026-11-25', id));
+    const results = await Promise.allSettled(entries.map((entry) => offsetInboxEntryAsRefund(entry, original.id)));
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(await db.transactions.count()).toBe(2);
+    expect((await db.accounts.get(id))?.balanceMinor).toBe(47000);
+    const winner = entries[results.findIndex((result) => result.status === 'fulfilled')];
+    await offsetInboxEntryAsRefund(winner, original.id);
+    expect(await db.transactions.count()).toBe(2);
+    expect((await db.accounts.get(id))?.balanceMinor).toBe(47000);
+    expect(new Set(mock.ackBatches.flat())).toEqual(new Set([winner.item.id]));
+  });
+
   it('收到退款通知時比對原消費、顯示確認提示，確認後沖銷原分類／帳戶／預算與收支統計', async () => {
     const acc = await addAccount({
       name: '玉山卡', type: 'credit', currency: 'TWD', initialBalanceMinor: 0,

@@ -8,13 +8,22 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { addDays, fromDateKey, monthGrid, todayKey, type CalendarCell } from '@/domain/period';
 import type { Totals } from '@/domain/ledger';
-import { currencyInfo } from '@/domain/money';
+import { currencyInfo, fromMinor } from '@/domain/money';
 import type { DayPnlResult, MonthPnlSummary } from '@/domain/invest/pnlCalendar';
 import { formatPnlCompact, formatPnlPct } from '@/domain/invest/pnlCalendar';
 import { haptic } from '@/services/haptics';
 import { Icon } from '@/ui/Icon';
+import { useSettings } from '@/stores/settings';
 
 const SHORT_WEEK_LABELS = ['日', '一', '二', '三', '四', '五', '六'];
+
+function pnlTint(pnl?: DayPnlResult): string {
+  const amounts = pnl?.currencies.map(({ pnlMinor }) => pnlMinor).filter(Boolean) ?? [];
+  if (!amounts.length) return '';
+  if (amounts.every((amount) => amount > 0)) return 'pnl-tint-pos';
+  if (amounts.every((amount) => amount < 0)) return 'pnl-tint-neg';
+  return '';
+}
 
 function daysBetween(a: string, b: string): number {
   return Math.round((fromDateKey(b).getTime() - fromDateKey(a).getTime()) / 86_400_000);
@@ -67,6 +76,7 @@ export function Calendar({
   onModeChange,
 }: Props) {
   const today = todayKey();
+  const hideAmounts = useSettings((s) => s.hideAmounts);
 
   // 星期標籤順序
   const orderedLabels = useMemo(() => {
@@ -126,7 +136,7 @@ export function Calendar({
     const viewRight = viewLeft + el.clientWidth;
     if (pillLeft < viewLeft + 24 || pillRight > viewRight - 24) {
       if (typeof el.scrollTo === 'function') {
-        el.scrollTo({ left: targetLeft, behavior: 'smooth' });
+        el.scrollTo({ left: targetLeft, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       } else {
         el.scrollLeft = targetLeft;
       }
@@ -194,13 +204,24 @@ export function Calendar({
   // 滑動轉場：先播完位移動畫，動畫結束後「同一個畫面更新」內才換內容並把軌道歸位（見下方 useLayoutEffect），
   // 不會出現舊內容閃一下的跳動。放開時依手指速度決定動畫長短，快甩就快、慢放就柔和。
   const settle = useRef<(() => void) | null>(null);
+  const cancelTransition = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => cancelTransition.current?.(), []);
+  const queuedShift = useRef(0);
   const animateTo = (dir: 1 | -1 | 0, velocity = 0) => {
     if (!viewportRef.current || !trackRef.current) return;
+    cancelTransition.current?.();
+    queuedShift.current += dir;
+    const shift = queuedShift.current;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      resetTrack();
+      if (shift) (collapsed ? onWeekShift : onMonthShift)(shift);
+      return;
+    }
     const width = viewportRef.current.clientWidth;
     const track = trackRef.current;
     isAnimating.current = true;
 
-    const targetPx = dir === 1 ? -2 * width : dir === -1 ? 0 : -width;
+    const targetPx = shift > 0 ? -2 * width : shift < 0 ? 0 : -width;
     const current = new DOMMatrixReadOnly(getComputedStyle(track).transform).m41;
     const remain = Math.abs(targetPx - current);
     // 柔順減速：甩動時依速度與剩餘距離動態配比，落在 220～340ms 舒適黃金區間；手動點擊或無初速給予 280ms
@@ -210,30 +231,30 @@ export function Calendar({
     track.style.transition = `transform ${ms}ms cubic-bezier(0.16, 1, 0.3, 1)`;
     track.style.transform = `translate3d(${targetPx}px, 0, 0)`;
 
-    let finished = false;
-    const finish = () => {
-      if (finished) return;
-      finished = true;
+    const cancel = () => {
       track.removeEventListener('transitionend', onEnd);
       window.clearTimeout(fallback);
-      if (dir === 0) {
-        track.style.transition = 'none';
-        isAnimating.current = false;
-        return;
-      }
+      cancelTransition.current = null;
+    };
+    const finish = () => {
+      cancel();
+      if (!shift) { resetTrack(); return; }
       // 換內容；軌道歸位由 useLayoutEffect 在內容更新的同一個 commit 完成
       settle.current = () => { settle.current = null; };
-      if (collapsed) onWeekShift(dir);
-      else onMonthShift(dir);
+      if (collapsed) onWeekShift(shift);
+      else onMonthShift(shift);
       // 保險：父層狀態沒變（沒有觸發重繪）時也要歸位
       requestAnimationFrame(() => requestAnimationFrame(() => { if (settle.current) resetTrack(); }));
     };
     const onEnd = (e: TransitionEvent) => { if (e.target === track && e.propertyName === 'transform') finish(); };
     track.addEventListener('transitionend', onEnd);
     const fallback = window.setTimeout(finish, ms + 80);
+    cancelTransition.current = cancel;
   };
 
   const resetTrack = () => {
+    cancelTransition.current?.();
+    queuedShift.current = 0;
     const track = trackRef.current;
     if (!track) return;
     track.style.transition = 'none';
@@ -411,11 +432,7 @@ export function Calendar({
 
         const pnl = pnlDays?.get(k);
         const hasPnl = mode === 'pnl' && pnl && pnl.hasActivity && pnl.currencies.length > 0;
-        let pnlTintClass = '';
-        if (hasPnl && pnl) {
-          const sumPnl = pnl.currencies.reduce((acc, cur) => acc + cur.pnlMinor, 0);
-          pnlTintClass = sumPnl > 0 ? 'pnl-tint-pos' : sumPnl < 0 ? 'pnl-tint-neg' : '';
-        }
+        const pnlTintClass = hasPnl && !hideAmounts ? pnlTint(pnl) : '';
 
         return (
           <button
@@ -424,11 +441,12 @@ export function Calendar({
             role="gridcell"
             className={`cal-pill ${mode === 'pnl' ? 'pnl-mode' : ''} ${(mode === 'pnl' ? !hasPnl : !has) ? 'cal-empty' : ''} ${isSelected ? 'selected' : ''} ${isToday ? 'today' : ''} ${isWeekend ? 'weekend' : ''} ${pnlTintClass}`}
             onClick={(e) => {
-              if (justSwiped.current || isAnimating.current) {
+              if (justSwiped.current) {
                 e.preventDefault();
                 e.stopPropagation();
                 return;
               }
+              if (isAnimating.current) resetTrack();
               if (k !== selDate) haptic('selection');
               onSelect(k);
             }}
@@ -445,7 +463,7 @@ export function Calendar({
                 {hasInc && <i className="dot inc" />}
                 {!hasExp && !hasInc && has && <i className="dot other" />}
               </span>
-            ) : hasPnl && pnl ? (
+            ) : hasPnl && hideAmounts ? <span className="cal-pnl-amt" aria-hidden="true">••••</span> : hasPnl && pnl ? (
               <div className="cal-cell-pnl num" aria-hidden="true">
                 {pnl.currencies.length === 1 ? (
                   <>
@@ -491,11 +509,7 @@ export function Calendar({
 
             const pnl = pnlDays?.get(c.key);
             const hasPnl = mode === 'pnl' && pnl && pnl.hasActivity && pnl.currencies.length > 0;
-            let pnlTintClass = '';
-            if (hasPnl && pnl) {
-              const sumPnl = pnl.currencies.reduce((acc, cur) => acc + cur.pnlMinor, 0);
-              pnlTintClass = sumPnl > 0 ? 'pnl-tint-pos' : sumPnl < 0 ? 'pnl-tint-neg' : '';
-            }
+            const pnlTintClass = hasPnl && !hideAmounts ? pnlTint(pnl) : '';
 
             return (
               <button
@@ -505,11 +519,12 @@ export function Calendar({
                 aria-selected={isSelected}
                 aria-label={`${c.key}${mode === 'pnl' ? (hasPnl ? '，有損益' : '') : has ? '，有紀錄' : ''}`}
                 onClick={(e) => {
-                  if (justSwiped.current || isAnimating.current) {
+                  if (justSwiped.current) {
                     e.preventDefault();
                     e.stopPropagation();
                     return;
                   }
+                  if (isAnimating.current) resetTrack();
                   if (c.key !== selDate) haptic('selection');
                   onSelect(c.key);
                 }}
@@ -523,7 +538,7 @@ export function Calendar({
                     {hasInc && <i className="dot inc" />}
                     {!hasExp && !hasInc && has && <i className="dot other" />}
                   </span>
-                ) : hasPnl && pnl ? (
+                ) : hasPnl && hideAmounts ? <span className="cal-pnl-amt" aria-hidden="true">••••</span> : hasPnl && pnl ? (
                   <div className="cal-cell-pnl num" aria-hidden="true">
                     {pnl.currencies.length === 1 ? (
                       <>
@@ -610,13 +625,13 @@ export function Calendar({
                 const isNeg = c.totalPnlMinor < 0;
                 const tone = isPos ? 'pos' : isNeg ? 'neg' : 'flat';
                 const sign = isPos ? '+' : isNeg ? '-' : '';
-                const val = (Math.abs(c.totalPnlMinor) / 100).toLocaleString('en-US', {
-                  maximumFractionDigits: c.currency === 'TWD' ? 0 : 2,
+                const val = fromMinor(Math.abs(c.totalPnlMinor), c.currency).toNumber().toLocaleString('en-US', {
+                  maximumFractionDigits: currencyInfo(c.currency).exp,
                 });
                 return (
-                  <span key={c.currency} className={`cal-pnl-glance-badge ${tone}`}>
+                  <span key={c.currency} className={`cal-pnl-glance-badge ${hideAmounts ? 'flat' : tone}`}>
                     <span className="cal-pnl-glance-cur">{c.currency === 'TWD' ? 'NT$' : currencyInfo(c.currency).symbol}</span>
-                    <span className="cal-pnl-glance-val">{`${sign}${val}`}</span>
+                    <span className="cal-pnl-glance-val">{hideAmounts ? '••••' : `${sign}${val}`}</span>
                   </span>
                 );
               })

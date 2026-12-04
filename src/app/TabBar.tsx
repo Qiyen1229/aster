@@ -13,7 +13,7 @@ import { startTransition, useEffect, useLayoutEffect, useRef, useState } from 'r
 import { makeSpring, projectEnd, sampleSpring, stepSpring, trackAt, type SpringTrack } from '@/domain/spring';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Icon, type IconName } from '@/ui/Icon';
-import { holdGuard, openVoice, releaseVoice } from '@/services/voice';
+import { closeVoice, holdGuard, openVoice, releaseVoice } from '@/services/voice';
 import { haptic } from '@/services/haptics';
 import { markDockNav } from './navSource';
 import { prefetchTab } from './routePrefetch';
@@ -467,6 +467,13 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
     if (held.current && heldKind.current === 'voice') void releaseVoice();
     holdGuard(false);
   };
+  const onCancel = () => {
+    window.clearTimeout(timer.current);
+    setPressing(false);
+    if (held.current && heldKind.current === 'voice') closeVoice();
+    held.current = false;
+    holdGuard(false);
+  };
 
   const tab = (t: { to: string; icon: IconName; label: string }) => (
     <NavLink key={t.to} to={t.to} data-to={t.to} className={`tab${scrubTo === t.to ? ' scrub-target' : ''}`} aria-label={t.label}
@@ -494,7 +501,7 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
             onPointerDown={onDown}
             onPointerMove={onMove}
             onPointerUp={onUp}
-            onPointerCancel={onUp}
+            onPointerCancel={onCancel}
             onContextMenu={(e) => e.preventDefault()}
             onClick={() => {
               if (held.current) {

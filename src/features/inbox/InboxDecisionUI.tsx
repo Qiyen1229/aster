@@ -2,13 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/schema';
+import { categoryLabel, useAccounts, useCategories } from '@/app/hooks';
+import type { InboxBlockRule } from '@/db/repo/settings';
 import type { AppliedRuleIds, CategoryKind, ConfidenceLevel, InboxDisposition, RuleField } from '@/db/types';
 import { normalizeMerchantAlias } from '@/domain/merchantAlias';
 import { parseSourceTemplate } from '@/domain/sourceTemplates';
 import { createScopedRule } from '@/services/autocat';
-import type { InboxEntry } from '@/services/inbox';
+import { inboxSender, matchesInboxBlockRule, needsInboxAccountConfirmation, type InboxEntry } from '@/services/inbox';
 import { useUI } from '@/stores/ui';
 import { Sheet } from '@/ui/Sheet';
+import { CustomSelect } from '@/ui/form';
+import { Amount } from '@/ui/controls';
+import { toMinor } from '@/domain/money';
+import { useSettings } from '@/stores/settings';
 
 export const CONFIDENCE_LABEL: Record<ConfidenceLevel, string> = {
   high: '高',
@@ -80,6 +86,7 @@ export function InboxDecisionMeta({
   compact?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const hideAmounts = useSettings((s) => s.hideAmounts);
   const reasons = entry.decisionReasons ?? [];
   const applied = entry.drafts[draftIndex]?.appliedRuleIds;
   const hasMeta = Boolean(disposition || entry.confidence || reasons.length || entry.secondCandidate || entry.shadowMatch || entry.driftWarning
@@ -90,7 +97,7 @@ export function InboxDecisionMeta({
 
   return (
     <div className="inbox-decision-meta">
-      {disposition && <div><strong>{INBOX_DISPOSITION_LABEL[disposition.action]}</strong> · {disposition.reason}</div>}
+      {disposition && <div><strong>{INBOX_DISPOSITION_LABEL[disposition.action]}</strong> · {hideAmounts ? redactNoticeAmounts(disposition.reason) : disposition.reason}</div>}
       <div className="inbox-decision-row">
         {entry.confidence && (
           <span
@@ -293,6 +300,53 @@ export function SplitSkipControl({
 
 export type RuleScopeMode = 'merchant' | 'card_merchant' | 'source' | 'amount_range';
 
+export function redactNoticeAmounts(text: string): string {
+  return text.replace(/(?:[A-Z]{2,3}\s?\$?|[¥₩€£$])\s?[−-]?\d[\d,.]*|[−-]?\d[\d,.]*\s?(?:元|圓|美元|日圓|台幣)/gi, '••••');
+}
+
+export function InboxBlockSheet({ entry, entries, onClose, onSave }: {
+  entry: InboxEntry;
+  entries: readonly InboxEntry[];
+  onClose: () => void;
+  onSave: (rule: InboxBlockRule) => Promise<void>;
+}) {
+  const sender = inboxSender(entry.item);
+  const merchant = entry.item.merchant.trim();
+  const [field, setField] = useState<InboxBlockRule['field']>(sender ? 'sender' : merchant ? 'merchant' : 'keyword');
+  const [keyword, setKeyword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const rule = { field, value: field === 'sender' ? sender : field === 'merchant' ? merchant : keyword.trim() };
+  const matched = entries.filter((notice) => !notice.item.merge_with_id && matchesInboxBlockRule(notice.item, rule)).length;
+  const options = [
+    { field: 'sender', title: '同一發送者', value: sender },
+    { field: 'merchant', title: '同一商家', value: merchant },
+    { field: 'keyword', title: '通知含關鍵字', value: '由你指定通知文字' },
+  ] as const;
+
+  return (
+    <Sheet open title="封鎖" onClose={onClose}>
+      <div className="list">
+        {options.filter((option) => option.value).map((option) => (
+          <button type="button" className="row touch-action-row" key={option.field} aria-pressed={field === option.field}
+            onClick={() => setField(option.field)}>
+            <span className="row-main"><span className="row-title">{option.title}</span><span className="row-sub">{option.value}</span></span>
+            {field === option.field && <span className="accent" aria-hidden="true">✓</span>}
+          </button>
+        ))}
+      </div>
+      {field === 'keyword' && <label className="field">關鍵字
+        <input className="input" value={keyword} maxLength={80} onChange={(e) => setKeyword(e.target.value)} />
+      </label>}
+      <p className="muted" aria-live="polite">符合條件的通知會從收件匣清除。目前符合 {matched} 則，可在黑名單解除封鎖。</p>
+      <button type="button" className="btn-destructive touch-shortcut" disabled={busy || !rule.value || (field === 'keyword' && rule.value.length < 2)}
+        onClick={async () => {
+          setBusy(true);
+          try { await onSave(rule); } finally { setBusy(false); }
+        }}>確認封鎖</button>
+    </Sheet>
+  );
+}
+
 export function ScopeRuleSheet({
   entry,
   onClose,
@@ -306,17 +360,26 @@ export function ScopeRuleSheet({
   const defaultKeyword = (entry?.item.merchant || draft?.note || entry?.item.text.slice(0, 30) || '').trim();
   const defaultCard = (entry?.item.card || '').trim();
   const defaultAmount = draft?.amount ?? 0;
+  const baseCurrency = useSettings((s) => s.baseCurrency);
+  const currency = draft?.currency ?? baseCurrency;
+  const kind: CategoryKind = draft?.kind === 'income' ? 'income' : 'expense';
+  const { list: accounts } = useAccounts();
+  const { all: categories, map: catMap } = useCategories();
 
   const [scope, setScope] = useState<RuleScopeMode>('merchant');
   const [keyword, setKeyword] = useState(defaultKeyword);
   const [card, setCard] = useState(defaultCard);
   const [minAmount, setMinAmount] = useState('');
   const [maxAmount, setMaxAmount] = useState('');
+  const [categoryId, setCategoryId] = useState('');
+  const [accountId, setAccountId] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!entry) return;
     const d = entry.drafts[0];
+    setCategoryId(d?.categoryId ?? '');
+    setAccountId(d && !needsInboxAccountConfirmation([d]) ? d.accountId : '');
     setScope('merchant');
     setKeyword((entry.item.merchant || d?.note || entry.item.text.slice(0, 30) || '').trim());
     setCard((entry.item.card || '').trim());
@@ -337,12 +400,12 @@ export function ScopeRuleSheet({
       useUI.getState().showSnack({ text: '請輸入商家或關鍵字' });
       return;
     }
-    const kind: CategoryKind = draft?.kind === 'income' ? 'income' : 'expense';
-    const categoryId = draft?.categoryId || '';
-    const accountId = draft?.accountId;
-
     const minVal = scope === 'amount_range' && minAmount.trim() !== '' ? Number(minAmount) : undefined;
     const maxVal = scope === 'amount_range' && maxAmount.trim() !== '' ? Number(maxAmount) : undefined;
+    if (scope === 'amount_range' && minVal === undefined && maxVal === undefined) {
+      useUI.getState().showSnack({ text: '請輸入最低或最高金額' });
+      return;
+    }
     if (scope === 'card_merchant' && !card.trim()) {
       useUI.getState().showSnack({ text: '請輸入卡片名稱或末四碼' });
       return;
@@ -358,11 +421,12 @@ export function ScopeRuleSheet({
         merchantAlias: scope === 'merchant' || scope === 'card_merchant' ? normalizedAlias : undefined,
         card: scope === 'card_merchant' ? card.trim() : undefined,
         source: scope === 'source' ? resolvedSource : undefined,
-        minAmount: minVal !== undefined && Number.isFinite(minVal) ? minVal : undefined,
-        maxAmount: maxVal !== undefined && Number.isFinite(maxVal) ? maxVal : undefined,
+        minAmount: minVal,
+        maxAmount: maxVal,
+        currency: scope === 'amount_range' ? currency : undefined,
         kind,
         categoryId,
-        accountId,
+        accountId: accountId || undefined,
         renameNote: draft?.note && draft.note !== kw ? draft.note : undefined,
         status: 'shadow',
       });
@@ -387,9 +451,9 @@ export function ScopeRuleSheet({
     <Sheet
       open={!!entry}
       onClose={onClose}
-      title="以後這類都這樣"
+      title="建立規則"
       right={
-        <button type="button" className="accent" disabled={busy} onClick={() => void handleSave()}>
+        <button type="button" className="touch-action-text" disabled={busy} onClick={() => void handleSave()}>
           建立
         </button>
       }
@@ -404,7 +468,7 @@ export function ScopeRuleSheet({
               <button
                 key={opt.id}
                 type="button"
-                className="row"
+                className="row touch-action-row"
                 aria-pressed={scope === opt.id}
                 onClick={() => setScope(opt.id)}
                 style={{
@@ -451,9 +515,24 @@ export function ScopeRuleSheet({
                   value={maxAmount}
                   onChange={(e) => setMaxAmount(e.target.value)}
                 />
-                {defaultAmount > 0 && <span className="muted" style={{ fontSize: '0.75rem' }}>原金額 {defaultAmount}</span>}
+                {defaultAmount > 0 && <span className="muted" style={{ fontSize: '0.75rem' }}>原金額 <Amount minor={toMinor(defaultAmount, currency)} currency={currency} /></span>}
               </div>
             )}
+          </div>
+          <div className="section-title">套用內容</div>
+          <div className="list">
+            <div className="field"><span className="label">分類</span>
+              <CustomSelect aria-label="規則分類" value={categoryId} onChange={setCategoryId} options={[
+                { value: '', label: '維持原分類' },
+                ...categories.filter((c) => c.kind === kind && !c.archived).map((c) => ({ value: c.id, label: categoryLabel(catMap, c.id) })),
+              ]} />
+            </div>
+            <div className="field"><span className="label">帳戶</span>
+              <CustomSelect aria-label="規則帳戶" value={accountId} onChange={setAccountId} options={[
+                { value: '', label: '維持原帳戶' },
+                ...accounts.filter((a) => a.type !== 'loan').map((a) => ({ value: a.id, label: a.name })),
+              ]} />
+            </div>
           </div>
         </>
       )}

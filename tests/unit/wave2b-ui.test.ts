@@ -292,6 +292,8 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
     await act(async () => {
       secondBtn!.click();
     });
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(mockLoadInbox.mock.calls.length).toBeGreaterThan(1);
 
     const bookBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === '入帳');
     expect(bookBtn).toBeTruthy();
@@ -390,7 +392,7 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
     expect(mockSkipInboxEntry).toHaveBeenCalledWith(expect.objectContaining({ item: expect.objectContaining({ id: 202 }) }), 'non_tx');
   });
 
-  it('HomeInbox 顯示精簡待處理入口條，並在 InboxPage 透過「以後這類都這樣」建立 shadow 規則', async () => {
+  it('首頁顯示待處理入口，收件匣透過共用的自動化入口建立觀察期規則', async () => {
     const entry = makeEntry({ item: { ...makeEntry().item, id: 303 } });
     mockLoadInbox.mockResolvedValue([entry]);
 
@@ -419,7 +421,13 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
       moreBtn!.click();
     });
 
-    const scopeBtn = findButton(host, '以後這類都這樣');
+    expect(findButton(host, '編輯')?.textContent).toBe('編輯');
+    expect(findButton(host, '加入白名單')).toBeUndefined();
+    const automationBtn = findButton(host, '自動化');
+    expect(automationBtn).toBeTruthy();
+    await act(async () => { automationBtn!.click(); });
+    expect(findButton(document.body, '加入白名單')).toBeTruthy();
+    const scopeBtn = findButton(document.body, '建立規則');
     expect(scopeBtn).toBeTruthy();
     await act(async () => {
       scopeBtn!.click();
@@ -451,6 +459,27 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
     expect(rules[0].status).toBe('shadow');
     expect(rules[0].card).toBe('玉山 Unicard');
     expect(rules[0].merchantAlias).toBe('星巴克');
+  });
+
+  it('封鎖先選條件並顯示符合則數，確認後只儲存選定的條件', async () => {
+    const second = makeEntry({ item: { ...makeEntry().item, id: 102, card: '其他銀行' } });
+    mockLoadInbox.mockResolvedValue([makeEntry(), second]);
+    const { default: InboxPage } = await import('@/features/inbox/InboxPage');
+    await act(async () => { root!.render(React.createElement(MemoryRouter, null, React.createElement(InboxPage))); });
+    await act(async () => { findButton(host, '⋯')!.click(); });
+    await act(async () => { findButton(host, '封鎖')!.click(); });
+    expect(document.body.textContent).toContain('目前符合 1 則');
+    expect(useSettings.getState().inbox.blockRules ?? []).toEqual([]);
+
+    await act(async () => { findButton(document.body, '通知含關鍵字')!.click(); });
+    expect(findButton(document.body, '確認封鎖')!.disabled).toBe(true);
+    await act(async () => { findButton(document.body, '同一商家')!.click(); });
+    expect(document.body.textContent).toContain('目前符合 2 則');
+    await act(async () => {
+      findButton(document.body, '確認封鎖')!.click();
+      await vi.waitFor(() => expect(useSettings.getState().inbox.blockRules).toBeDefined());
+    });
+    expect(useSettings.getState().inbox.blockRules).toEqual([{ field: 'merchant', value: '星巴克' }]);
   });
 
   it('RulesPage 規則清單可顯示狀態與信心並手動升為啟用；可切換至規則模擬器（含 Dry-run）與規則健康', async () => {

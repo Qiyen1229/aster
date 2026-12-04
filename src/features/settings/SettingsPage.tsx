@@ -21,6 +21,7 @@ import { CustomSelect } from '@/ui/form';
 import { Icon, type IconName } from '@/ui/Icon';
 import { Sheet } from '@/ui/Sheet';
 import { usePullToRefresh } from '@/ui/PullToRefresh';
+import { refreshAsterData } from '@/services/refresh';
 import { InfoModal } from '@/ui/Hint';
 import { NewMark } from '@/ui/NewMark';
 import { openWhatsNew } from '@/features/whatsnew/WhatsNew';
@@ -453,9 +454,7 @@ export default function SettingsPage() {
   const [aboutOpen, setAboutOpen] = useState(false);
 
   // 下拉刷新（Pull-to-Refresh）：共用 hook
-  const { armed, refreshing, indicatorRef, bind: ptrBind } = usePullToRefresh(() =>
-    Promise.allSettled([syncNow(), refreshRates(s.baseCurrency), import('@/services/inbox').then((m) => m.refreshInbox())]),
-  );
+  const { armed, refreshing, result, indicatorRef, bind: ptrBind } = usePullToRefresh(() => refreshAsterData(s.baseCurrency));
 
   const account = AUTH_ENABLED && auth.user;
   const travelProjects = useLiveQuery(() =>
@@ -478,8 +477,8 @@ export default function SettingsPage() {
         aria-live="polite"
       >
         <span className="ptr-pill">
-          <span className="ptr-spinner" aria-hidden="true" />
-          <span>{refreshing ? '同步更新中…' : armed ? '放開立即同步' : '下拉同步'}</span>
+          {!result && <span className="ptr-spinner" aria-hidden="true" />}
+          <span>{result?.message ?? (refreshing ? '同步更新中…' : armed ? '放開立即同步' : '下拉同步')}</span>
         </span>
       </div>
 

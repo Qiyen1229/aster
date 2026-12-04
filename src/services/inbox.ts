@@ -21,14 +21,14 @@ import { addDays, toDateKey, todayKey } from '@/domain/period';
 import { detectTemplateDrift, isFutureScheduledIncome, isNonCompletedRefund, parseSourceTemplate, SOURCE_TEMPLATES, TEMPLATE_VERSION, type ParsedSourceTx, type SourceId, type TemplateParseRecord } from '@/domain/sourceTemplates';
 import { db } from '@/db/schema';
 import type { AutoDecisionCandidate, ConfidenceLevel, FeedbackField, InboxDisposition, RuleField, Transaction } from '@/db/types';
-import type { InboxSettings } from '@/db/repo/settings';
+import type { InboxBlockRule, InboxSettings } from '@/db/repo/settings';
 import { useSettings } from '@/stores/settings';
 import { notifyUser } from './notify';
 import { AUTH_ENABLED, useAuth } from '@/stores/auth';
 import { evaluateDraftContext, learnImplicitMapping } from './autocat';
 import { completeInboxDecision, inboxLedgerRefs, recordDecision, recordFeedback, recordRuleExposure } from './decisionLog';
 import { getRate } from './fx';
-import { addTransaction } from '@/db/repo/ledger';
+import { addTransaction, resolveAmounts } from '@/db/repo/ledger';
 import { settleDebt } from '@/db/repo/plan';
 import { bookDrafts, fallbackAccount, parseContext, resolveDraft, travelDraftDefaults, type ResolvedDraft } from './quickentry';
 
@@ -123,7 +123,7 @@ export interface InboxEntry {
 
 /** 手動指定的收件匣預設帳戶是明確授權，沿用一般記帳的帳戶則需要確認。 */
 export function needsInboxAccountConfirmation(
-  drafts: ResolvedDraft[], defaultAccountId = useSettings.getState().inbox.defaultAccountId,
+  drafts: readonly Pick<ResolvedDraft, 'accountId' | 'accountSource'>[], defaultAccountId = useSettings.getState().inbox.defaultAccountId,
 ): boolean {
   return drafts.some((d) => !d.accountId || (d.accountSource === 'default' && d.accountId !== defaultAccountId));
 }
@@ -259,6 +259,25 @@ export function matchesBlacklist(it: Pick<InboxRaw, 'text' | 'merchant'> & { car
     return true;
   });
   return matchesList(it, safeList);
+}
+
+const normalizeBlockValue = (s: string) => s.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+export function inboxSender(item: Pick<InboxRaw, 'text' | 'card'>): string {
+  const card = item.card?.trim() ?? '';
+  return isLineChat(card) ? parseLineSenderAndBody(item.text)?.sender ?? '' : card.split('\n').map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
+}
+
+export function matchesInboxBlockRule(it: Pick<InboxRaw, 'text' | 'merchant'> & { card?: string }, rule: InboxBlockRule): boolean {
+  const value = normalizeBlockValue(rule.value);
+  if (!value) return false;
+  if (rule.field === 'sender') return normalizeBlockValue(inboxSender({ text: it.text, card: it.card ?? '' })) === value;
+  if (rule.field === 'merchant') return normalizeBlockValue(it.merchant) === value;
+  return value.length >= 2 && normalizeBlockValue(it.text).includes(value);
+}
+
+export function isBlockedInboxNotice(it: Pick<InboxRaw, 'text' | 'merchant'> & { card?: string }, config: InboxSettings): boolean {
+  return matchesBlacklist(it, config.blacklist ?? []) || Boolean(config.blockRules?.some((rule) => matchesInboxBlockRule(it, rule)));
 }
 
 export function isConditionalPromoNotice(text: string): boolean {
@@ -1319,13 +1338,14 @@ async function attachDecisionContext(
 }
 
 async function prepareInboxEntries(items: InboxRaw[], ctx: Ctx, fallback: string, recordHistory: boolean): Promise<InboxEntry[]> {
-  const { whitelist = [], blacklist = [] } = useSettings.getState().inbox;
+  const config = useSettings.getState().inbox;
+  const { whitelist = [], blacklist = [] } = config;
   const stored = await db.meta.get(TEMPLATE_HISTORY_KEY).catch(() => undefined);
   const history: StoredTemplateRecord[] = Array.isArray(stored?.value) ? [...stored.value] : [];
   const historySize = history.length;
   const entries: InboxEntry[] = [];
   for (const item of items) {
-    if (!item.merge_with_id && matchesBlacklist(item, blacklist)) {
+    if (!item.merge_with_id && isBlockedInboxNotice(item, config)) {
       entries.push({ item, drafts: [], noticeVerdict: { trust: 'drop', reason: '通知符合黑名單' } });
       continue;
     }
@@ -1977,21 +1997,11 @@ export async function offsetInboxEntryAsRefund(
     throw new Error(`退款幣別（${cur}）與原消費幣別（${origCur}）不一致`);
   }
   const amountMinor = draft ? toMinor(draft.amount, cur) : orig.amountMinor;
-  const existingRefunds = await db.transactions
-    .filter((t) => !t.deletedAt && t.type === 'income' && t.refundOfTxId === orig.id && t.id !== txId)
-    .toArray();
-  const alreadyOffset = existingRefunds.reduce((sum, t) => sum + t.amountMinor, 0);
-  const remaining = orig.amountMinor - alreadyOffset;
-  if (amountMinor <= 0 || amountMinor > remaining) {
-    throw new Error(`退款金額超過原消費剩餘可沖銷額度（剩餘 ${formatMoney(Math.max(0, remaining), cur)}）`);
-  }
   const date = draft?.date ?? itemDate(entry.item);
   const ts = itemEventMs(entry.item) ?? Date.now();
-  const existing = await db.transactions.get(txId);
-  if (!existing || existing.deletedAt) {
-    await addTransaction({
+  const input = {
       id: txId,
-      type: 'income',
+      type: 'income' as const,
       accountId: orig.accountId,
       categoryId: orig.categoryId,
       projectId: orig.projectId,
@@ -2003,13 +2013,29 @@ export async function offsetInboxEntryAsRefund(
       merchant: entry.item.merchant || orig.merchant,
       note: `退款抵銷：${orig.merchant || orig.note || '原消費'}`,
       decisionId: entry.decisionId,
-    });
-  }
+  };
+  const amounts = await resolveAmounts(input);
+  const inserted = await db.transaction('rw', [db.transactions, db.accounts, db.attachments], async () => {
+    const current = await db.transactions.get(origTxId);
+    if (!current || current.deletedAt || current.updatedAt !== orig.updatedAt) throw new Error('原消費已變更，請重新整理後再沖銷');
+    const existing = await db.transactions.get(txId);
+    if (existing) {
+      if (!existing.deletedAt && existing.refundOfTxId === origTxId && existing.amountMinor === amountMinor) return false;
+      throw new Error('此通知已有帳目紀錄，請先核對原帳目');
+    }
+    const refunds = await db.transactions.filter((t) => !t.deletedAt && t.type === 'income' && t.refundOfTxId === origTxId).toArray();
+    const remaining = current.amountMinor - refunds.reduce((sum, t) => sum + t.amountMinor, 0);
+    if (amountMinor <= 0 || amountMinor > remaining) {
+      throw new Error(`退款金額超過原消費剩餘可沖銷額度（剩餘 ${formatMoney(Math.max(0, remaining), cur)}）`);
+    }
+    await addTransaction(input, amounts);
+    return true;
+  });
   await completeInboxDecision({
     itemId: entry.item.id, source: entry.item.source, decisionId: entry.decisionId, outcome: 'manual_booked',
     ledgerRefs: [{ kind: 'tx', id: txId }],
   }).catch(() => undefined);
-  if (entry.decisionId) {
+  if (inserted && entry.decisionId) {
     await recordFeedback({
       decisionId: entry.decisionId,
       ruleId: undefined,
@@ -2045,7 +2071,7 @@ function inboxAutoBookPolicy(entry: InboxEntry, config: InboxSettings): InboxDis
 /** 試跑與正式寫入共用同一組處理條件。 */
 export function evaluateInboxAutoBook(entry: InboxEntry, config: InboxSettings): InboxDisposition {
   if (entry.item.merge_with_id) return { action: 'review', reason: '通知已登記合併，請處理整組通知' };
-  if (matchesBlacklist(entry.item, config.blacklist ?? [])) return { action: 'skip', reason: '通知符合黑名單' };
+  if (isBlockedInboxNotice(entry.item, config)) return { action: 'skip', reason: '通知符合黑名單' };
   if (entry.noticeVerdict?.trust === 'drop') return { action: 'skip', reason: entry.noticeVerdict.reason };
   if (entry.driftWarning && entry.review === entry.driftWarning) {
     return { action: 'review', reason: '通知格式可能有變動，請核對金額與商家' };
@@ -2288,9 +2314,15 @@ export async function skipInboxEntry(
     ignore: { signalType: 'skip_ignore', outcome: 'skipped_ignored' },
   } as const;
   const { signalType, outcome } = signalMap[reason];
-  await ackInbox([entry.item.id]);
+  const alreadyBooked = entry.decisionId ? await db.auto_decisions.get(entry.decisionId) : undefined;
+  if (alreadyBooked && (alreadyBooked.completedAt || alreadyBooked.txId)) return;
+  const cleared = await ackInbox([entry.item.id]);
+  if (!cleared.includes(entry.item.id)) return;
   if (entry.decisionId) {
-    await db.auto_decisions.update(entry.decisionId, { outcome, completedAt: Date.now() }).catch(() => undefined);
+    const updated = await db.auto_decisions.where('id').equals(entry.decisionId)
+      .filter((decision) => !decision.completedAt && !decision.txId)
+      .modify({ outcome, completedAt: Date.now() }).catch(() => 0);
+    if (!updated) return;
     await recordFeedback({
       decisionId: entry.decisionId,
       signalType,

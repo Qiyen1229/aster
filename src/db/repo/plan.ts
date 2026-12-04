@@ -45,6 +45,14 @@ function budgetMatcher(b: Budget, catChildren: Map<string, Set<string>>) {
     (!cats || cats.has(t.categoryId)) && (!b.projectId || t.projectId === b.projectId);
 }
 
+export async function listBudgetExpenses(budget: Budget, period: Range): Promise<Transaction[]> {
+  const [rows, children] = await Promise.all([
+    db.transactions.where('date').between(period.start, period.end, true, true).reverse().toArray(),
+    categoryChildren(),
+  ]);
+  return rows.filter(budgetMatcher(budget, children));
+}
+
 async function categoryChildren(): Promise<Map<string, Set<string>>> {
   const cats = await db.categories.toArray();
   const map = new Map<string, Set<string>>();
@@ -523,11 +531,62 @@ export async function settleDebt(
   });
 }
 
-/** 取消結清：若結清時有入帳，一併刪除（軟刪除）該筆帳目，帳戶餘額回復，避免再次結清時重複入帳 */
+/** 找可用來結清的既有收入，排除已作他用的帳目。 */
+export async function listSplitReceipts(amountMinor: number, currency: string, fromDate: string): Promise<Transaction[]> {
+  const [income, debts] = await Promise.all([
+    db.transactions.where('date').aboveOrEqual(fromDate).reverse().toArray(),
+    db.debts.toArray(),
+  ]);
+  const linked = new Set(debts.map((debt) => debt.settleTransferId));
+  return income.filter((tx) => isSplitReceipt(tx, amountMinor, currency) && !linked.has(tx.id));
+}
+
+function isSplitReceipt(tx: Transaction, amountMinor: number, currency: string): boolean {
+  return tx.type === 'income' && !tx.deletedAt && !tx.splitReceipt && !tx.refundOfTxId && !tx.transferId
+    && !tx.stockTradeId && !tx.dividendId && !tx.excludeFromStats && tx.amountMinor === amountMinor && tx.currency === currency;
+}
+
+/** 將既有收款與同一筆分帳的欠款連結，保持帳戶餘額與原交易 ID。 */
+export async function linkSplitReceipt(parentId: string, debtIds: string[], receiptId: string): Promise<void> {
+  if (!debtIds.length || new Set(debtIds).size !== debtIds.length) throw new Error('請選擇要結清的分帳款項');
+  await db.transaction('rw', [db.debts, db.transactions], async () => {
+    const [parent, receipt, rows, linked] = await Promise.all([
+      db.transactions.get(parentId), db.transactions.get(receiptId), db.debts.bulkGet(debtIds),
+      db.debts.filter((debt) => debt.settleTransferId === receiptId).first(),
+    ]);
+    if (!parent?.split || parent.deletedAt || rows.some((row) => !row || row.deletedAt || row.settled
+      || row.direction !== 'they_owe_me' || row.transactionId !== parent.id || row.currency !== parent.currency
+      || !parent.split!.debtIds.includes(row.id))) throw new Error('分帳狀態已變更，請重新選擇');
+    const amount = rows.reduce((sum, row) => sum + row!.amountMinor, 0);
+    if (!receipt || linked || receipt.date < parent.date || !isSplitReceipt(receipt, amount, parent.currency)) {
+      throw new Error('這筆收款已無法連結，請核對金額、幣別及日期後重試');
+    }
+    const time = now();
+    await db.transactions.update(receipt.id, {
+      splitReceipt: { excludeFromStats: receipt.excludeFromStats, excludeFromBudget: receipt.excludeFromBudget },
+      excludeFromStats: true, excludeFromBudget: true, updatedAt: time,
+    });
+    await db.debts.where('id').anyOf(debtIds).modify({ settled: 1, settledAt: time, settleTransferId: receipt.id, updatedAt: time });
+  });
+}
+
+/** 解除既有入帳連結時保留原收款。由結清動作新增的帳目仍一併撤銷。 */
 export async function unsettleDebt(id: string) {
   await db.transaction('rw', [db.debts, db.transactions, db.transfers, db.accounts, db.durables, db.stock_trades], async () => {
     const d = await db.debts.get(id);
     if (!d) return;
+    const receipt = d.settleTransferId ? await db.transactions.get(d.settleTransferId) : undefined;
+    if (receipt?.splitReceipt) {
+      const time = now();
+      await db.debts.filter((row) => row.settleTransferId === receipt.id).modify({
+        settled: 0, settledAt: undefined, settleTransferId: undefined, updatedAt: time,
+      });
+      await db.transactions.update(receipt.id, {
+        excludeFromStats: receipt.splitReceipt.excludeFromStats, excludeFromBudget: receipt.splitReceipt.excludeFromBudget,
+        splitReceipt: undefined, updatedAt: time,
+      });
+      return;
+    }
     if (d.settleTransferId) await deleteTransactions([d.settleTransferId]);
     await db.debts.update(id, { settled: 0, settledAt: undefined, settleTransferId: undefined, updatedAt: now() });
   });

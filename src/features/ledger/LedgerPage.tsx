@@ -13,14 +13,14 @@ import { totals } from '@/domain/ledger';
 import { useAccounts, useCategories, useTags } from '@/app/hooks';
 import { TravelScopeBanner } from '@/app/TravelScopeBanner';
 import { useSettings } from '@/stores/settings';
-import { useUI } from '@/stores/ui';
+import { ask, useUI } from '@/stores/ui';
 import { Icon } from '@/ui/Icon';
 import { Amount, EmptyState, Segmented, SkeletonRows } from '@/ui/controls';
 import { CustomDateInput, CustomSelect } from '@/ui/form';
 import { Sheet } from '@/ui/Sheet';
 import { LedgerRow } from './LedgerRow';
 import { FilterSheet, filterCount } from './FilterSheet';
-import { categoryChildren, matchFilter, settleDebt, unsettleDebt } from '@/db/repo/plan';
+import { categoryChildren, linkSplitReceipt, listSplitReceipts, matchFilter, settleDebt, unsettleDebt } from '@/db/repo/plan';
 import type { Account, Debt, Person, Transaction, TxFilter } from '@/db/types';
 import { statAmount } from '@/domain/ledger';
 import { formatMoney } from '@/domain/money';
@@ -223,9 +223,9 @@ export default function LedgerPage() {
                       const settledCount = txDebts.filter((d) => d.settled === 1).length;
                       return (
                         <div style={{ padding: '0 14px 8px 56px', marginTop: -4 }}>
-                          <button type="button" className="pill" style={{ fontSize: '0.75rem', minHeight: 28, padding: '2px 10px' }}
+                          <button type="button" className="pill touch-shortcut" style={{ fontSize: '0.75rem', minHeight: 44, padding: '2px 10px' }}
                             onClick={() => setSplitTxId(tx.id)}>
-                            分帳 · {settledCount}/{totalCount} 已收 · 我的份額 {formatMoney(tx.split!.myShareMinor, tx.currency)}
+                            分帳明細 · {settledCount}/{totalCount} 已收
                           </button>
                         </div>
                       );
@@ -264,7 +264,20 @@ function BillSplitProgressSheet({ tx, debts, peopleMap, accounts, onClose }: {
   const setPersonSettleAcc = useSettings((s) => s.setPersonSettleAcc);
   const [accChoice, setAccChoice] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [linkIds, setLinkIds] = useState<string[]>([]);
   const activeAccounts = accounts.filter((a) => !a.archived && !a.deletedAt);
+  const hideAmounts = useSettings((s) => s.hideAmounts);
+  const showMoney = (amount: number, currency: string) => hideAmounts ? '••••' : formatMoney(amount, currency);
+  const openDebts = debts.filter((d) => !d.settled);
+  const linkAmount = openDebts.filter((d) => linkIds.includes(d.id)).reduce((sum, d) => sum + d.amountMinor, 0);
+  const receipts = useLiveQuery(() => tx && linkIds.length
+    ? listSplitReceipts(linkAmount, tx.currency, tx.date) : [], [tx?.id, tx?.currency, tx?.date, linkIds.length, linkAmount]);
+  const run = async (id: string, fn: () => Promise<void>) => {
+    if (busyId) return;
+    setBusyId(id);
+    try { await fn(); } catch (error) { useUI.getState().showSnack({ text: (error as Error).message }); }
+    finally { setBusyId(null); }
+  };
 
   const settledCount = debts.filter((d) => d.settled === 1).length;
   const resolveAcc = (d: Debt) => {
@@ -277,17 +290,21 @@ function BillSplitProgressSheet({ tx, debts, peopleMap, accounts, onClose }: {
   };
 
   return (
-    <Sheet open={!!tx} onClose={onClose} title="聚餐收款進度">
+    <Sheet open={!!tx} onClose={() => { setLinkIds([]); onClose(); }} title="聚餐收款進度">
       {tx && (
         <>
           <div className="card" style={{ marginBottom: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4 }}>
               <strong>{tx.note || '分帳帳目'}</strong>
-              <span className="num">{formatMoney(tx.amountMinor, tx.currency)}</span>
+              <span>原付款 <Amount minor={tx.amountMinor} currency={tx.currency} /></span>
             </div>
             <div className="muted" style={{ fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between' }}>
-              <span>我的份額 {formatMoney(tx.split?.myShareMinor ?? tx.amountMinor, tx.currency)}</span>
+              <span>我的份額 <Amount minor={tx.split?.myShareMinor ?? tx.amountMinor} currency={tx.currency} /></span>
               <span>{settledCount}/{debts.length} 已收</span>
+            </div>
+            <div className="split-impact">
+              <span>已收 <Amount minor={debts.filter((d) => d.settled).reduce((sum, d) => sum + d.amountMinor, 0)} currency={tx.currency} /></span>
+              <span>待收 <Amount minor={openDebts.reduce((sum, d) => sum + d.amountMinor, 0)} currency={tx.currency} /></span>
             </div>
           </div>
 
@@ -298,20 +315,17 @@ function BillSplitProgressSheet({ tx, debts, peopleMap, accounts, onClose }: {
               {debts.map((d) => {
                 const who = peopleMap.get(d.personId)?.name ?? '對象';
                 const accId = resolveAcc(d);
-                const busy = busyId === d.id;
+                const busy = busyId !== null;
                 return (
                   <div key={d.id} className="row" style={{ gap: 8, opacity: d.settled ? 0.65 : 1 }}>
                     <div className="row-main">
                       <div className="row-title">{who}</div>
-                      <div className="row-sub num">{formatMoney(d.amountMinor, d.currency)}{d.settled ? ' · 已收' : ''}</div>
+                      <div className="row-sub num"><Amount minor={d.amountMinor} currency={d.currency} />{d.settled ? (d.settleTransferId ? ' · 已收款' : ' · 已標記結清') : ''}</div>
                     </div>
                     {d.settled ? (
-                      <button type="button" className="btn small secondary" disabled={busy} onClick={async () => {
-                        setBusyId(d.id);
-                        try { await unsettleDebt(d.id); } finally { setBusyId(null); }
-                      }}>取消</button>
+                      <button type="button" className="btn small secondary" disabled={busy} onClick={() => void run(d.id, () => unsettleDebt(d.id))}>取消結清</button>
                     ) : (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <div className="split-receipt-actions">
                         <CustomSelect
                           aria-label={`${who} 收款帳戶`}
                           title={`${who} 收款帳戶`}
@@ -321,18 +335,14 @@ function BillSplitProgressSheet({ tx, debts, peopleMap, accounts, onClose }: {
                             ...activeAccounts.map((a) => ({ value: a.id, label: a.name })),
                             { value: '', label: '不記帳戶' },
                           ]}
-                          style={{ width: 'auto', minWidth: 88, padding: '4px 8px', fontSize: '0.82rem', minHeight: 34 }}
+                          style={{ width: 'auto', minWidth: 88, padding: '4px 8px', fontSize: '0.82rem', minHeight: 44 }}
                         />
-                        <button type="button" className="btn small" disabled={busy} onClick={async () => {
-                          setBusyId(d.id);
-                          try {
+                        <button type="button" className="btn small" disabled={busy} onClick={() => void run(d.id, async () => {
                             await settleDebt(d.id, accId || undefined);
                             if (accId) setPersonSettleAcc(d.personId, accId);
-                            useUI.getState().showSnack({ text: `已收回 ${who} ${formatMoney(d.amountMinor, d.currency)}` });
-                          } finally {
-                            setBusyId(null);
-                          }
-                        }}>已收</button>
+                            useUI.getState().showSnack({ text: accId ? `已收回 ${who} ${showMoney(d.amountMinor, d.currency)}` : '已標記結清' });
+                        })}>{accId ? '已收' : '只標記'}</button>
+                        <button type="button" className="touch-action-text" disabled={busy} aria-label={`連結 ${who} 的既有收款`} onClick={() => setLinkIds([d.id])}>連結收款</button>
                       </div>
                     )}
                   </div>
@@ -340,6 +350,30 @@ function BillSplitProgressSheet({ tx, debts, peopleMap, accounts, onClose }: {
               })}
             </div>
           )}
+          {openDebts.length > 1 && <button type="button" className="touch-action-text" disabled={busyId !== null}
+            onClick={() => setLinkIds(openDebts.map((debt) => debt.id))}>用一筆收款結清全部</button>}
+          <Sheet open={linkIds.length > 0} onClose={() => setLinkIds([])} title="連結已入帳的收款">
+            <p className="muted">選擇已收到的 <Amount minor={linkAmount} currency={tx.currency} />。連結後保留現有餘額，收款歸入分帳結清。</p>
+            {!receipts ? <SkeletonRows n={2} /> : !receipts.length ? <EmptyState emoji="" title="沒有符合金額的收入"
+              text="可在原分帳選擇收款帳戶後入帳。" /> : (
+              <div className="list">
+                {receipts.map((receipt) => {
+                  const accountName = accounts.find((a) => a.id === receipt.accountId)?.name ?? '帳戶';
+                  return <button type="button" key={receipt.id} className="row touch-action-row" disabled={busyId !== null}
+                    onClick={() => void run(receipt.id, async () => {
+                      if (!await ask(`用 ${receipt.date}「${accountName}」的 ${showMoney(receipt.amountMinor, receipt.currency)} 結清？計入原支出預算的份額為 ${showMoney(tx.split?.myShareMinor ?? tx.amountMinor, tx.currency)}。`)) return;
+                      await linkSplitReceipt(tx.id, linkIds, receipt.id);
+                      setLinkIds([]);
+                      useUI.getState().showSnack({ text: '已連結收款並結清分帳' });
+                    })}>
+                    <span className="row-main"><span className="row-title">{receipt.note || receipt.merchant || '收款'}</span>
+                      <span className="row-sub">{receipt.date} · {accountName}</span></span>
+                    <Amount minor={receipt.amountMinor} currency={receipt.currency} />
+                  </button>;
+                })}
+              </div>
+            )}
+          </Sheet>
         </>
       )}
     </Sheet>

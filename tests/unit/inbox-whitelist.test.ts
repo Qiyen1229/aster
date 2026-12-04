@@ -27,13 +27,23 @@ vi.mock('@/services/api', async (importOriginal) => {
 
 import { db } from '@/db/schema';
 import { addAccount } from '@/db/repo/accounts';
-import { judgeNotice, learnCard, matchesWhitelist, processInboxOnStartup, type InboxRaw } from '@/services/inbox';
+import { judgeNotice, learnCard, matchesInboxBlockRule, matchesWhitelist, processInboxOnStartup, type InboxRaw } from '@/services/inbox';
 import { useSettings } from '@/stores/settings';
 import { DEFAULT_SETTINGS } from '@/db/repo/settings';
 
 const n = (card: string, text: string, merchant = '') => ({ source: 'notify', card, text, merchant }) as Parameters<typeof judgeNotice>[0];
 
 describe('白名單比對', () => {
+  it('封鎖依使用者指定的發送者、商家或內文各自比對', () => {
+    const notice = n('LINE', 'Ａ銀行\n刷卡消費 250 元', '便利商店');
+    expect(matchesInboxBlockRule(notice, { field: 'sender', value: 'A銀行' })).toBe(true);
+    expect(matchesInboxBlockRule(notice, { field: 'sender', value: 'LINE' })).toBe(false);
+    expect(matchesInboxBlockRule(notice, { field: 'sender', value: '便利商店' })).toBe(false);
+    expect(matchesInboxBlockRule(notice, { field: 'merchant', value: '便利商店' })).toBe(true);
+    expect(matchesInboxBlockRule(notice, { field: 'merchant', value: '商店' })).toBe(false);
+    expect(matchesInboxBlockRule(notice, { field: 'keyword', value: '刷卡消費' })).toBe(true);
+    expect(matchesInboxBlockRule(notice, { field: 'keyword', value: '便利商店' })).toBe(false);
+  });
   it('來源名稱完全相符才命中；不分大小寫、全半形，內文與商家不算來源', () => {
     expect(matchesWhitelist({ card: '中國信託', merchant: '', text: '刷卡消費 250 元' }, ['中國信託'])).toBe(true);
     expect(matchesWhitelist({ merchant: '玉山銀行', text: '消費 120 元' }, ['玉山銀行'])).toBe(false);

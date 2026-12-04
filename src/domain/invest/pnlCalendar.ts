@@ -154,6 +154,8 @@ export function computePnlCalendar(params: ComputePnlCalendarParams): {
 
     let lots: Lot[] = [];
     let tradeIdx = 0;
+    let lastMark: Decimal | undefined;
+    let openUnrealized = new Decimal(0);
 
     // 依序走訪所有日期（包含 startDate 之前可能有的交易累積）
     // 先找出最早交易日期
@@ -168,7 +170,6 @@ export function computePnlCalendar(params: ComputePnlCalendarParams): {
     }
 
     for (const d of simDates) {
-      const heldStartShares = lots.reduce((acc, l) => acc.plus(l.shares), new Decimal(0));
       const dayTrades: StockTrade[] = [];
 
       while (tradeIdx < sTrades.length && sTrades[tradeIdx].date === d) {
@@ -178,8 +179,6 @@ export function computePnlCalendar(params: ComputePnlCalendarParams): {
 
       // 處理當日交易
       let buyShares = new Decimal(0);
-      let buyCostTotal = new Decimal(0);
-      let buyFees = new Decimal(0);
       let sellShares = new Decimal(0);
       let realizedMinor = 0;
 
@@ -189,12 +188,11 @@ export function computePnlCalendar(params: ComputePnlCalendarParams): {
           const cost = new Decimal(t.priceDec).mul(sh).mul(unit).plus(t.feeMinor);
           lots.push({ shares: sh, cost, date: t.date });
           buyShares = buyShares.plus(sh);
-          buyCostTotal = buyCostTotal.plus(new Decimal(t.priceDec).mul(sh).mul(unit));
-          buyFees = buyFees.plus(t.feeMinor);
         } else if (t.type === 'stock_dividend') {
           lots.push({ shares: sh, cost: new Decimal(0), date: t.date });
         } else if (t.type === 'split') {
           lots = lots.map((l) => ({ ...l, shares: l.shares.mul(sh) }));
+          if (lastMark && sh.gt(0)) lastMark = lastMark.div(sh);
         } else if (t.type === 'sell') {
           const totalHeld = lots.reduce((acc, l) => acc.plus(l.shares), new Decimal(0));
           if (totalHeld.lte(0)) continue;
@@ -237,6 +235,14 @@ export function computePnlCalendar(params: ComputePnlCalendarParams): {
       }
 
       const heldEndShares = lots.reduce((acc, l) => acc.plus(l.shares), new Decimal(0));
+      const closingQuote = d === today && cache && cache.marketTime > 0
+        && exchangeDate(stock.market, new Date(cache.marketTime)) === today ? cache.priceDec : histPrices.get(d);
+      if (closingQuote) lastMark = new Decimal(closingQuote);
+      const heldCost = lots.reduce((sum, lot) => sum.plus(lot.cost), new Decimal(0));
+      const closeUnrealized = lastMark ? heldEndShares.mul(lastMark).mul(unit).minus(heldCost) : new Decimal(0);
+      // 當日損益包含期初到期末的未實現變化；賣出時扣回此前已認列的浮動損益。
+      const unrealizedChangeMinor = r0(closeUnrealized) - r0(openUnrealized);
+      openUnrealized = closeUnrealized;
 
       // 若該日在目標顯示範圍 [startDate, endDate] 內，計算當日損益與報價變動
       if (d >= startDate && d <= endDate) {
@@ -276,32 +282,10 @@ export function computePnlCalendar(params: ComputePnlCalendarParams): {
           }
         }
 
-        // 計算未實現浮動收盤損益
-        // 1. 既有且當日未賣出的持股：股數 × 當日漲跌
-        const heldUnchanged = Decimal.max(0, heldStartShares.minus(sellShares));
-        let unreal1 = new Decimal(0);
-        if (heldUnchanged.gt(0) && !deltaDec.isZero()) {
-          unreal1 = heldUnchanged.mul(deltaDec).mul(unit);
-        }
-
-        // 2. 當日新買入「仍留倉未賣出」的股票：未賣出股數 × (收盤價 − 買入均價) − 按比例分攤買進手續費
-        const unsoldBuys = Decimal.max(0, heldEndShares.minus(heldUnchanged));
-        let unreal2 = new Decimal(0);
-        if (buyShares.gt(0) && unsoldBuys.gt(0)) {
-          const buyFeePortion = buyFees.mul(unsoldBuys).div(buyShares);
-          if (closePriceDec) {
-            const avgBuyPrice = buyCostTotal.div(buyShares).div(unit);
-            unreal2 = unsoldBuys.mul(new Decimal(closePriceDec).minus(avgBuyPrice)).mul(unit).minus(buyFeePortion);
-          } else {
-            unreal2 = buyFeePortion.negated();
-          }
-        }
-
-        const unrealizedChangeMinor = r0(unreal1.plus(unreal2));
         const totalStockPnlMinor = realizedMinor + unrealizedChangeMinor;
 
         const hasTradesOnDay = dayTrades.length > 0;
-        const hasPriceMovement = heldUnchanged.gt(0) && !deltaDec.isZero();
+        const hasPriceMovement = heldEndShares.gt(0) && !deltaDec.isZero();
 
         // 只有當天有交易，或既有持股有價格漲跌，或有非零損益時，才標記為當日活動
         if (hasTradesOnDay || hasPriceMovement || totalStockPnlMinor !== 0) {
@@ -378,7 +362,7 @@ export function computePnlCalendar(params: ComputePnlCalendarParams): {
         baseValueMinor: prev.baseValueMinor + baseVal,
       });
 
-      totalTradesCount += sc.trades.length;
+      if (d.slice(0, 7) === targetMonth) totalTradesCount += sc.trades.length;
     }
 
     const currencies: DayCurrencyPnl[] = [];

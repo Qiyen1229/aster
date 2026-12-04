@@ -45,7 +45,7 @@ beforeEach(async () => {
   server.items = []; server.acked = []; server.failAck = false;
   useSettings.setState(structuredClone(DEFAULT_SETTINGS));
   bank = (await addAccount({ name: '銀行', type: 'bank', currency: 'TWD', initialBalanceMinor: 100000, icon: '', color: '', includeInNetWorth: true, isLiability: false })).id;
-  useSettings.setState({ lastAccountId: bank });
+  useSettings.setState({ lastAccountId: bank, inbox: { ...DEFAULT_SETTINGS.inbox, defaultAccountId: bank } });
 });
 afterEach(() => vi.restoreAllMocks());
 

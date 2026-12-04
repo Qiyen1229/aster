@@ -2059,6 +2059,21 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 .swipe.flat:has(> .swipe-content > .attn-card), .swipe.flat:has(> .swipe-content > .attn-card) > .swipe-content { border-radius: var(--radius); }
 .swipe.flat:has(> .swipe-content > .attn-card) > .swipe-content { background: transparent; }
 .swipe-content.animating { transition: transform 280ms var(--ease); }
+.swipe-content:focus-visible { outline-offset: -3px; }
+.swipe-more {
+  position: absolute; right: 2px; top: 50%; z-index: 2; transform: translateY(-50%);
+  width: 44px; min-height: 44px; border: 0; border-radius: var(--radius-s);
+  background: transparent; color: var(--text-2); font-size: 1.2rem; cursor: pointer; touch-action: manipulation;
+}
+.swipe-with-more .tx-row { padding-inline-end: 48px; }
+.swipe-more:focus-visible { outline-offset: -2px; }
+.swipe-more:active { background: var(--surface-3); }
+.swipe[data-active] > .swipe-more { visibility: hidden; }
+.swipe-reveal-action {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 44px;
+  border: 0; padding: 5px; background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.swipe[data-active] .swipe-action.right:has(.swipe-reveal-action) { padding-inline-end: 10px; }
 .swipe-action { opacity: 0; transition: opacity 240ms var(--ease); position: absolute; top: 0; bottom: 0; left: 0; right: 0; display: flex; align-items: center; padding: 0 22px; color: var(--on-danger, #fff); font-weight: 600; gap: 6px; }
 .swipe-action.left { background: var(--accent); color: var(--on-accent); }
 .swipe-action.left.danger { background: var(--danger); color: var(--on-danger, #fff); }
@@ -2077,11 +2092,11 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 /* 靜止與懸停時將右側刪除底色限制在最右 44px，避免滑出與圓角交界處從左上／左下露出紅角；實際拖曳時恢復滿寬 */
 .swipe:not([data-active]) > .swipe-action.right { left: auto; width: 44px; }
 .swipe[data-active] > .swipe-action.right { left: 0; width: auto; }
-/* 電腦滑鼠：停在可刪除的列上先偷看 14px 刪除邊，提示可以左滑 */
+/* 精細指標停在帳目列時，移動列內容並凸顯獨立的更多按鈕。 */
 @media (hover: hover) and (pointer: fine) {
-  .swipe:not([data-active]):has(> .swipe-action.right:not(.neutral)) > .swipe-content { transition: transform 220ms var(--ease); }
-  .swipe:not([data-active]):has(> .swipe-action.right:not(.neutral)):hover > .swipe-content { transform: translate3d(-14px, 0, 0); }
-  .swipe:not([data-active]):has(> .swipe-action.right:not(.neutral)):hover > .swipe-action.right { opacity: 1; }
+  .swipe-with-more:not([data-active]) > .swipe-content { transition: transform 180ms var(--ease); }
+  .swipe-with-more:not([data-active]):hover > .swipe-content { transform: translate3d(-8px, 0, 0); }
+  .swipe-with-more:hover > .swipe-more { background: var(--surface-3); color: var(--text); }
 }
 
 /* ---------- Noir Gold 互動微動效 ---------- */
@@ -2199,9 +2214,41 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 
 /* ---------- 手機端觸控體感微動效 ---------- */
 .swipe[data-pressing='1'] > .swipe-content {
-  transform: scale(0.975);
-  box-shadow: 0 0 0 1px var(--accent-border);
-  transition: transform 180ms var(--ease), box-shadow 180ms var(--ease);
+  transform: scale(0.985);
+  background: var(--surface-2);
+  transition: transform 120ms var(--ease);
+}
+.touch-action-row, .touch-action-text, .touch-shortcut { touch-action: manipulation; }
+.touch-action-text {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; border: 0; border-radius: var(--radius-s); padding: 0 10px;
+  font: inherit; font-weight: 600; color: var(--accent-text); background: transparent; cursor: pointer;
+}
+.touch-shortcut { min-height: 44px; transition: transform 140ms var(--ease); }
+.touch-shortcut:active:not(:disabled) { transform: scale(0.97); }
+.touch-action-text:active, button.touch-action-row:active { background: var(--surface-3); }
+.home-quick-actions, .wallet-breakdown { display: flex; flex-wrap: wrap; gap: 8px; }
+.home-quick-actions { margin: 0 16px 4px; }
+.home-quick-actions > .touch-shortcut { flex: 1 0 auto; }
+.wallet-breakdown { margin-top: 8px; }
+:is(.home-quick-actions, .wallet-breakdown) > .touch-shortcut {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  border: 1px solid var(--card-border); border-radius: var(--radius-s);
+  padding: 6px 10px; color: var(--text); background: var(--surface-2);
+  font-size: var(--fs-sub); text-decoration: none; cursor: pointer;
+}
+.wallet-breakdown > .touch-shortcut[aria-pressed='true'] {
+  color: var(--accent-text); background: var(--accent-soft); border-color: var(--accent-border);
+}
+.wallet-filter-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.split-impact { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 8px 0; font-size: var(--fs-sub); }
+.split-impact strong { color: var(--accent-text); }
+.split-receipt-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.split-receipt-actions > button { min-height: 44px; }
+@media (prefers-reduced-motion: reduce) {
+  .touch-shortcut, .touch-shortcut:active:not(:disabled) { transition: none; transform: none; }
+  .swipe > .swipe-content.animating, .swipe-with-more > .swipe-content { transition: none; }
+  .sheet, .sheet.closing { animation-duration: 1ms !important; }
 }
 .swipe-action svg {
   transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -3446,18 +3493,22 @@ button.row:active, a.row:active { transform: scale(0.985); transition-duration: 
 .inbox-card-row { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
 .inbox-row-top { display: flex; align-items: center; gap: 10px; width: 100%; }
 .inbox-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.inbox-row-trigger { border: 0; background: transparent; padding: 0; text-align: start; align-items: stretch; cursor: pointer; }
+.inbox-row-trigger { min-height: 44px; border: 0; border-radius: var(--radius-s); background: transparent; padding: 0; text-align: start; align-items: stretch; justify-content: center; cursor: pointer; }
 .inbox-detail-link, .inbox-history-details summary { color: var(--accent-text); font-size: var(--fs-caption); }
 .inbox-history-details { width: 100%; font-size: var(--fs-caption); line-height: 1.5; }
-.inbox-history-details summary { cursor: pointer; min-height: 26px; }
+.inbox-history-details summary { cursor: pointer; min-height: 44px; align-content: center; }
 .inbox-history-decision + .inbox-history-decision { margin-top: 8px; padding-top: 8px; border-top: 0.5px solid var(--sep); }
 .inbox-expiry-summary { margin-bottom: 10px; }
+.inbox-expiry-summary > .touch-action-text { padding-inline: 0; color: inherit; }
 .inbox-expiry-soon { color: var(--warning); font-weight: 600; }
 .inbox-row-title { font-size: var(--fs-body); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inbox-row-meta { font-size: var(--fs-caption); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inbox-row-right { display: flex; align-items: center; gap: 8px; flex: none; }
 .inbox-row-amt { font-size: var(--fs-body); font-weight: 700; }
 .inbox-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+@media (pointer: coarse) {
+  .inbox-row-actions > button, .inbox-sticky-bar > button { min-height: 44px; min-width: 44px; }
+}
 .inbox-note-bar {
   font-size: var(--fs-caption); line-height: 1.45; color: var(--text-2);
   padding: 6px 10px; border-radius: var(--radius-s); background: var(--surface-2);
@@ -3473,6 +3524,9 @@ button.row:active, a.row:active { transform: scale(0.985); transition-duration: 
 .inbox-inline-selects { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .inbox-more-menu {
   display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; border-top: 0.5px dashed var(--sep);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .inbox-more-menu, .inbox-inline-editor { animation: tx-stagger-in 160ms var(--ease) both; }
 }
 
 /* InboxDecisionUI 語義樣式（取代 inline style） */
@@ -4570,6 +4624,7 @@ button.accent, button.muted { min-height: 44px; }
   .home-topbar { order: 0; }
   .home-hero { order: 1; margin-top: 0; }
   .home-inbox, .home-inbox-banner { order: 2; margin-top: 0; }
+  .home-quick-actions { order: 2; }
   .cal-container, .travel-timeline { order: 3; }
   .day-head { order: 4; margin-top: 6px; }
   .day-ledger-section { order: 5; }

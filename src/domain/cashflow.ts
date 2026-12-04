@@ -4,6 +4,8 @@
  * 日常花費（吃飯、交通這類不固定的支出）以近期平均估算，只算進總額曲線、不分攤到個別帳戶。
  */
 import { addDays, type DateKey } from './period';
+import type { Transaction } from '@/db/types';
+import { statAmount } from './ledger';
 
 export type CashEventKind = 'recurring' | 'card' | 'installment' | 'loan';
 
@@ -97,11 +99,11 @@ export function forecast(input: {
 }
 
 /** 估算每天的日常花費：期間內「不是週期、分期、投資」的支出總和 ÷ 天數 */
-export function dailyVariableSpend(txs: { type: string; baseAmountMinor: number; recurringRuleId?: string; installmentId?: string; stockTradeId?: string; transferId?: string; excludeFromStats?: boolean; deletedAt?: number | null }[], days: number): number {
+export function dailyVariableSpend(txs: { type: string; baseAmountMinor: number; amountMinor?: number; split?: Transaction['split']; recurringRuleId?: string; installmentId?: string; stockTradeId?: string; transferId?: string; excludeFromStats?: boolean; deletedAt?: number | null }[], days: number): number {
   let sum = 0;
   for (const t of txs) {
     if (t.deletedAt || t.type !== 'expense' || t.recurringRuleId || t.installmentId || t.stockTradeId || t.transferId || t.excludeFromStats) continue;
-    sum += t.baseAmountMinor;
+    sum += t.amountMinor === undefined ? t.baseAmountMinor : statAmount({ ...t, amountMinor: t.amountMinor });
   }
   return days > 0 ? Math.round(sum / days) : 0;
 }

@@ -27,6 +27,28 @@ describe('computePnlCalendar 盈虧日曆純計算領域', () => {
     updatedAt: 1000,
   };
 
+  it('既有浮盈在平價賣出時轉為已實現，日曆不重複累加且只數當月交易', () => {
+    const common = {
+      stockId: stockTwd.id, accountId: 'acc-1', sharesDec: '1', feeMinor: 0, taxMinor: 0,
+      fxRateDec: '1', isDCA: false, syncToLedger: false, note: '', createdAt: 1000, updatedAt: 1000,
+    } as const;
+    const trades: StockTrade[] = [
+      { ...common, id: 'buy', type: 'buy', date: '2026-09-30', ts: 1000, priceDec: '100' },
+      { ...common, id: 'sell', type: 'sell', date: '2026-10-02', ts: 2000, priceDec: '150' },
+    ];
+    const { days, monthSummary } = computePnlCalendar({
+      stocks: [stockTwd], trades, priceCaches: [], priceHistories: [
+        { stockId: stockTwd.id, date: '2026-09-30', closeDec: '100' },
+        { stockId: stockTwd.id, date: '2026-10-01', closeDec: '150' },
+        { stockId: stockTwd.id, date: '2026-10-02', closeDec: '150' },
+      ],
+      startDate: '2026-09-28', endDate: '2026-10-03', monthKey: '2026-10', today: '2026-10-03',
+    });
+    expect(days.get('2026-10-02')?.stocks[0]).toMatchObject({ pnlMinor: 0, realizedMinor: 5000, unrealizedChangeMinor: -5000 });
+    expect(monthSummary.byCurrency.get('TWD')?.totalPnlMinor).toBe(5000);
+    expect(monthSummary.totalTrades).toBe(1);
+  });
+
   it('長期持有者：昨日買進、今日無賣出但上漲，應計入今日未實現浮動損益', () => {
     // 2026-09-01 買進 1,000 股台積電 @ 900
     const trades: StockTrade[] = [

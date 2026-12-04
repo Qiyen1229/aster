@@ -294,6 +294,9 @@ export async function updateTransaction(
   await db.transaction('rw', [db.transactions, db.accounts, db.attachments, db.debts, db.people], async () => {
     const old = await db.transactions.get(id);
     if (!old) throw new Error('帳目不存在');
+    if (old.splitReceipt && (input.type !== old.type || input.currency !== old.currency || input.amountMinor !== old.amountMinor)) {
+      throw new Error('請先解除分帳收款連結，再修改金額、幣別或收支類型');
+    }
     if (!opts?.allowLinked && (old.stockTradeId || old.dividendId || old.transferId)) {
       if (input.amountMinor !== old.amountMinor || input.currency !== old.currency || input.accountId !== old.accountId || input.type !== old.type) {
         throw new Error('此帳目由股票／股利／轉帳自動連動產生，請回原頁面修改金額或帳戶');
@@ -302,6 +305,10 @@ export async function updateTransaction(
     // 只覆蓋有給值的欄位，保留週期／分期／股票等來源關聯；專案可被清除
     const row = Object.fromEntries(Object.entries(toRow(id, input, amounts, old.createdAt)).filter(([, v]) => v !== undefined));
     saved = { ...old, ...row, projectId: input.projectId || undefined, fxRateDec: amounts.fxRateDec } as Transaction;
+    if (old.splitReceipt) {
+      saved.excludeFromStats = true;
+      saved.excludeFromBudget = true;
+    }
     if (opts?.splitShares !== undefined) {
       saved = await applySplitShares(saved, opts.splitShares, { note: saved.note || '分帳', date: saved.date, oldCurrency: old.currency });
     } else if (old.split && (old.amountMinor !== saved.amountMinor || old.currency !== saved.currency || old.type !== saved.type)) {
@@ -447,9 +454,15 @@ export async function restoreTransactions(ids: string[]): Promise<void> {
           }
         }
       }
-      await db.transactions.update(id, { deletedAt: null, undoSettledDebts: undefined, updatedAt: Date.now() });
+      const undoneIds = tx.undoSettledDebts?.map((s) => s.debtId) ?? [];
+      const canRelink = !tx.splitReceipt || (undoneIds.length > 0
+        && (await db.debts.bulkGet(undoneIds)).every((d) => d && !d.deletedAt && !d.settled));
+      const clearLink = !canRelink && tx.splitReceipt ? {
+        splitReceipt: undefined, excludeFromStats: tx.splitReceipt.excludeFromStats, excludeFromBudget: tx.splitReceipt.excludeFromBudget,
+      } : {};
+      await db.transactions.update(id, { ...clearLink, deletedAt: null, undoSettledDebts: undefined, updatedAt: Date.now() });
       await bump(tx.accountId, txEffect(tx));
-      if (Array.isArray(tx.undoSettledDebts) && tx.undoSettledDebts.length) {
+      if (canRelink && tx.undoSettledDebts?.length) {
         const ts = Date.now();
         for (const s of tx.undoSettledDebts) {
           const d = await db.debts.get(s.debtId);

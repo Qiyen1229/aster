@@ -14,7 +14,6 @@ import { db } from '@/db/schema';
 import { listLedger, listStatTxs } from '@/db/repo/ledger';
 import { addDays, fromDateKey, monthGrid, toDateKey, todayKey } from '@/domain/period';
 import { totals, totalsByDay } from '@/domain/ledger';
-import { currencyInfo } from '@/domain/money';
 import { computePnlCalendar, type DayPnlResult, type MonthPnlSummary } from '@/domain/invest/pnlCalendar';
 import { useAccounts, useCategories, useTags, useMediaQuery } from '@/app/hooks';
 import { useSettings } from '@/stores/settings';
@@ -29,8 +28,9 @@ import { TravelHero } from './TravelHero';
 import { TravelTimeline } from './TravelTimeline';
 import { useUnreadCount } from './RemindersSheet';
 import { GestureTour } from '../onboarding/GestureTour';
-import { syncNow } from '@/services/sync';
-import { refreshRates } from '@/services/fx';
+import { refreshAsterData } from '@/services/refresh';
+import { openVoice } from '@/services/voice';
+import { useChat } from './aiChatStore';
 import { haptic } from '@/services/haptics';
 import { LedgerRow } from '../ledger/LedgerRow';
 
@@ -43,7 +43,8 @@ export default function HomePage() {
   const selected = useUI((s) => s.selectedDate);
   const setSelected = useUI((s) => s.setSelectedDate);
   const openAdd = useUI((s) => s.openAdd);
-  const { onboarded, gestureTourDone, weekStart, calendarCollapsed, baseCurrency, homeWidgets, travelModeProjectId, set } = useSettings();
+  const { onboarded, gestureTourDone, weekStart, calendarCollapsed, baseCurrency, homeWidgets, travelModeProjectId, hideAmounts, set } = useSettings();
+  const costMethod = useSettings((s) => s.invest.costMethod);
   const travelProject = useLiveQuery(
     () => (travelModeProjectId ? db.projects.get(travelModeProjectId) : undefined),
     [travelModeProjectId]
@@ -74,9 +75,7 @@ export default function HomePage() {
   }, []);
 
   // 下拉刷新（Pull-to-Refresh）：共用 hook
-  const { armed, refreshing, indicatorRef, bind: ptrBind } = usePullToRefresh(() =>
-    Promise.allSettled([syncNow(), refreshRates(baseCurrency), import('@/services/inbox').then((m) => m.refreshInbox())]),
-  );
+  const { armed, refreshing, result, refresh, indicatorRef, bind: ptrBind } = usePullToRefresh(() => refreshAsterData(baseCurrency));
 
   const sel = fromDateKey(selected);
   const year = sel.getFullYear();
@@ -156,8 +155,9 @@ export default function HomePage() {
       endDate: gridEnd,
       today: todayKey(),
       monthKey: `${year}-${String(month0 + 1).padStart(2, '0')}`,
+      costMethod,
     });
-  }, [invData, gridStart, gridEnd, year, month0]);
+  }, [invData, gridStart, gridEnd, year, month0, costMethod]);
 
   const selectedDayPnl = pnlData.days.get(selected);
 
@@ -224,8 +224,8 @@ export default function HomePage() {
         aria-live="polite"
       >
         <span className="ptr-pill">
-          <span className="ptr-spinner" aria-hidden="true" />
-          <span>{refreshing ? '同步更新中…' : armed ? '放開立即同步' : '下拉同步'}</span>
+          {!result && <span className="ptr-spinner" aria-hidden="true" />}
+          <span>{result?.message ?? (refreshing ? '同步更新中…' : armed ? '放開立即同步' : '下拉同步')}</span>
         </span>
       </div>
 
@@ -301,6 +301,11 @@ export default function HomePage() {
 
       {/* 收件匣：自動記帳的待確認項目，放在首頁隨時核對；旅遊模式下隱藏（旅程帳目走時間軸） */}
       {!travelProject && <Suspense fallback={null}><HomeInbox /></Suspense>}
+      {!desktop && <nav className="home-quick-actions" aria-label="首頁快捷操作">
+        <button type="button" className="touch-shortcut" onClick={() => { haptic('selection'); openVoice(); }}><Icon name="mic" size={19} />語音記帳</button>
+        <button type="button" className="touch-shortcut" onClick={() => { haptic('selection'); useChat.getState().setOpen(true); }}><Icon name="sparkles" size={19} />Cilo</button>
+        <button type="button" className="touch-shortcut" disabled={refreshing} onClick={() => void refresh()}><Icon name="repeat" size={19} />同步</button>
+      </nav>}
 
       {/* 快覽（今日可用、預算、淨資產…可在右上角自訂）；旅遊模式下隱藏一般日常快覽 */}
       {!travelProject && (
@@ -360,16 +365,12 @@ export default function HomePage() {
                 const isPos = c.pnlMinor > 0;
                 const isNeg = c.pnlMinor < 0;
                 const tone = isPos ? 'pos' : isNeg ? 'neg' : 'flat';
-                const sign = isPos ? '+' : isNeg ? '-' : '';
-                const val = (Math.abs(c.pnlMinor) / 100).toLocaleString('en-US', {
-                  maximumFractionDigits: c.currency === 'TWD' ? 0 : 2,
-                });
                 const clampedPct = Math.max(-999.9, Math.min(999.9, Number.isFinite(c.pnlPct) ? c.pnlPct : 0));
                 const pctStr = `${clampedPct >= 0 ? '+' : ''}${clampedPct.toFixed(1)}%`;
                 return (
-                  <span key={c.currency} className={`pnl-head-pill ${tone}`}>
-                    {c.currency === 'TWD' ? 'NT$' : currencyInfo(c.currency).symbol}&nbsp;{`${sign}${val}`}
-                    <span className="pnl-head-pct">({pctStr})</span>
+                  <span key={c.currency} className={`pnl-head-pill ${hideAmounts ? 'flat' : tone}`}>
+                    <Amount minor={c.pnlMinor} currency={c.currency} opts={{ sign: 'always' }} />
+                    {!hideAmounts && <span className="pnl-head-pct">({pctStr})</span>}
                   </span>
                 );
               })
@@ -430,10 +431,6 @@ export default function HomePage() {
                 const isPos = s.pnlMinor > 0;
                 const isNeg = s.pnlMinor < 0;
                 const tone = isPos ? 'pos' : isNeg ? 'neg' : 'flat';
-                const sign = isPos ? '+' : isNeg ? '-' : '';
-                const val = (Math.abs(s.pnlMinor) / 100).toLocaleString('en-US', {
-                  maximumFractionDigits: s.currency === 'TWD' ? 0 : 2,
-                });
                 return (
                   <button
                     key={s.stockId}
@@ -454,23 +451,23 @@ export default function HomePage() {
                         {s.trades.length > 0 ? (
                           <span className="stock-card-action">
                             {s.tradeType === 'buy' ? '買進' : s.tradeType === 'sell' ? '賣出' : '當沖沖銷'} {s.tradeShares} 股
-                            {s.tradePrice ? ` @ $${s.tradePrice}` : ''}
+                            {s.tradePrice && !hideAmounts ? ` @ $${s.tradePrice}` : ''}
                           </span>
                         ) : (
                           <span className="stock-card-held">
-                            持股 {s.heldShares} 股 · 收盤 ${s.closePriceDec}
+                            持股 {s.heldShares} 股{!hideAmounts && ` · 收盤 $${s.closePriceDec}`}
                             {s.priceChangePct !== undefined ? ` (${s.priceChangePct >= 0 ? '+' : ''}${s.priceChangePct.toFixed(2)}%)` : ''}
                           </span>
                         )}
                       </div>
                     </div>
                     <div className="stock-card-right num">
-                      <div className={`stock-card-pnl ${tone}`}>
-                        {s.currency === 'TWD' ? 'NT$' : currencyInfo(s.currency).symbol}&nbsp;{`${sign}${val}`}
+                      <div className={`stock-card-pnl ${hideAmounts ? 'flat' : tone}`}>
+                        <Amount minor={s.pnlMinor} currency={s.currency} opts={{ sign: 'always' }} />
                       </div>
                       {s.realizedMinor !== 0 && s.unrealizedChangeMinor !== 0 ? (
                         <div className="stock-card-pnl-sub">
-                          已實現 {s.realizedMinor >= 0 ? '+' : ''}{(s.realizedMinor / 100).toLocaleString('en-US')}
+                          已實現 <Amount minor={s.realizedMinor} currency={s.currency} opts={{ sign: 'always' }} />
                         </div>
                       ) : s.realizedMinor !== 0 ? (
                         <div className="stock-card-pnl-sub">已實現平倉</div>

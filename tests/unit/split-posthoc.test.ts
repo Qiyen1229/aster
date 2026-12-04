@@ -4,7 +4,9 @@ import { db } from '@/db/schema';
 import { buildDefaultCategories } from '@/db/seed/categories';
 import { addAccount, recomputeBalances } from '@/db/repo/accounts';
 import { addTransaction, updateTransaction, updateTransactionSplit } from '@/db/repo/ledger';
-import { settleDebt } from '@/db/repo/plan';
+import { computeBudgets, linkSplitReceipt, listBudgetExpenses, listSplitReceipts, saveBudget, settleDebt, unsettleDebt } from '@/db/repo/plan';
+import { totals } from '@/domain/ledger';
+import { dailyVariableSpend } from '@/domain/cashflow';
 import { DEFAULT_SETTINGS } from '@/db/repo/settings';
 import { useSettings } from '@/stores/settings';
 import { applyServiceCharge, computeSplit, evalShareMinor } from '@/features/add/SplitSheet';
@@ -25,6 +27,50 @@ describe('分帳事後編輯、AA 運算與 Cilo 多人分帳', () => {
     accId = (await addAccount({ name: '玉山', icon: '', color: '', type: 'bank', currency: 'TWD', initialBalanceMinor: 500000, includeInNetWorth: true, isLiability: false })).id;
     accCathay = (await addAccount({ name: '國泰', icon: '', color: '', type: 'bank', currency: 'TWD', initialBalanceMinor: 0, includeInNetWorth: true, isLiability: false })).id;
     accFubon = (await addAccount({ name: '富邦', icon: '', color: '', type: 'bank', currency: 'TWD', initialBalanceMinor: 0, includeInNetWorth: true, isLiability: false })).id;
+  });
+
+  it('代墊 590 元自付 100 元，連結既有 490 元收款時，預算及帳戶維持正確且可解除', async () => {
+    await saveBudget({
+      name: '本月預算', categoryId: '', currency: 'TWD', projectId: '', amountMinor: 100000,
+      periodType: 'month', startDate: '2026-11-01', rollover: false, alertPercents: [80], active: 1,
+    });
+    const parent = await addTransaction({
+      type: 'expense', accountId: accId, categoryId: 'exp-food', amountMinor: 59000,
+      currency: 'TWD', date: '2026-11-23', ts: Date.parse('2026-11-23'), note: '聚餐',
+    });
+    const split = await updateTransactionSplit(parent.id, [
+      { personName: '小明', amountMinor: 20000 }, { personName: '小華', amountMinor: 29000 },
+    ]);
+    const receipt = await addTransaction({
+      type: 'income', accountId: accCathay, categoryId: 'inc-other', amountMinor: 49000,
+      currency: 'TWD', date: '2026-11-27', ts: Date.parse('2026-11-27'), note: '分帳收款',
+    });
+    const [budgetBefore] = await computeBudgets('2026-11-28');
+    expect(budgetBefore.status.spent).toBe(10000);
+    expect(dailyVariableSpend(await db.transactions.toArray(), 1)).toBe(10000);
+    expect(await listSplitReceipts(49000, 'TWD', parent.date)).toEqual([receipt]);
+
+    await linkSplitReceipt(parent.id, split.split!.debtIds, receipt.id);
+    expect(await db.transactions.count()).toBe(2);
+    expect(await bal(accId)).toBe(441000);
+    expect(await bal(accCathay)).toBe(49000);
+    expect(await recomputeBalances(false)).toEqual([]);
+    expect((await db.debts.toArray()).map((d) => [d.settled, d.settleTransferId])).toEqual([[1, receipt.id], [1, receipt.id]]);
+    expect(totals(await db.transactions.toArray())).toMatchObject({ expense: 10000, income: 0 });
+    const [budgetAfter] = await computeBudgets('2026-11-28');
+    expect(budgetAfter.status.spent).toBe(10000);
+    expect((await listBudgetExpenses(budgetAfter.budget, budgetAfter.period)).map((row) => row.id)).toEqual([parent.id]);
+    expect(await listSplitReceipts(49000, 'TWD', parent.date)).toEqual([]);
+
+    await updateTransaction(receipt.id, { ...receipt, note: '朋友已還款', excludeFromStats: false });
+    expect((await db.transactions.get(receipt.id))?.excludeFromStats).toBe(true);
+    expect(totals(await db.transactions.toArray())).toMatchObject({ expense: 10000, income: 0 });
+
+    await unsettleDebt(split.split!.debtIds[0]);
+    expect(await db.transactions.count()).toBe(2);
+    expect(await bal(accCathay)).toBe(49000);
+    expect((await db.debts.toArray()).map((d) => d.settled)).toEqual([0, 0]);
+    expect(totals(await db.transactions.toArray())).toMatchObject({ expense: 10000, income: 49000 });
   });
 
   it('事後分帳（updateTransactionSplit）：保留 tx.id、decisionId 與帳戶扣款全額，並維護金額不變量', async () => {

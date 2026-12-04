@@ -49,7 +49,7 @@ function shiftRange(unit: 'month' | 'year', r: Range, n: number, msd: number): R
 
 export default function ReportsPage() {
   const navigate = useNavigate();
-  const { baseCurrency: base, monthStartDay, travelModeProjectId, excludeTravelFromReports, set: setSetting } = useSettings();
+  const { baseCurrency: base, monthStartDay, travelModeProjectId, excludeTravelFromReports, hideAmounts, set: setSetting } = useSettings();
   const travelProject = useLiveQuery(
     () => (travelModeProjectId ? db.projects.get(travelModeProjectId) : undefined),
     [travelModeProjectId]
@@ -69,6 +69,7 @@ export default function ReportsPage() {
   const [filter, setFilter] = useState<RFilter>({ accountIds: [], projectIds: [], tagIds: [], currencies: [] });
   const [filterOpen, setFilterOpen] = useState(false);
   const [detail, setDetail] = useState<{ title: string; txs: Transaction[] } | null>(null);
+  const [trendList, setTrendList] = useState(false);
   const cats = useCategories();
   const accounts = useAccounts(true);
   const tags = useTags();
@@ -122,9 +123,9 @@ export default function ReportsPage() {
 
   const label = unit === 'year' ? `${range.start.slice(0, 4)} 年` : unit === 'month' && monthStartDay === 1
     ? `${range.start.slice(0, 4)} 年 ${Number(range.start.slice(5, 7))} 月` : `${range.start.replace(/-/g, '/')} – ${range.end.slice(5).replace('-', '/')}`;
-  useScreenDetail(a ? `報表：${label}，支出 ${formatMoney(a.expense, base, { decimals: 0 })}、收入 ${formatMoney(a.income, base, { decimals: 0 })}` : null);
+  useScreenDetail(a ? (hideAmounts ? `報表：${label}` : `報表：${label}，支出 ${formatMoney(a.expense, base, { decimals: 0 })}、收入 ${formatMoney(a.income, base, { decimals: 0 })}`) : null);
   const fcount = filter.accountIds.length + filter.projectIds.length + filter.tagIds.length + filter.currencies.length;
-  const fmt = (v: number) => formatMoney(v, base, { compact: true });
+  const fmt = (v: number) => hideAmounts ? '••••' : formatMoney(v, base, { compact: true });
   const themeKey = useChartTheme();
   const t = chartTheme();
 
@@ -157,6 +158,13 @@ export default function ReportsPage() {
     const txs = data.cur.filter((x) => countsInStats(x) && (k === 'all' || x.type === k));
     const title = k === 'expense' ? `支出明細（${txs.length} 筆）` : k === 'income' ? `收入明細（${txs.length} 筆）` : `收支總明細（${txs.length} 筆）`;
     setDetail({ title, txs });
+  };
+  const openTrendPeriod = (key?: string) => {
+    if (!key || !data) return;
+    if (unit === 'year') {
+      setUnit('month');
+      setAnchor(`${key}-${String(Math.max(1, monthStartDay)).padStart(2, '0')}`);
+    } else setDetail({ title: key, txs: data.cur.filter((tx) => tx.date === key && countsInStats(tx)) });
   };
 
   // ── 趨勢（月：每日；年／自訂：每月） ──
@@ -390,7 +398,7 @@ export default function ReportsPage() {
               <div className="stat"><div className="k">日均花費</div><div className="v num"><Amount minor={a.dailyAvg} currency={base} tone="none" opts={{ decimals: 0 }} /></div></div>
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', marginTop: 12, fontSize: '0.85rem' }} className="muted">
-              {a.maxTx && <button className="accent" onClick={() => setDetail({ title: '最大單筆', txs: [a.maxTx!] })}>最大單筆 {formatMoney(statAmount(a.maxTx), base)}（{a.maxTx.note || cats.map.get(a.maxTx.categoryId)?.name}）</button>}
+              {a.maxTx && <button className="touch-action-text" onClick={() => setDetail({ title: '最大單筆', txs: [a.maxTx!] })}>最大單筆 <Amount minor={statAmount(a.maxTx)} currency={base} />（{a.maxTx.note || cats.map.get(a.maxTx.categoryId)?.name}）</button>}
               <span>{a.count} 筆</span>
             </div>
           </section>
@@ -417,7 +425,7 @@ export default function ReportsPage() {
             </div>
             {pie && pie.items.length > 0 ? (
               <>
-                <div style={{ position: 'relative' }}>
+                {!hideAmounts && <div style={{ position: 'relative' }}>
                   <Suspense fallback={<div className="skeleton" style={{ height: 220 }} />}>
                     <EChart option={pie.option} height={220} ariaLabel="分類環形圖"
                       onClick={(p) => { const id = pie.items[p.dataIndex]?.[0]; if (!id) return; if (!drill && (a.bySub.get(id)?.size ?? 0) > 1) setDrill(id); else openCategory(id, !drill); }} />
@@ -426,14 +434,14 @@ export default function ReportsPage() {
                     <div><div className="muted" style={{ fontSize: '0.75rem' }}>{drill ? cats.map.get(drill)?.name : kind === 'expense' ? '總支出' : '總收入'}</div>
                       <div className="num" style={{ fontWeight: 700 }}>{fmt(pie.items.reduce((s, [, v]) => s + v, 0))}</div></div>
                   </div>
-                </div>
+                </div>}
                 <div className="list" style={{ boxShadow: 'none', margin: '8px 0 0' }}>
                   {pie.items.map(([id, v]) => {
                     const c = cats.map.get(id);
                     const total = pie.items.reduce((s, [, x]) => s + x, 0);
                     const hasSub = !drill && (a.bySub.get(id)?.size ?? 0) > 1;
                     return (
-                      <button key={id} className="row" style={{ padding: '8px 0' }} onClick={() => (hasSub ? setDrill(id) : openCategory(id, !drill))}>
+                      <button key={id} className="row touch-action-row" style={{ padding: '8px 0' }} onClick={() => (hasSub ? setDrill(id) : openCategory(id, !drill))}>
                         <span className="cat-icon sm" style={{ ['--c' as string]: c?.color }} aria-hidden="true"><CatIcon icon={c?.icon} size={16} /></span>
                         <span className="row-main">{c?.name ?? '未分類'} <span className="muted num" style={{ fontSize: '0.8rem' }}>{((v / total) * 100).toFixed(1)}%</span></span>
                         <Amount minor={v} currency={base} tone="none" className="num" />
@@ -446,22 +454,36 @@ export default function ReportsPage() {
             ) : <p className="muted" style={{ textAlign: 'center' }}>沒有{kind === 'expense' ? '支出' : '收入'}資料</p>}
           </section>
 
-          <SankeyCard txs={data.cur} cats={cats.map} accounts={accounts.map} base={base} onOpenCategory={openCategory} />
+          {!hideAmounts && <SankeyCard txs={data.cur} cats={cats.map} accounts={accounts.map} base={base} onOpenCategory={openCategory} />}
 
           {trend && unit !== 'custom' && (
             <section className="card" aria-label="趨勢">
-              <div style={{ fontWeight: 600, marginBottom: 4 }}>{unit === 'month' ? '每日收支' : '每月收支'}</div>
-              <Suspense fallback={<div className="skeleton" style={{ height: 200 }} />}>
-                <EChart option={trend.option} height={200} ariaLabel="收支趨勢長條圖" onClick={(p) => {
-                  const k = trend.keys[p.dataIndex];
-                  if (unit === 'year') { setUnit('month'); setAnchor(`${k}-${String(Math.max(1, monthStartDay)).padStart(2, '0')}`); }
-                  else setDetail({ title: k, txs: data.cur.filter((x) => x.date === k && x.type !== 'adjust') });
-                }} />
-              </Suspense>
+              <div className="wallet-filter-status">
+                <strong>{unit === 'month' ? '每日收支' : '每月收支'}</strong>
+                {!hideAmounts && <button className="touch-action-text" type="button" aria-pressed={trendList} onClick={() => setTrendList((value) => !value)}>
+                  {trendList ? '查看圖表' : '查看明細'}
+                </button>}
+              </div>
+              {trendList || hideAmounts ? (
+                <div className="list">
+                  {trend.keys.map((key) => {
+                    const values = (unit === 'month' ? a.byDay : a.byMonth).get(key);
+                    if (!values) return null;
+                    return <button className="row touch-action-row" type="button" key={key} onClick={() => openTrendPeriod(key)}>
+                      <span className="row-main">{key}</span>
+                      <span className="muted">支出 <Amount minor={values.expense} currency={base} /></span>
+                      <span className="muted">收入 <Amount minor={values.income} currency={base} /></span>
+                      <Icon name="chevronR" size={14} />
+                    </button>;
+                  })}
+                </div>
+              ) : <Suspense fallback={<div className="skeleton" style={{ height: 200 }} />}>
+                <EChart option={trend.option} height={200} ariaLabel="收支趨勢長條圖" onClick={(p) => openTrendPeriod(trend.keys[p.dataIndex])} />
+              </Suspense>}
             </section>
           )}
 
-          {year12 && unit !== 'year' && (
+          {year12 && !hideAmounts && unit !== 'year' && (
             <section className="card" aria-label="近 12 個月">
               <div style={{ fontWeight: 600, marginBottom: 4 }}>近 12 個月</div>
               <Suspense fallback={<div className="skeleton" style={{ height: 220 }} />}>
@@ -473,7 +495,7 @@ export default function ReportsPage() {
             </section>
           )}
 
-          {nwOption && (
+          {nwOption && !hideAmounts && (
             <section className="card" aria-label="淨資產成長">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                 <span style={{ fontWeight: 600 }}>淨資產成長</span>
@@ -493,7 +515,7 @@ export default function ReportsPage() {
                   <div style={{ fontWeight: 600, margin: '0 0 4px' }}>花最多的項目</div>
                   {a.topNotes.map((n) => (
                     <div key={n.note} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem', padding: '4px 0' }}>
-                      <span>{n.note} <span className="muted">×{n.count}</span></span><span className="num">{formatMoney(n.amount, base)}</span>
+                      <span>{n.note} <span className="muted">×{n.count}</span></span><Amount minor={n.amount} currency={base} />
                     </div>
                   ))}
                 </>

@@ -6,7 +6,8 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/schema';
 import type { Budget } from '@/db/types';
-import { computeBudgets, createSuggestedBudgets, deleteBudget, saveBudget, suggestBudgets, type BudgetView } from '@/db/repo/plan';
+import { computeBudgets, createSuggestedBudgets, deleteBudget, listBudgetExpenses, saveBudget, suggestBudgets, type BudgetView } from '@/db/repo/plan';
+import { expenseContribution } from '@/domain/ledger';
 import { forecastBudget } from '@/domain/budgetwarn';
 import { formatMoney, fromMinor, toMinor } from '@/domain/money';
 import { WhyToggle } from '../insights/WhyToggle';
@@ -20,7 +21,7 @@ import { AmountField, CategoryField, DateField, SelectField, SwitchField, TextFi
 import { Sheet } from '@/ui/Sheet';
 import { SwipeRow } from '@/ui/SwipeRow';
 import { useSwipeDelete } from '@/ui/useSwipeDelete';
-import { CatIcon } from '@/ui/Icon';
+import { CatIcon, Icon } from '@/ui/Icon';
 import { SectionHead } from './PlanPage';
 import { useScreenDetail } from '@/stores/screenContext';
 
@@ -99,6 +100,10 @@ function BudgetWarnNote({ v }: { v: BudgetView }) {
 
 function BudgetCard({ v }: { v: BudgetView }) {
   const { status: s, budget: b } = v;
+  const [showExpenses, setShowExpenses] = useState(false);
+  const [expenseLimit, setExpenseLimit] = useState(20);
+  const expenses = useLiveQuery(() => showExpenses ? listBudgetExpenses(b, v.period) : undefined,
+    [showExpenses, b, v.period.start, v.period.end]);
   const cats = useCategories();
   const color = s.level === 'over' ? 'var(--danger)' : s.level === 'warn' ? 'var(--warning)' : 'var(--accent)';
   const cat = b.categoryId ? cats.map.get(b.categoryId) : undefined;
@@ -122,6 +127,23 @@ function BudgetCard({ v }: { v: BudgetView }) {
         <span>已用 <Amount minor={s.spent} currency={b.currency} tone="none" /> / <Amount minor={s.limit} currency={b.currency} tone="none" />（{Math.round(s.pct)}%）</span>
 
       </div>
+      <button type="button" className="touch-action-text" onClick={() => { setExpenseLimit(20); setShowExpenses(true); }}>
+        查看預算支出 <Icon name="chevronR" size={14} />
+      </button>
+      <Sheet open={showExpenses} onClose={() => setShowExpenses(false)} title={`${b.name}的支出`}>
+        {!expenses ? <SkeletonRows n={2} /> : !expenses.length ? <EmptyState emoji="" title="本期尚無預算支出" /> : (
+          <div className="list">
+            {expenses.slice(0, expenseLimit).map((tx) => <button key={tx.id} type="button" className="row touch-action-row"
+              onClick={() => { setShowExpenses(false); useUI.getState().editTx(tx.id); }}>
+              <span className="row-main"><span className="row-title">{tx.note || tx.merchant || cats.map.get(tx.categoryId)?.name || '帳目'}</span>
+                <span className="row-sub">{tx.date}{tx.split ? ' · 我的份額' : ''}</span></span>
+              <Amount minor={expenseContribution(tx)} currency={b.currency} />
+              <Icon name="chevronR" size={14} />
+            </button>)}
+            {expenses.length > expenseLimit && <button type="button" className="touch-action-text" onClick={() => setExpenseLimit((limit) => limit + 20)}>顯示更多</button>}
+          </div>
+        )}
+      </Sheet>
       {s.todayBudget > 0 || s.spentToday > 0 ? (
         <div className="today-allow">
           <div>

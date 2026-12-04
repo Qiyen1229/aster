@@ -36,6 +36,7 @@ export default function AccountsPage() {
   const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<Account | 'new' | null>(null);
   const [sorting, setSorting] = useState(false);
+  const [worthFilter, setWorthFilter] = useState<'assets' | 'liabilities' | null>(null);
   const base = useSettings((s) => s.baseCurrency);
   const navigate = useNavigate();
   const pf = usePortfolio();
@@ -61,7 +62,11 @@ export default function AccountsPage() {
     return { assets, liabilities, net: assets - liabilities, missing, invest };
   }, [all, rates, base, pf?.marketValueBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const groups = ACCOUNT_TYPES.map((t) => ({ ...t, items: visible.filter((a) => a.type === t.type) })).filter((g) => g.items.length);
+  const visibleByWorth = !worthFilter || sorting ? visible : visible.filter((a) => {
+    const value = toBase(a);
+    return !a.archived && a.includeInNetWorth && value !== null && (worthFilter === 'assets' ? value >= 0 : value < 0);
+  });
+  const groups = ACCOUNT_TYPES.map((t) => ({ ...t, items: visibleByWorth.filter((a) => a.type === t.type) })).filter((g) => g.items.length);
 
   const reorderGroup = async (groupType: Account['type'], nextGroupItems: Account[]) => {
     const ordered = [...all].sort((x, y) => x.sort - y.sort);
@@ -92,17 +97,29 @@ export default function AccountsPage() {
           <section className="card glass" style={{ marginTop: 16 }} aria-label="淨資產">
             <div className="muted" style={{ fontSize: '0.8rem' }}>淨資產（{base}）</div>
             <div className="hero-num num"><Amount minor={worth.net} currency={base} tone="none" animate /></div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', marginTop: 8, fontSize: '0.85rem' }}>
-              <span className="muted">資產 <Amount minor={worth.assets} currency={base} tone="pos" /></span>
-              <span className="muted">負債 <Amount minor={worth.liabilities} currency={base} tone="neg" /></span>
-              {worth.invest > 0 && <span className="muted">投資 <Amount minor={worth.invest} currency={base} tone="none" /></span>}
+            <div className="wallet-breakdown" aria-label="淨資產組成">
+              <button type="button" className="touch-shortcut" aria-pressed={worthFilter === 'assets'} disabled={sorting}
+                onClick={() => setWorthFilter((filter) => filter === 'assets' ? null : 'assets')}>資產 <Amount minor={worth.assets} currency={base} tone="pos" /></button>
+              <button type="button" className="touch-shortcut" aria-pressed={worthFilter === 'liabilities'} disabled={sorting}
+                onClick={() => setWorthFilter((filter) => filter === 'liabilities' ? null : 'liabilities')}>負債 <Amount minor={worth.liabilities} currency={base} tone="neg" /></button>
+              {worth.invest > 0 && <button type="button" className="touch-shortcut" onClick={() => {
+                const next = new URLSearchParams(params);
+                next.set('tab', 'invest');
+                setParams(next, { replace: true });
+              }}>投資 <Amount minor={worth.invest} currency={base} tone="none" /><Icon name="chevronR" size={14} /></button>}
             </div>
             {worth.missing && <p className="muted" style={{ fontSize: '0.75rem', margin: '8px 0 0' }}>⚠️ 部分外幣帳戶缺少匯率，未計入。連網後會自動更新。</p>}
           </section>
 
+          {worthFilter && !sorting && <div className="section-title wallet-filter-status" role="status">
+            <span>{worthFilter === 'assets' ? '資產帳戶' : '負債帳戶'}（{visibleByWorth.length}）</span>
+            <button type="button" className="touch-action-text" onClick={() => setWorthFilter(null)}>查看全部</button>
+          </div>}
           {loading ? <SkeletonRows /> : all.length === 0 ? (
             <EmptyState emoji="👛" title="還沒有帳戶" text="先建立一個帳戶（現金、銀行、信用卡…），記帳時就能選擇從哪裡付款。"
               action={<button className="btn small" onClick={() => setEditing('new')}>新增帳戶</button>} />
+          ) : groups.length === 0 ? (
+            <EmptyState emoji="" title={worthFilter === 'liabilities' ? '沒有負債帳戶' : '沒有符合的帳戶'} />
           ) : (
             groups.map((g) => (
               <section key={g.type} className="wallet-group">
@@ -127,7 +144,7 @@ export default function AccountsPage() {
                 ) : (
                   <div className="list">
                     {g.items.map((a) => (
-                      <button key={a.id} className="row with-icon" onClick={() => navigate(`/accounts/${a.id}`)}>
+                      <button key={a.id} className="row with-icon touch-action-row" onClick={() => navigate(`/accounts/${a.id}`)}>
                         <span className="cat-icon" style={{ ['--c' as string]: a.color }} aria-hidden="true"><CatIcon icon={a.icon} /></span>
                         <div className="row-main">
                           <div className="row-title">{a.name}{a.archived ? '（已封存）' : ''}</div>

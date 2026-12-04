@@ -540,6 +540,18 @@ describe('收件匣操作（執行層）', () => {
     await undoOp(log.id);
   });
 
+  it('Cilo 將付款帳戶未確認的通知留在收件匣', async () => {
+    const s = useSettings.getState();
+    s.set('inbox', { ...s.inbox, defaultAccountId: '' });
+    invalidateInboxReadOnly();
+    const steps = await previewPlan([step('manage_inbox', { action: 'book' })]);
+    expect(steps[0].preview.blocked).toContain('帳戶');
+    expect(await db.transactions.count()).toBe(0);
+    expect(await bal(bank)).toBe(1_000_000);
+    expect(apiState.acked).toEqual([]);
+    expect(apiState.items).toHaveLength(2);
+  });
+
   it('收件匣沒有項目時擋下', async () => {
     apiState.items = [];
     invalidateInboxReadOnly();

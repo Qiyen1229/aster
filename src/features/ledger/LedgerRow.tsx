@@ -10,6 +10,7 @@ import { deleteTransactions, deleteTransfers, restoreTransactions, restoreTransf
 import { SwipeRow } from '@/ui/SwipeRow';
 import { Amount } from '@/ui/controls';
 import { snackUndo, useUI } from '@/stores/ui';
+import { useSettings } from '@/stores/settings';
 import { confirmDelete, withTransferBase } from './deleteGuard';
 import { categoryLabel } from '@/app/hooks';
 import { fromMinor } from '@/domain/money';
@@ -38,7 +39,9 @@ export async function deleteItem(item: LedgerItem) {
 
 function LedgerRowImpl({ item, cats, accounts, tags, showDate, selectMode, selected, onToggleSelect }: Props) {
   const { editTx, editTransfer, showActions, openAdd } = useUI.getState();
+  const hideAmounts = useSettings((s) => s.hideAmounts);
   const edit = () => (item.kind === 'tx' ? editTx(item.id) : editTransfer(item.id));
+  const split = item.kind === 'tx' && item.tx.type === 'expense' ? item.tx.split : undefined;
 
   let icon: string, color: string, title: string, sub: string, amount: number, currency: string, tone: 'pos' | 'neg' | 'none', ariaLabel: string;
   let tagIds: string[] = [];
@@ -49,15 +52,15 @@ function LedgerRowImpl({ item, cats, accounts, tags, showDate, selectMode, selec
     icon = c?.icon ?? '❔';
     color = c?.color ?? '#8E8E93';
     title = t.note || (c ? c.name : '未分類');
-    sub = [t.note ? categoryLabel(cats, t.categoryId) : null, acc?.name].filter(Boolean).join(' / ');
-    amount = t.type === 'income' ? t.amountMinor : t.type === 'adjust' ? t.amountMinor : -t.amountMinor;
+    sub = [t.splitReceipt ? '分帳收款' : t.note ? categoryLabel(cats, t.categoryId) : null, acc?.name].filter(Boolean).join(' / ');
+    amount = t.type === 'income' || t.type === 'adjust' ? t.amountMinor : -(split?.myShareMinor ?? t.amountMinor);
     currency = t.currency;
     tone = t.type === 'income' ? 'pos' : t.type === 'adjust' ? 'none' : 'neg';
     tagIds = t.tagIds;
     const parentCat = c?.parentId ? cats.get(c.parentId)?.name : undefined;
     const catPart = c ? (parentCat && title === c.name ? parentCat : title === c.name ? '' : c.name) : '';
-    const kindWord = t.type === 'income' ? '收入' : t.type === 'adjust' ? '調整' : '支出';
-    const amtText = `${fromMinor(Math.abs(t.amountMinor), t.currency).toString()} ${t.currency === 'TWD' ? '元' : t.currency}`;
+    const kindWord = t.splitReceipt ? '分帳收款' : t.type === 'income' ? '收入' : t.type === 'adjust' ? '調整' : split ? '我的支出' : '支出';
+    const amtText = hideAmounts ? '金額已隱藏' : `${fromMinor(Math.abs(amount), currency)} ${currency === 'TWD' ? '元' : currency}`;
     ariaLabel = [title, catPart, acc?.name, `${kindWord} ${amtText}`].filter(Boolean).join('，');
   } else {
     const tr = item.tr;
@@ -71,30 +74,31 @@ function LedgerRowImpl({ item, cats, accounts, tags, showDate, selectMode, selec
     currency = from?.currency ?? 'TWD';
     tone = 'none';
     tagIds = tr.tagIds;
-    const amtText = `${fromMinor(tr.fromAmountMinor, currency).toString()} ${currency === 'TWD' ? '元' : currency}`;
+    const amtText = hideAmounts ? '金額已隱藏' : `${fromMinor(tr.fromAmountMinor, currency)} ${currency === 'TWD' ? '元' : currency}`;
     ariaLabel = [title, `${from?.name ?? '?'} 轉至 ${to?.name ?? '?'}`, amtText].filter(Boolean).join('，');
   }
 
   const longPress = () => showActions(title, [
     { label: '編輯', icon: '✏️', onSelect: edit },
     ...(item.kind === 'tx' && item.tx.type !== 'adjust' ? [{
-      label: '複製一筆到今天', icon: '📄', onSelect: () => {
+      label: split ? '複製我的份額到今天' : '複製一筆到今天', icon: '📄', onSelect: () => {
         const t = item.tx;
         void addTransaction({
-          type: t.type, accountId: t.accountId, categoryId: t.categoryId, amountMinor: t.amountMinor,
+          type: t.type, accountId: t.accountId, categoryId: t.categoryId, amountMinor: split?.myShareMinor ?? t.amountMinor,
           currency: t.currency, fxRateDec: t.fxRateDec, date: todayKey(), ts: Date.now(), note: t.note, tagIds: t.tagIds, projectId: t.projectId,
         }).then(() => useUI.getState().showSnack({ text: '已複製到今天' }));
       },
     }, {
       label: '以此為範本記一筆', icon: '➕', onSelect: () => openAdd({
         mode: item.tx.type, categoryId: item.tx.categoryId, accountId: item.tx.accountId,
-        amount: fromMinor(item.tx.amountMinor, item.tx.currency).toString(), note: item.tx.note, tagIds: item.tx.tagIds,
+        amount: fromMinor(split?.myShareMinor ?? item.tx.amountMinor, item.tx.currency).toString(), currency: item.tx.currency,
+        projectId: item.tx.projectId, note: item.tx.note, tagIds: item.tx.tagIds,
       }),
     }] : []),
     ...(item.kind === 'tx' && (item.tx.type === 'expense' || item.tx.type === 'income') && item.tx.note.trim() && !item.tx.transferId && !item.tx.installmentId && !item.tx.stockTradeId ? [{
       label: '釘選為常用', icon: '📌', onSelect: () => {
         const t = item.tx;
-        void pinTransaction({ type: t.type as 'expense' | 'income', note: t.note, amountMinor: t.amountMinor, currency: t.currency, categoryId: t.categoryId, accountId: t.accountId, tagIds: t.tagIds, projectId: t.projectId })
+        void pinTransaction({ type: t.type as 'expense' | 'income', note: t.note, amountMinor: split?.myShareMinor ?? t.amountMinor, currency: t.currency, categoryId: t.categoryId, accountId: t.accountId, tagIds: t.tagIds, projectId: t.projectId })
           .then((r) => useUI.getState().showSnack({ text: r.created ? `已釘選「${t.note.trim()}」：記帳時在最前面一點就能套用` : '已更新釘選的內容' }), (e: Error) => useUI.getState().showSnack({ text: e.message }));
       },
     }] : []),
@@ -110,7 +114,9 @@ function LedgerRowImpl({ item, cats, accounts, tags, showDate, selectMode, selec
         <div className="row-sub">{showDate ? `${item.date.slice(5).replace('-', '/')} · ` : ''}{sub}</div>
       </div>
       <div className="row-end">
+        {split && <span className="row-sub">我的支出</span>}
         <Amount className="tx-amount" minor={amount} currency={currency} tone={tone} opts={{ sign: tone === 'none' ? 'negative' : 'never' }} />
+        {split && item.kind === 'tx' && <span className="row-sub">原付款 <Amount minor={item.tx.amountMinor} currency={currency} /></span>}
         {tagIds.length > 0 && (
           <div className="chips">
             {tagIds.slice(0, 3).map((id) => {
@@ -132,7 +138,7 @@ function LedgerRowImpl({ item, cats, accounts, tags, showDate, selectMode, selec
     );
   }
   return (
-    <SwipeRow onTap={edit} onEdit={edit} onDelete={() => deleteItem(item)} onLongPress={longPress}>
+    <SwipeRow onTap={edit} onEdit={edit} onDelete={() => deleteItem(item)} onLongPress={longPress} more={{ label: `${title}的更多操作`, onClick: longPress }}>
       {body}
     </SwipeRow>
   );

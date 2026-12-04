@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { db } from '@/db/schema';
 import type { CategoryRule, RuleStatus } from '@/db/types';
 import { categoryLabel, useCategories } from '@/app/hooks';
@@ -110,6 +111,10 @@ export function RulesHealthTab({ onEditRule }: { onEditRule: (draft: RuleDraft) 
         </div>
         <div className="muted" style={{ fontSize: '0.8rem' }}>
           目前待確認 {metrics.reviewCount} 則 · 人工完成 {metrics.manualCompletedCount} 則
+        </div>
+        <div className="wallet-breakdown">
+          <Link className="touch-shortcut" to="/inbox">看待確認</Link>
+          <Link className="touch-shortcut" to="/inbox?tab=history">看入帳紀錄</Link>
         </div>
       </div>
 

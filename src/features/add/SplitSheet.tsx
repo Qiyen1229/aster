@@ -8,9 +8,9 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/schema';
 import { evaluate } from '@/domain/calc-expr';
 import { splitEqually } from '@/domain/debt';
-import { formatMoney, fromMinor, toMinor } from '@/domain/money';
+import { fromMinor, toMinor } from '@/domain/money';
 import { Sheet } from '@/ui/Sheet';
-import { Segmented } from '@/ui/controls';
+import { Amount, Segmented } from '@/ui/controls';
 
 export interface SplitPerson {
   name: string;
@@ -93,7 +93,7 @@ export function SplitSheet({ open, onClose, value, onChange, totalMinor, currenc
   const r = computeSplit(totalMinor, value, currency);
   const hasUnlockedCustom = value.mode === 'custom' && value.people.some((p) => !p.locked);
   return (
-    <Sheet open={open} onClose={onClose} title="分帳" right={<button className="accent" style={{ minHeight: 44, fontWeight: 600 }} onClick={onClose}>完成</button>}>
+    <Sheet open={open} onClose={onClose} title="分帳" right={<button className="accent" style={{ minHeight: 44, fontWeight: 600 }} disabled={Boolean(r.error)} onClick={onClose}>完成</button>}>
       {!editing && (
         <Segmented value={value.payer === undefined ? 'me' : 'other'} ariaLabel="誰先付"
           onChange={(v) => onChange({ ...value, payer: v === 'me' ? undefined : (value.people[0]?.name ?? '') })}
@@ -101,9 +101,13 @@ export function SplitSheet({ open, onClose, value, onChange, totalMinor, currenc
       )}
       <p className="muted" style={{ fontSize: '0.85rem' }}>
         {value.payer === undefined
-          ? <>由我先付 {formatMoney(totalMinor, currency)}，其他人之後還我。收支統計只會計入我的份額。</>
-          : <>{value.payer ? `由 ${value.payer}` : '由別人'}先付 {formatMoney(totalMinor, currency)}，我之後還他我的份額。這筆不會動到我的帳戶，還款時才記為支出。</>}
+          ? <>由我先付 <Amount minor={totalMinor} currency={currency} />，其他人之後還我。</>
+          : <>{value.payer ? `由 ${value.payer}` : '由別人'}先付 <Amount minor={totalMinor} currency={currency} />，還款時才記為支出。</>}
       </p>
+      {!r.error && value.people.length > 0 && <div className="split-impact" aria-live="polite">
+        <span>帳戶扣款 <Amount minor={value.payer === undefined ? totalMinor : 0} currency={currency} /></span>
+        <strong>{value.payer === undefined ? '計入預算' : '我的應付'} <Amount minor={r.myShare} currency={currency} /></strong>
+      </div>}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <div style={{ flex: 1 }}>
           <Segmented value={value.mode} onChange={(m) => onChange({ ...value, mode: m })} options={[{ value: 'equal', label: '平均分（含我）' }, { value: 'custom', label: '自訂金額' }]} ariaLabel="分帳方式" />
@@ -125,7 +129,7 @@ export function SplitSheet({ open, onClose, value, onChange, totalMinor, currenc
         </div>
       )}
       <div className="list">
-        <div className="row"><span className="row-main">我</span><b className="num">{formatMoney(r.myShare, currency)}</b></div>
+        <div className="row"><span className="row-main">我</span><b className="num"><Amount minor={r.myShare} currency={currency} /></b></div>
         {value.people.map((p, i) => (
           <div key={p.name} className="row">
             <span className="row-main">
@@ -153,7 +157,7 @@ export function SplitSheet({ open, onClose, value, onChange, totalMinor, currenc
                     }
                   }
                 }} />
-            ) : <span className="num">{formatMoney(r.shares[i]?.minor ?? 0, currency)}</span>}
+            ) : <Amount className="num" minor={r.shares[i]?.minor ?? 0} currency={currency} />}
             {p.locked ? (
               <span className="muted" style={{ fontSize: '0.75rem', padding: '0 6px' }} title="已結清的分帳項目不可修改或刪除">🔒 已結清</span>
             ) : (
@@ -165,7 +169,7 @@ export function SplitSheet({ open, onClose, value, onChange, totalMinor, currenc
       </div>
       {r.error && <p style={{ color: 'var(--danger)' }}>{r.error}</p>}
       {value.people.length > 0 && value.mode === 'equal' && (
-        <p className="muted" style={{ fontSize: '0.8rem' }}>{value.people.length + 1} 人平分，每人約 {fromMinor(r.myShare, currency).toString()}</p>
+        <p className="muted" style={{ fontSize: '0.8rem' }}>{value.people.length + 1} 人平分，每人約 <Amount minor={r.myShare} currency={currency} /></p>
       )}
     </Sheet>
   );

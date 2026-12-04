@@ -7,7 +7,6 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { computeBudgets } from '@/db/repo/plan';
 import { listStatTxs } from '@/db/repo/ledger';
 import { totals } from '@/domain/ledger';
-import { currencyInfo } from '@/domain/money';
 import { eachDay, accountingMonth, todayKey } from '@/domain/period';
 import type { MonthPnlSummary } from '@/domain/invest/pnlCalendar';
 import { useSettings } from '@/stores/settings';
@@ -84,13 +83,9 @@ export function HomeHero({ selected, mode = 'ledger', pnlSummary }: Props) {
                 const isPos = c.totalPnlMinor > 0;
                 const isNeg = c.totalPnlMinor < 0;
                 const tone = isPos ? 'pos' : isNeg ? 'neg' : 'flat';
-                const sign = isPos ? '+' : isNeg ? '-' : '';
-                const val = (Math.abs(c.totalPnlMinor) / 100).toLocaleString('en-US', {
-                  maximumFractionDigits: c.currency === 'TWD' ? 0 : 2,
-                });
                 return (
                   <span key={c.currency} className={`hero-pnl-badge ${tone}`}>
-                    {c.currency === 'TWD' ? 'NT$' : currencyInfo(c.currency).symbol}&nbsp;{`${sign}${val}`}
+                    <Amount minor={c.totalPnlMinor} currency={c.currency} opts={{ sign: 'always' }} />
                   </span>
                 );
               })}

@@ -37,7 +37,9 @@ export interface InboxDraftItem {
 }
 
 export interface InboxEntryItem {
-  item: { id: number; merchant: string; text: string; source?: string };
+  item: { id: number; merchant: string; text: string; source?: string; merge_with_id?: number | null };
+  needsAccountConfirmation?: boolean;
+  ambiguous?: boolean;
   review?: string | boolean;
   dup?: { level: string };
   drafts: InboxDraftItem[];
@@ -1130,6 +1132,7 @@ function manageInboxTool(a: Record<string, unknown>, d: AgentData, W: Work): Res
   const hits = kw ? all.filter((e) => `${e.item.merchant} ${e.item.text} ${e.drafts.map((x) => x.note).join(' ')}`.toLowerCase().includes(kw)) : all;
   if (!hits.length) return blockedStep(tool, title, `收件匣裡找不到符合「${str(a.keyword)}」的項目`);
   if (action === 'skip') {
+    if (hits.some((e) => e.item.merge_with_id)) return blockedStep(tool, title, '有通知已登記合併，請在收件匣處理整組通知');
     const lines = hits.slice(0, 8).map((e) => {
       const label = e.item.merchant || e.drafts[0]?.note || e.item.text.slice(0, 20);
       const dr = e.drafts[0];
@@ -1143,7 +1146,8 @@ function manageInboxTool(a: Record<string, unknown>, d: AgentData, W: Work): Res
       preview: { tool, title: `略過收件匣 ${hits.length} 筆`, lines, warnings: ['略過會直接從伺服器刪除這些項目，無法還原'] },
     };
   }
-  const bookable = hits.filter((e) => e.drafts.length && e.dup?.level !== 'strong' && !e.review);
+  const bookable = hits.filter((e) => e.drafts.length && e.dup?.level !== 'strong' && !e.review
+    && !e.ambiguous && !e.item.merge_with_id && !e.needsAccountConfirmation);
   const travel = d.projects?.find((p) => p.id === d.travelProjectId);
   const rates = new Map((d.exchangeRates ?? []).map((r) => [`${r.base}>${r.quote}`, r]));
   const resolveRateFn = d.deps?.resolveRate ?? defaultResolveRate;
@@ -1161,10 +1165,12 @@ function manageInboxTool(a: Record<string, unknown>, d: AgentData, W: Work): Res
   }
   const dupN = hits.filter((e) => e.dup?.level === 'strong').length;
   const noDraft = hits.filter((e) => !e.drafts.length).length;
-  if (!bookable.length) return blockedStep(tool, title, '這些項目都看不懂金額或疑似重複，請到收件匣手動處理');
+  const needsAccount = hits.filter((e) => e.needsAccountConfirmation).length;
+  if (!bookable.length) return blockedStep(tool, title, needsAccount ? '請到收件匣確認付款帳戶後再入帳' : '請到收件匣核對金額、重複通知或其他待確認項目');
   const warnings: string[] = ['記帳後項目會從伺服器移除；「還原」會刪掉記下的帳目，但項目不會回到收件匣'];
   if (dupN) warnings.push(`${dupN} 筆疑似重複，會留在收件匣等你確認`);
   if (noDraft) warnings.push(`${noDraft} 筆看不懂金額，需要到收件匣手動記`);
+  if (needsAccount) warnings.push(`${needsAccount} 則需確認付款帳戶，會保留在收件匣`);
   const lines: string[] = [];
   const touched = new Set<string>();
   for (const e of bookable) {

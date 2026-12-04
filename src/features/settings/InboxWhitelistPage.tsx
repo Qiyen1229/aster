@@ -32,6 +32,8 @@ export default function InboxWhitelistPage() {
   const [ruleDraft, setRuleDraft] = useState<RuleDraft | null>(null);
   const list = cfg.whitelist ?? [];
   const blacklist = cfg.blacklist ?? [];
+  const blockRules = cfg.blockRules ?? [];
+  const blockLabels = { sender: '發送者完全相符', merchant: '商家完全相符', keyword: '通知內容包含關鍵字' };
   const [tab, setTab] = useState<'white' | 'black' | 'rules' | 'tools'>('white');
   const [name, setName] = useState('');
   const [blockWord, setBlockWord] = useState('');
@@ -153,7 +155,7 @@ export default function InboxWhitelistPage() {
           ariaLabel="自動入帳管理分頁"
           options={[
             { value: 'white', label: `白名單 (${list.length})` },
-            { value: 'black', label: `黑名單 (${blacklist.length})` },
+            { value: 'black', label: `黑名單 (${blacklist.length + blockRules.length})` },
             { value: 'rules', label: `規則 (${rules.length})` },
             { value: 'tools', label: '預設卡片' },
           ]}
@@ -223,10 +225,16 @@ export default function InboxWhitelistPage() {
               <button type="button" className="pill" disabled={!blockWord.trim()} onClick={addBlacklist}>封鎖</button>
             </div>
           </div>
-          {blacklist.length === 0 ? (
+          {blacklist.length + blockRules.length === 0 ? (
             <EmptyState emoji="" title="黑名單是空的" text="如果某些對話或廣告通知常被誤判進收件匣，加入黑名單就會永久安靜。" />
           ) : (
             <div className="list">
+              {blockRules.map((rule, idx) => (
+                <div key={`${rule.field}-${rule.value}`} className="row">
+                  <span className="row-main"><span className="row-title">{rule.value}</span><span className="row-sub">{blockLabels[rule.field]}</span></span>
+                  <button type="button" className="touch-action-text" onClick={() => update({ blockRules: blockRules.filter((_, i) => i !== idx) })}>解除封鎖</button>
+                </div>
+              ))}
               {blacklist.map((b, idx) => (
                 <div key={`${b}-${idx}`} className="row">
                   <span className="row-main">

@@ -12,7 +12,7 @@ import { chartTheme, useChartTheme } from './chart-theme';
 
 echarts.use([BarChart, LineChart, PieChart, SankeyChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
-const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
 export function EChart({ option, height = 240, onClick, ariaLabel }: {
   option: EChartsCoreOption; height?: number; onClick?: (p: { name: string; dataIndex: number; seriesIndex: number; data: any }) => void; ariaLabel: string;
@@ -46,11 +46,11 @@ export function EChart({ option, height = 240, onClick, ariaLabel }: {
       ...(tipObj ?? {}),
     };
     chart.current?.setOption({
-      animation: !reduced(),
       animationDuration: 700,
       animationEasing: 'cubicOut',
       textStyle: { fontFamily: t.font, color: t.text2 },
       ...option,
+      animation: reduced() ? false : option.animation ?? true,
       tooltip: mergedTip,
     }, true);
   }, [option, theme]);
