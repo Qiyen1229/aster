@@ -41,7 +41,7 @@ def _migration_state() -> tuple[str | None, str | None]:
 
 @router.get("/api/health/ready", summary="就緒檢查：資料庫可讀寫、遷移為最新、備份狀態")
 def ready(response: Response, user: User | None = Depends(get_optional_user)) -> dict[str, object]:
-    from app.service import backup_service
+    from app.service import backup_service, metrics
 
     checks: dict[str, object] = {}
     ok = True
@@ -67,6 +67,7 @@ def ready(response: Response, user: User | None = Depends(get_optional_user)) ->
     # 備份只是提醒：啟用自動備份卻超過 3 天沒有備份，標示 stale，但不讓就緒檢查失敗
     stale = bool(b["enabled"]) and (not b["last_at"] or (time.time() - _ts(str(b["last_at"]))) > 3 * 86400)
     checks["backup"] = {**{k: b[k] for k in ("supported", "enabled", "count", "last_at")}, "stale": stale}
+    checks["errors"] = metrics.snapshot()
     if not ok:
         response.status_code = 503
     res: dict[str, object] = {"status": "ready" if ok else "not_ready"}

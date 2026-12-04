@@ -789,7 +789,7 @@ html {
   overscroll-behavior: none;
 }
 /* color 也要跟著主題：boot.css 依「系統」深淺色把 body 設成白／黑字，手動選的主題與系統不同時（系統深色、App 選淺色）會變成白底白字 */
-body { margin: 0; background: var(--bg); color: var(--text); min-height: 100dvh; overscroll-behavior-y: none; }
+body { margin: 0; background: var(--bg); color: var(--text); min-height: 100dvh; overscroll-behavior-y: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; }
 input, textarea, select { -webkit-appearance: none; appearance: none; }
@@ -813,6 +813,12 @@ button, a, label, summary, [role='button'], [role='tab'], [role='radio'], [role=
 input, textarea, select {
   -webkit-user-select: text;
   user-select: text;
+  -webkit-touch-callout: default;
+}
+[contenteditable='true'], .ai-sent-pre, .temp-pw, .chat-bubble, code, pre {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
 button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
 /* iOS 對小於 16px 的輸入框會在聚焦時自動放大畫面且不會縮回；觸控裝置一律至少 16px（優先於 .field input 等元件樣式） */
@@ -1317,6 +1323,10 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
   box-sizing: border-box;
   padding: 0 2px;
 }
+.cal-week-grid {
+  width: 100%;
+  min-width: 0;
+}
 .cal-week-strip {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -1325,13 +1335,15 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 }
 .cal-week-scroll {
   display: flex;
+  width: 100%;
+  box-sizing: border-box;
   gap: 6px;
   overflow-x: auto;
   scroll-snap-type: x proximity;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
-  margin: 4px -4px 6px;
-  padding: 2px 4px;
+  margin: 4px 0 6px;
+  padding: 2px;
 }
 .cal-week-scroll .cal-pill {
   flex: 0 0 calc((100% - 36px) / 7);
@@ -2074,7 +2086,8 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
   border: 0; padding: 5px; background: transparent; color: inherit; font: inherit; cursor: pointer;
 }
 .swipe[data-active] .swipe-action.right:has(.swipe-reveal-action) { padding-inline-end: 10px; }
-.swipe-action { opacity: 0; transition: opacity 240ms var(--ease); position: absolute; top: 0; bottom: 0; left: 0; right: 0; display: flex; align-items: center; padding: 0 22px; color: var(--on-danger, #fff); font-weight: 600; gap: 6px; }
+.swipe-action { opacity: 0; transition: opacity 240ms var(--ease); position: absolute; top: 1px; bottom: 1px; left: 1px; right: 1px; border-radius: calc(var(--radius) - 1px); display: flex; align-items: center; padding: 0 22px; color: var(--on-danger, #fff); font-weight: 600; gap: 6px; }
+.swipe.flat > .swipe-action { border-radius: 0; }
 .swipe-action.left { background: var(--accent); color: var(--on-accent); }
 .swipe-action.left.danger { background: var(--danger); color: var(--on-danger, #fff); }
 .swipe-action.right { background: var(--danger); justify-content: flex-end; }
@@ -2090,8 +2103,8 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 .swipe:has(> .swipe-content > .card) > .swipe-content { background: transparent; }
 .swipe:has(> .swipe-content > .card) > .swipe-content > .card { margin-bottom: 0; box-shadow: none; border: none; }
 /* 靜止與懸停時將右側刪除底色限制在最右 44px，避免滑出與圓角交界處從左上／左下露出紅角；實際拖曳時恢復滿寬 */
-.swipe:not([data-active]) > .swipe-action.right { left: auto; width: 44px; }
-.swipe[data-active] > .swipe-action.right { left: 0; width: auto; }
+.swipe:not([data-active]) > .swipe-action.right { left: auto; width: 44px; right: 1px; }
+.swipe[data-active] > .swipe-action.right { left: 1px; width: auto; right: 1px; }
 /* 精細指標停在帳目列時，移動列內容並凸顯獨立的更多按鈕。 */
 @media (hover: hover) and (pointer: fine) {
   .swipe-with-more:not([data-active]) > .swipe-content { transition: transform 180ms var(--ease); }

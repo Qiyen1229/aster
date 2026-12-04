@@ -95,7 +95,18 @@ export default defineConfig({
       registerType: 'prompt',
       injectRegister: false,
       includeManifestIcons: false,
-      injectManifest: { globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2}'], globIgnores: ['splash/**'] },
+      injectManifest: {
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2}'],
+        globIgnores: [
+          'splash/**',
+          'assets/EChart-*.js',
+          'assets/jsQR-*.js',
+          'assets/browser-image-compression-*.js',
+          'assets/AdminPage-*.js',
+          'assets/ShortcutsPage-*.js',
+          'assets/AiChat-*.js',
+        ],
+      },
       devOptions: { enabled: false },
       manifest: {
         id: '/',

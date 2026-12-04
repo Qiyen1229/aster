@@ -298,7 +298,17 @@ export function Calendar({
     const dTop = m.oldTop - newTop;
     c.style.overflow = 'hidden';
     const hAnim = c.animate([{ height: `${m.oldH}px` }, { height: `${newH}px` }], { duration: D, easing: EASE });
-    const clean = () => { c.style.overflow = ''; m.ghost.remove(); };
+    const centerWeekPill = () => {
+      const ws = weekScrollRef.current;
+      if (!ws) return;
+      const p = ws.querySelector(`[data-date="${selected}"]`) as HTMLElement | null;
+      if (p) ws.scrollLeft = Math.max(0, p.offsetLeft - (ws.clientWidth - p.offsetWidth) / 2);
+    };
+    const clean = () => {
+      c.style.overflow = '';
+      m.ghost.remove();
+      if (!expanding) centerWeekPill();
+    };
     hAnim.onfinish = clean;
     hAnim.oncancel = clean;
     // 殘影：留在原位，往「選取日那一列」的位置收攏並淡出
@@ -307,9 +317,14 @@ export function Calendar({
     c.appendChild(gh);
     const ghostTo = expanding ? newTop - m.oldTop + row * rowH : -row * rowH;
     gh.animate([{ transform: 'translateY(0)', opacity: 1 }, { transform: `translateY(${ghostTo}px)`, opacity: 0 }], { duration: D, easing: EASE, fill: 'forwards' });
-    // 新內容：從「選取日那一列」目前的位置滑開並淡入
-    const vpFrom = expanding ? dTop - row * rowH : dTop + row * rowH;
-    vp.animate([{ transform: `translateY(${vpFrom}px)`, opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }], { duration: D, easing: EASE });
+    // 新內容：展開月曆時由選取日位置滑開；收合為週曆時僅淡入（避免 WebKit 橫向捲動容器被合成層裁切）
+    if (expanding) {
+      const vpFrom = dTop - row * rowH;
+      vp.animate([{ transform: `translateY(${vpFrom}px)`, opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }], { duration: D, easing: EASE });
+    } else {
+      vp.animate([{ opacity: 0 }, { opacity: 1 }], { duration: D, easing: EASE });
+      requestAnimationFrame(centerWeekPill);
+    }
     c.querySelector('.cal-week-header')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: D, easing: EASE });
     // 展開／收合鈕跟著容器底邊走，不會先消失再冒出來
     c.querySelector('.cal-toggle-bar')?.animate([{ transform: `translateY(${m.oldH - newH}px)` }, { transform: 'translateY(0)' }], { duration: D, easing: EASE });
@@ -416,7 +431,7 @@ export function Calendar({
 
   // 繪製連續連結式週曆膠囊
   const renderWeekSlide = (days: string[], selDate: string) => (
-    <div role="grid" aria-label="週曆">
+    <div className="cal-week-grid" role="grid" aria-label="週曆">
     <div ref={weekScrollRef} className="cal-week-strip cal-week-scroll" role="row" onScroll={handleWeekScroll}>
       {days.map((k) => {
         const d = fromDateKey(k);

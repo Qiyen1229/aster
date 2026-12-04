@@ -7,6 +7,7 @@ const swMocks = vi.hoisted(() => ({
   createHandlerBoundToURL: vi.fn(() => vi.fn()),
   registerRoute: vi.fn(),
   NavigationRoute: vi.fn(),
+  CacheFirst: vi.fn(),
   NetworkFirst: vi.fn(),
   StaleWhileRevalidate: vi.fn(),
   ExpirationPlugin: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock('workbox-routing', () => ({
 }));
 
 vi.mock('workbox-strategies', () => ({
+  CacheFirst: swMocks.CacheFirst,
   NetworkFirst: swMocks.NetworkFirst,
   StaleWhileRevalidate: swMocks.StaleWhileRevalidate,
 }));

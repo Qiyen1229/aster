@@ -10,6 +10,7 @@
     "test": "NODE_OPTIONS='--no-warnings' vitest run",
     "test:watch": "NODE_OPTIONS='--no-warnings' vitest",
     "test:e2e": "node tests/e2e/travel-smoke.mjs",
+    "test:e2e:core": "node tests/e2e/core-ledger-smoke.mjs",
     "typecheck": "tsc --noEmit",
     "icons": "node scripts/gen-icons.mjs",
     "pack:nas": "sh scripts/pack-nas.sh",

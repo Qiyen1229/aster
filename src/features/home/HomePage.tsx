@@ -29,8 +29,6 @@ import { TravelTimeline } from './TravelTimeline';
 import { useUnreadCount } from './RemindersSheet';
 import { GestureTour } from '../onboarding/GestureTour';
 import { refreshAsterData } from '@/services/refresh';
-import { openVoice } from '@/services/voice';
-import { useChat } from './aiChatStore';
 import { haptic } from '@/services/haptics';
 import { LedgerRow } from '../ledger/LedgerRow';
 
@@ -75,7 +73,7 @@ export default function HomePage() {
   }, []);
 
   // 下拉刷新（Pull-to-Refresh）：共用 hook
-  const { armed, refreshing, result, refresh, indicatorRef, bind: ptrBind } = usePullToRefresh(() => refreshAsterData(baseCurrency));
+  const { armed, refreshing, result, indicatorRef, bind: ptrBind } = usePullToRefresh(() => refreshAsterData(baseCurrency));
 
   const sel = fromDateKey(selected);
   const year = sel.getFullYear();
@@ -301,11 +299,6 @@ export default function HomePage() {
 
       {/* 收件匣：自動記帳的待確認項目，放在首頁隨時核對；旅遊模式下隱藏（旅程帳目走時間軸） */}
       {!travelProject && <Suspense fallback={null}><HomeInbox /></Suspense>}
-      {!desktop && <nav className="home-quick-actions" aria-label="首頁快捷操作">
-        <button type="button" className="touch-shortcut" onClick={() => { haptic('selection'); openVoice(); }}><Icon name="mic" size={19} />語音記帳</button>
-        <button type="button" className="touch-shortcut" onClick={() => { haptic('selection'); useChat.getState().setOpen(true); }}><Icon name="sparkles" size={19} />Cilo</button>
-        <button type="button" className="touch-shortcut" disabled={refreshing} onClick={() => void refresh()}><Icon name="repeat" size={19} />同步</button>
-      </nav>}
 
       {/* 快覽（今日可用、預算、淨資產…可在右上角自訂）；旅遊模式下隱藏一般日常快覽 */}
       {!travelProject && (

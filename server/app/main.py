@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api import admin, ai, auth, einvoice, health, inbox, notify, push, sync
+from app.service import metrics
 from app.api.cookies import CSRF_HEADER, csrf_accepts, csrf_binding, csrf_name, new_csrf_token, read_access, read_bearer_token, read_refresh, set_csrf_cookie
 from app.core.config import get_settings
 from app.core.logging import mask_email, setup_logging
@@ -164,6 +165,8 @@ def create_app() -> FastAPI:
         )
         if not has_auth_cookies and (read_bearer_token(request) is not None or is_bearer_auth_call):
             response = await call_next(request)
+            if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/health"):
+                metrics.record_request(request.method, request.url.path, response.status_code)
             response.headers.setdefault("X-Content-Type-Options", "nosniff")
             return response
         binding = csrf_binding(request)
@@ -175,6 +178,8 @@ def create_app() -> FastAPI:
                 set_csrf_cookie(response, request, new_csrf_token(binding))  # 順便發一個新的，前端重試就會過
                 return response
         response = await call_next(request)
+        if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/health"):
+            metrics.record_request(request.method, request.url.path, response.status_code)
         # 沒有 Token、或是舊版／別人的 Token（簽章不符）：發一個綁定目前使用者的新 Token（登入、登出的回應已自己設定過就不覆蓋）
         if not valid and csrf_name(request) + "=" not in "".join(response.headers.getlist("set-cookie")):
             set_csrf_cookie(response, request, new_csrf_token(binding))
@@ -195,6 +200,8 @@ def create_app() -> FastAPI:
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
         log.exception("未處理的錯誤 path=%s", request.url.path, exc_info=exc)
+        if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/health"):
+            metrics.record_request(request.method, request.url.path, 500, exc_type=type(exc).__name__)
         return JSONResponse(_hook_payload(request, {"detail": "伺服器發生錯誤，請稍後再試"}), status_code=500)
 
     for r in (health.router, auth.router, admin.router, sync.router, push.router, notify.router, einvoice.router, ai.router, inbox.router, inbox.hook_router):
