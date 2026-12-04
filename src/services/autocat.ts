@@ -17,6 +17,7 @@ export interface CategorySuggestion {
   tagIds: string[];
   source: 'rule' | 'memory';
   ruleId?: string;
+  categoryRuleId?: string;
   renameNote?: string;
 }
 
@@ -208,12 +209,13 @@ export async function suggestCategory(
     const category = r.categoryId ? await db.categories.get(r.categoryId) : undefined;
     const recalled = recallCategory(memory, memQuery, kind)
       ?? (merchantNorm.alias && merchantNorm.alias !== memQuery ? recallCategory(memory, merchantNorm.alias, kind) : undefined);
-    const fallbackCat = (category && category.kind === kind && !category.archived && !category.deletedAt ? category.id : '') || recalled || '';
+    const ruleCategory = category && category.kind === kind && !category.archived && !category.deletedAt ? category.id : undefined;
     return {
-      categoryId: fallbackCat,
+      categoryId: ruleCategory || recalled || '',
       tagIds: r.tagIds ?? [],
       source: 'rule',
       ruleId: r.id,
+      categoryRuleId: ruleCategory ? r.id : undefined,
       renameNote: r.renameNote?.trim() || undefined,
     };
   }

@@ -106,7 +106,10 @@ export function RulesHealthTab({ onEditRule }: { onEditRule: (draft: RuleDraft) 
           </span>
         </div>
         <div className="muted" style={{ fontSize: '0.8rem' }}>
-          自動入帳 {metrics.autoBookedCount} 筆 · 待確認 {metrics.reviewCount} 筆 · 總決策 {metrics.totalDecisions} 筆
+          自動入帳 {metrics.autoBookedCount} 筆 · 入帳後已修正 {metrics.autoCorrectedCount} 筆
+        </div>
+        <div className="muted" style={{ fontSize: '0.8rem' }}>
+          目前待確認 {metrics.reviewCount} 則 · 人工完成 {metrics.manualCompletedCount} 則
         </div>
       </div>
 

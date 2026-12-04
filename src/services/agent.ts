@@ -24,6 +24,7 @@ import { twFeeConfig } from './portfolio';
 import { computePosition } from '@/domain/invest/position';
 import { currencyInfo } from '@/domain/money';
 import { invalidateAutocat } from './autocat';
+import { completeInboxDecision, inboxLedgerRefs } from './decisionLog';
 import type { Transaction } from '@/db/types';
 import { opsOf, resolvePlan, type AgentData, type Op, type RawStep, type ResolvedStep } from '@/domain/agent/plan';
 import { addDays, todayKey } from '@/domain/period';
@@ -273,7 +274,7 @@ async function executePlan(steps: ResolvedStep[], summary: string, idempotencyKe
       for (const entry of op.entries) await reserveInboxSource(`inbox-${entry.item.id}`, inboxDraftShape(entry.drafts));
     }
   }
-  await db.transaction('rw', txTables(), async () => {
+  await db.transaction('rw', [...txTables(), db.auto_decisions], async () => {
     const receipt = (await db.meta.get(`agent.applied:${log.id}`))?.value as AgentOpLog | undefined;
     if (receipt) { log = receipt; return; }
     const snapshot = steps[0]?.snapshot;
@@ -539,6 +540,13 @@ async function executePlan(steps: ResolvedStep[], summary: string, idempotencyKe
           if (o.action === 'book') {
             if (matchesBlacklist(entry.item, useSettings.getState().inbox.blacklist ?? []) || entry.review || !entry.drafts.length || entry.dup?.level === 'strong') throw new Error('通知需要重新確認，請重新預覽');
             const result = await bookDrafts(entry.drafts, { sourceId: `inbox-${entry.item.id}`, travelProjectId: o.travelProjectId ?? '', updateLastAccount: false });
+            if (result.txIds.length || result.transferIds.length) {
+              await completeInboxDecision({
+                itemId: entry.item.id, source: entry.item.source, outcome: 'manual_booked',
+                ledgerRefs: inboxLedgerRefs(result.txIds, result.transferIds),
+                bookedRuleIds: entry.drafts.map((draft) => draft.appliedRuleIds ?? {}),
+              });
+            }
             for (const id of result.txIds) log.changes.push({ table: 'transactions', id, stamp: 0, undo: 'tx' });
             for (const id of result.transferIds) log.changes.push({ table: 'transfers', id, stamp: 0, undo: 'transfer' });
           }

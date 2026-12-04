@@ -156,6 +156,8 @@ export interface Settings {
 export interface InboxSettings {
   /** 金額看得懂的項目開啟 App 時直接記帳（否則全部放在收件匣等確認） */
   autoBook: boolean;
+  /** 允許收件匣在本機規則無法辨識時，自動送請 Cilo 解析或補分類。 */
+  aiAutoParse?: boolean;
   /** 自動入帳最低信心門檻：'high' 僅高信心、'medium' 中信心以上、'any' 全部（預設 'any' 相容舊設定） */
   autoBookMinConfidence?: 'high' | 'medium' | 'any';
   /** 判斷不出帳戶時記到這個帳戶 */
@@ -241,7 +243,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fire: { birthYear: 1995, retireAge: 55, endAge: 90, returnPct: 6, volPct: 15, inflationPct: 2, swrPct: 4, annualExpense: 0, annualSaving: 0, startAssets: 0 },
   tax: { netIncome: 0 },
   einvoice: { cardNo: '', verifyCode: '', defaultAccountId: '', autoSync: true },
-  inbox: { autoBook: false, defaultAccountId: '', cardMap: {}, forecast: true, whitelist: [], blacklist: [] },
+  inbox: { autoBook: false, aiAutoParse: false, defaultAccountId: '', cardMap: {}, forecast: true, whitelist: [], blacklist: [] },
   ai: { enabled: false, allowData: false, auto: false },
   insights: { anomaly: true, budgetWarn: true, dismissed: [], aiPrice: true },
   seenWhatsNew: '',

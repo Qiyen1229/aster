@@ -9,15 +9,17 @@ import { parseEntries } from '@/domain/nlp';
 import { totals } from '@/domain/ledger';
 import { findDuplicate, normalizeShop } from '@/domain/dedupe';
 import { bookDrafts, commitManualEntry, parseContext, resolveDraft, type ResolvedDraft } from '@/services/quickentry';
-import { bookInboxEntries, draftsFromItem, invalidateInboxReadOnly, loadInboxReadOnly, markDuplicates, matchesWhitelist, processInboxOnStartup, type InboxEntry, type InboxRaw } from '@/services/inbox';
+import { bookInboxEntries, confirmInboxEntry, draftsFromItem, invalidateInboxReadOnly, loadInbox, loadInboxReadOnly, markDuplicates, matchesWhitelist, mergePendingInboxPair, processInboxOnStartup, type InboxEntry, type InboxRaw } from '@/services/inbox';
 import { invalidateAutocat, saveRule, suggestAccount } from '@/services/autocat';
+import { computeHealthMetrics } from '@/services/decisionLog';
+import { listInboxHistory } from '@/services/inboxHistory';
 import { useSettings } from '@/stores/settings';
 import { DEFAULT_SETTINGS } from '@/db/repo/settings';
 
 const server = vi.hoisted(() => ({ items: [] as InboxRaw[], failAck: false, failBooking: false, shapes: new Map<number, string>(), acked: [] as number[] }));
 vi.mock('@/services/api', async (original) => ({
   ...await original<typeof import('@/services/api')>(),
-  api: vi.fn(async (path: string, opts?: { body?: { ids: number[]; id?: number; shape?: string[] } }) => {
+  api: vi.fn(async (path: string, opts?: { body?: { ids?: number[]; id?: number; shape?: string[]; merge_with_id?: number } }) => {
     if (path === '/inbox/items') return structuredClone(server.items);
     if (path === '/inbox/items/booking') {
       if (server.failBooking) throw new Error('來源登記離線');
@@ -26,9 +28,20 @@ vi.mock('@/services/api', async (original) => ({
       server.shapes.set(id, shape);
       return { message: '已登記' };
     }
+    if (path === '/inbox/items/pair-booking') {
+      if (server.failBooking) throw new Error('來源登記離線');
+      const { id, merge_with_id: otherId } = opts!.body!;
+      for (const [one, other] of [[id!, otherId!], [otherId!, id!]]) {
+        if (server.shapes.has(one) && server.shapes.get(one) !== `paired:${other}`) throw new Error('來源結構衝突');
+        server.shapes.set(one, `paired:${other}`);
+        const item = server.items.find((row) => row.id === one);
+        if (item) item.merge_with_id = other;
+      }
+      return { message: '已登記合併' };
+    }
     if (path === '/inbox/items/ack') {
       if (server.failAck) throw new Error('離線');
-      const ids = opts!.body!.ids.filter((id) => server.items.some((i) => i.id === id));
+      const ids = opts!.body!.ids!.filter((id) => server.items.some((i) => i.id === id));
       server.acked.push(...ids);
       server.items = server.items.filter((i) => !ids.includes(i.id));
       return { ids };
@@ -282,11 +295,86 @@ describe('v4.1.50 收件匣與規則', () => {
 
   it('不同商家同金額不自動合併，白名單不會清掉未核准項目', async () => {
     server.items = [raw(1, { merchant: '早餐店' }), raw(2, { source: 'notify', merchant: '電信費' }), raw(3, { card: '玉山銀行', text: '午餐 200' })];
-    useSettings.setState({ inbox: { ...DEFAULT_SETTINGS.inbox, whitelist: ['玉山銀行'] } });
+    useSettings.setState({ inbox: { ...DEFAULT_SETTINGS.inbox, whitelist: ['玉山銀行'], cardMap: { 玉山銀行: accountId } } });
     const r = await processInboxOnStartup();
     expect(r).toMatchObject({ booked: 1, merged: 0, pending: 2 });
     expect(server.acked).toEqual([3]);
     expect(findDuplicate({ date: '2026-11-18', amountMinor: 10000, currency: 'TWD', accountId, text: '早餐店' }, [{ id: 'x', date: '2026-11-18', amountMinor: 10000, currency: 'TWD', accountId, text: '電信費' }])?.level).toBe('weak');
+  });
+
+  it('同來源同金額但交易時間相差 45 秒，兩則都可入帳', async () => {
+    const purchase = { source: 'notify' as const, text: '於全聯消費 NT$45', merchant: '全聯', card: '甲銀行' };
+    server.items = [
+      raw(71, { ...purchase, event_at: '2026-11-18T02:00:00Z' }),
+      raw(72, { ...purchase, event_at: '2026-11-18T02:00:45Z' }),
+    ];
+    useSettings.setState({ inbox: { ...DEFAULT_SETTINGS.inbox, autoBook: true } });
+    expect(await processInboxOnStartup()).toMatchObject({ booked: 2, pending: 0 });
+    expect((await db.transactions.toArray()).map((row) => row.amountMinor)).toEqual([4500, 4500]);
+    expect((await db.accounts.get(accountId))?.balanceMinor).toBe(91_000);
+    expect(server.items).toEqual([]);
+  });
+
+  it.each([true, false])('付款帳戶只沿用上次時，autoBook=%s 仍需確認並可改用另一個帳戶', async (autoBook) => {
+    const chosen = await addAccount({ name: '乙銀行', type: 'bank', currency: 'TWD', icon: '', color: '', initialBalanceMinor: 50_000, includeInNetWorth: true, isLiability: false });
+    server.items = [raw(73, { source: 'notify', card: '未設定對應的卡', text: '全聯消費 NT$45', merchant: '全聯' })];
+    useSettings.setState({ inbox: { ...DEFAULT_SETTINGS.inbox, autoBook, whitelist: autoBook ? [] : ['未設定對應的卡'] } });
+    expect(await processInboxOnStartup()).toMatchObject({ booked: 0, pending: 1 });
+    expect(await db.transactions.count()).toBe(0);
+    expect((await db.accounts.get(accountId))?.balanceMinor).toBe(100_000);
+    expect((await db.accounts.get(chosen.id))?.balanceMinor).toBe(50_000);
+    expect(server.items.map((row) => row.id)).toEqual([73]);
+
+    const [entry] = await loadInbox();
+    expect(entry.drafts[0]).toMatchObject({ accountId, accountSource: 'default' });
+    entry.drafts[0].accountId = chosen.id;
+    const booked = await confirmInboxEntry(entry);
+    expect(booked).toMatchObject({ count: 1, clearedItemIds: [73] });
+    expect(await db.transactions.count()).toBe(1);
+    expect((await db.accounts.get(accountId))?.balanceMinor).toBe(100_000);
+    expect((await db.accounts.get(chosen.id))?.balanceMinor).toBe(45_500);
+    expect(server.items).toEqual([]);
+  });
+
+  it('合併兩則待處理通知，登記失敗保留原狀、重複點擊和清除重試只扣一次', async () => {
+    server.items = [
+      raw(81, { source: 'notify', amount: '320', text: '', merchant: '全聯', card: '甲銀行', event_at: '2026-11-18T02:10:11Z' }),
+      raw(82, { source: 'notify', text: '甲銀行：於全聯消費 NT$320', merchant: '全聯', card: '甲銀行', event_at: '2026-11-18T02:10:12Z' }),
+      raw(83, { text: '午餐 90' }),
+    ];
+    const pending = await loadInbox();
+    const first = pending.find((e) => e.item.id === 81)!;
+    const second = pending.find((e) => e.item.id === 82)!;
+    expect(second.dup).toMatchObject({ from: 'inbox', inboxId: 81, level: 'strong' });
+    server.failBooking = true;
+    await expect(mergePendingInboxPair(second, first)).rejects.toThrow('登記離線');
+    expect(await db.transactions.count()).toBe(0);
+    expect((await db.accounts.get(accountId))?.balanceMinor).toBe(100_000);
+    expect(server.items.map((row) => row.id)).toEqual([81, 82, 83]);
+
+    server.failBooking = false;
+    server.failAck = true;
+    const results = await Promise.all([mergePendingInboxPair(second, first), mergePendingInboxPair(second, first)]);
+    expect(results).toEqual([{ ackPending: true }, { ackPending: true }]);
+    expect(await db.transactions.count()).toBe(1);
+    expect(await db.transactions.get('inbox-81-0')).toMatchObject({ amountMinor: 32_000, ts: Date.parse('2026-11-18T02:10:11Z') });
+    expect((await db.accounts.get(accountId))?.balanceMinor).toBe(68_000);
+    expect(server.items.map((row) => row.id)).toEqual([81, 82, 83]);
+    expect(server.acked).toEqual([]);
+    expect(await computeHealthMetrics()).toMatchObject({ reviewCount: 1, manualCompletedCount: 1, skippedCount: 0 });
+
+    server.failAck = false;
+    const reloaded = await loadInbox();
+    const paired81 = reloaded.find((e) => e.item.id === 81)!;
+    const paired82 = reloaded.find((e) => e.item.id === 82)!;
+    expect(paired81.item.merge_with_id).toBe(82);
+    expect(await mergePendingInboxPair(paired81, paired82)).toEqual({ ackPending: false });
+    expect(await db.transactions.count()).toBe(1);
+    expect((await db.accounts.get(accountId))?.balanceMinor).toBe(68_000);
+    expect(server.acked).toEqual([81, 82]);
+    expect(server.items.map((row) => row.id)).toEqual([83]);
+    expect(await computeHealthMetrics()).toMatchObject({ reviewCount: 1, manualCompletedCount: 1, skippedCount: 0 });
+    expect(await listInboxHistory()).toMatchObject([{ kind: 'tx', row: { id: 'inbox-81-0' }, outcomes: ['merged'] }]);
   });
 
   it('失敗的自動入帳仍計入待確認', async () => {

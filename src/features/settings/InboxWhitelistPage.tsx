@@ -23,6 +23,7 @@ const snack = (text: string) => useUI.getState().showSnack({ text });
 export default function InboxWhitelistPage() {
   const navigate = useNavigate();
   const cfg = useSettings((s) => s.inbox);
+  const aiEnabled = useSettings((s) => s.ai.enabled);
   const set = useSettings((s) => s.set);
   const update = (patch: Partial<typeof cfg>) => set('inbox', { ...cfg, ...patch });
   const { list: accounts, map: accMap } = useAccounts();
@@ -112,13 +113,19 @@ export default function InboxWhitelistPage() {
           checked={cfg.autoBook}
           onChange={(v) => update({ autoBook: v })}
         />
+        <SwitchField
+          label="Cilo 自動解析收件匣"
+          sub={`${aiEnabled ? '' : '需先在 Cilo 設定啟用 Cilo。'}本機規則無法解析時，會將通知文字、商家及所需的帳戶與分類名稱送交 Cilo，並可能使用額度。手動解析由 Cilo 主開關控制。`}
+          checked={cfg.aiAutoParse === true}
+          onChange={(v) => update({ aiAutoParse: v })}
+        />
         <AccountField
           label="判斷不出帳戶時"
           value={cfg.defaultAccountId}
           onChange={(v) => update({ defaultAccountId: v })}
           accounts={accounts}
           allowEmpty
-          emptyLabel="上次記帳的帳戶"
+          emptyLabel="上次記帳的帳戶（需確認）"
           filter={(a) => a.type !== 'loan' && a.type !== 'brokerage'}
         />
         <div className="field" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8, paddingTop: 10, paddingBottom: 10 }}>

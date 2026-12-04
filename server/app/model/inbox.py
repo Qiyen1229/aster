@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.security import utcnow
@@ -33,10 +33,11 @@ class InboxBooking(Base):
     item_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
     shape: Mapped[str] = mapped_column(String(2000))
+    merge_with_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class InboxItem(Base):
-    """一則待記帳項目。App 確認記帳或略過後刪除；3 天沒處理自動清除。"""
+    """一則待記帳項目。App 確認記帳或略過後刪除；7 天沒處理自動清除。"""
 
     __tablename__ = "inbox_items"
     __table_args__ = {"sqlite_autoincrement": True}
@@ -56,6 +57,17 @@ class InboxItem(Base):
     source_event_id: Mapped[str | None] = mapped_column(String(128), nullable=True, default=None, index=True)
     event_at: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class InboxExpiry(Base):
+    """到期清除紀錄，只保留通知序號、帳戶歸屬與清除時間。"""
+
+    __tablename__ = "inbox_expiries"
+    __table_args__ = (Index("ix_inbox_expiries_user_time", "user_id", "purged_at"),)
+
+    item_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
+    purged_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class InboxDedupeKey(Base):

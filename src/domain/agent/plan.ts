@@ -12,7 +12,7 @@
  * （後面的步驟看得到前面步驟的結果），並以 show_view 步驟指定要在對話裡嵌入哪張檢視卡（財務自由、稅務、現金流、花費）。
  * 這幾個會動到帳戶的工具目前只支援主幣別帳戶（外幣需要匯率，請用記帳面板）。
  */
-import type { Account, Budget, Category, CategoryRule, Dividend, Durable, ExchangeRate, Goal, Installment, Project, RecurringRule, StockTrade, Transaction, Transfer, Wish } from '@/db/types';
+import type { Account, AppliedRuleIds, Budget, Category, CategoryRule, Dividend, Durable, ExchangeRate, Goal, Installment, Project, RecurringRule, StockTrade, Transaction, Transfer, Wish } from '@/db/types';
 import { computePosition } from '@/domain/invest/position';
 import { currencyInfo, convertMinor } from '@/domain/money';
 import { statAmount } from '@/domain/ledger';
@@ -33,10 +33,11 @@ export interface InboxDraftItem {
   accountSource: 'text' | 'rule' | 'memory' | 'default';
   dateGiven: boolean;
   raw: string;
+  appliedRuleIds?: AppliedRuleIds;
 }
 
 export interface InboxEntryItem {
-  item: { id: number; merchant: string; text: string };
+  item: { id: number; merchant: string; text: string; source?: string };
   review?: string | boolean;
   dup?: { level: string };
   drafts: InboxDraftItem[];

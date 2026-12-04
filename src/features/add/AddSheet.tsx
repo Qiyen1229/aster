@@ -682,7 +682,8 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
       void suggestCategory(text, kind, undefined, undefined, { hour }).then(async (sug) => {
         if (!alive || catTouched.current) return;
         let finalSug = sug && catMap.has(sug.categoryId) ? sug : null;
-        if (!finalSug || !finalSug.categoryId || finalSug.categoryId === 'exp-other_exp' || finalSug.categoryId === 'inc-other_inc') {
+        if ((!prefill?.inboxId || useSettings.getState().inbox.aiAutoParse)
+          && (!finalSug || !finalSug.categoryId || finalSug.categoryId === 'exp-other_exp' || finalSug.categoryId === 'inc-other_inc')) {
           const { aiCategorizeNotes } = await import('@/services/ai');
           const candidates = [...catMap.values()].filter((c) => c.kind === kind && !c.archived && !c.deletedAt && !c.system && c.name !== '其他');
           const res = await aiCategorizeNotes([text], candidates.map((c) => c.name), kind, hour);

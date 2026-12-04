@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/db/schema';
 import { buildDefaultCategories } from '@/db/seed/categories';
 import { addAccount } from '@/db/repo/accounts';
-import { addTransaction, deleteTransactions } from '@/db/repo/ledger';
+import { addTransaction, addTransfer, deleteTransactions } from '@/db/repo/ledger';
 import { DEFAULT_SETTINGS } from '@/db/repo/settings';
 import {
   createScopedRule,
@@ -26,7 +26,8 @@ import {
 } from '@/services/inbox';
 import { applyFixes } from '@/services/reconcile';
 import { importInvoices } from '@/services/einvoice';
-import { recordDecision } from '@/services/decisionLog';
+import { completeInboxDecision, computeHealthMetrics, recordDecision } from '@/services/decisionLog';
+import { listInboxHistory } from '@/services/inboxHistory';
 import { useSettings } from '@/stores/settings';
 import { useInboxCount } from '@/services/inboxCount';
 
@@ -101,6 +102,181 @@ describe('Wave 2A Service Integration', () => {
     useSettings.setState({
       lastAccountId: accId,
       inbox: { ...DEFAULT_SETTINGS.inbox, defaultAccountId: accId },
+    });
+  });
+
+  describe('規則試跑與正式自動入帳', () => {
+    it.each([
+      { label: '全域自動入帳', autoBook: true, action: 'auto_book', reason: '通過入帳檢查' },
+      { label: '關閉自動入帳', autoBook: false, action: 'review', reason: '未開啟自動入帳' },
+      { label: '白名單放行', autoBook: false, whitelist: ['範例發送者'], action: 'auto_book', reason: '符合白名單' },
+      { label: '只沿用上次帳戶', autoBook: true, fallback: true, action: 'review', reason: '無法判斷付款帳戶' },
+      { label: '信心門檻不足', autoBook: true, min: 'high', action: 'review', reason: '信心度未達' },
+      { label: '黑名單略過', autoBook: true, blacklist: ['範例商家'], action: 'skip', reason: '符合黑名單' },
+      { label: '缺少外幣匯率', autoBook: true, currency: 'USD', action: 'review', reason: '缺 USD→TWD 匯率' },
+      { label: '疑似與帳本重複', autoBook: true, duplicate: true, action: 'review', reason: '重複' },
+      { label: '尚未完成退款', autoBook: true, refund: true, action: 'review', reason: '退款處理中' },
+    ] as const)('$label 的試跑狀態、原因與正式結果相同', async (scenario) => {
+      useSettings.setState({
+        inbox: {
+          ...DEFAULT_SETTINGS.inbox,
+          autoBook: scenario.autoBook,
+          defaultAccountId: 'fallback' in scenario ? '' : accId,
+          whitelist: [...(scenario.whitelist ?? [])],
+          blacklist: [...(scenario.blacklist ?? [])],
+          autoBookMinConfidence: 'min' in scenario ? scenario.min : undefined,
+        },
+      });
+      const notice = raw(910, {
+        merchant: '範例商家',
+        text: 'refund' in scenario ? '範例商家退款處理中，金額 NT$ 45' : '於範例商家消費 NT$ 45',
+        card: '範例發送者',
+        ...('currency' in scenario ? { currency: scenario.currency, amount: '45', text: '於範例商家消費' } : {}),
+      });
+      if ('duplicate' in scenario) {
+        await addTransaction({
+          type: 'expense', accountId: accId, categoryId: 'exp-other_exp', amountMinor: 4500, currency: 'TWD',
+          date: notice.occurred, ts: Date.parse(notice.created_at), note: '範例商家', merchant: '範例商家',
+        });
+      }
+      mock.items = [notice];
+      const beforeCount = await db.transactions.count();
+      const beforeBalance = (await db.accounts.get(accId))!.balanceMinor;
+      const preview = await previewAutoBook(notice.text, notice.card, notice.merchant, notice);
+      expect(preview.disposition.action).toBe(scenario.action);
+      expect(preview.disposition.reason).toContain(scenario.reason);
+      expect(await db.auto_decisions.count()).toBe(0);
+      expect(await db.transactions.count()).toBe(beforeCount);
+      expect((await db.accounts.get(accId))!.balanceMinor).toBe(beforeBalance);
+      expect(mock.items.map((item) => item.id)).toEqual([notice.id]);
+
+      const count = scenario.action === 'auto_book' ? 1 : 0;
+      expect(await processInboxOnStartup()).toMatchObject({ booked: count, pending: scenario.action === 'review' ? 1 : 0 });
+      expect(await db.transactions.count()).toBe(beforeCount + count);
+      expect((await db.accounts.get(accId))!.balanceMinor).toBe(beforeBalance - count * 4500);
+      expect(mock.items.map((item) => item.id)).toEqual(scenario.action === 'review' ? [notice.id] : []);
+      const decision = await db.auto_decisions.where('inboxItemId').equals(String(notice.id)).first();
+      expect(decision?.inboxDisposition).toEqual(preview.disposition);
+    });
+
+    it('分類、帳戶、備註與標籤按實際輸出歸因，而非整體最高順位', async () => {
+      const merchantRule = await saveRule({
+        keyword: '星巴克', kind: 'expense', match: 'contains', categoryId: 'exp-food-drink',
+        renameNote: '咖啡', tagIds: ['coffee-tag'], priority: 100, enabled: true,
+      });
+      const paymentRule = await saveRule({
+        keyword: '信用卡 A', kind: 'expense', match: 'contains', categoryId: '',
+        accountId: cardAccId, priority: 10, enabled: true,
+      });
+      useSettings.setState({ inbox: { ...DEFAULT_SETTINGS.inbox, autoBook: true } });
+      const notice = raw(911, { text: '於 星巴克 消費 NT$ 45', merchant: '星巴克', card: '信用卡 A' });
+      mock.items = [notice];
+      const preview = await previewAutoBook(notice.text, notice.card, notice.merchant, notice);
+      const fields = { category: merchantRule.id, account: paymentRule.id, note: merchantRule.id, tags: merchantRule.id };
+      expect(preview.disposition.action).toBe('auto_book');
+      expect(preview.drafts[0]).toMatchObject({ appliedRuleIds: fields, accountId: cardAccId, note: '咖啡', tagIds: ['coffee-tag'] });
+      expect(await processInboxOnStartup()).toMatchObject({ booked: 1, pending: 0 });
+      expect(await db.transactions.get('inbox-911-0')).toMatchObject({
+        accountId: cardAccId, amountMinor: 4500, categoryId: 'exp-food-drink', note: '咖啡', tagIds: ['coffee-tag'],
+      });
+      expect(await db.auto_decisions.where('inboxItemId').equals('911').first()).toMatchObject({
+        outcome: 'auto_booked', inboxDisposition: preview.disposition, matchedRuleId: merchantRule.id,
+        matchedAccountRuleId: paymentRule.id, appliedRuleIds: [fields], bookedRuleIds: [fields],
+      });
+      expect((await db.accounts.get(cardAccId))?.balanceMinor).toBe(-4500);
+      expect(mock.items).toEqual([]);
+    });
+
+    it('人工改帳戶時保留原規則用於回饋，已入帳欄位只記仍採用的規則', async () => {
+      const accountRule = await saveRule({
+        keyword: '範例商家', kind: 'expense', match: 'contains', categoryId: '', accountId: cardAccId,
+        priority: 10, enabled: true,
+      });
+      mock.items = [raw(912, { text: '於範例商家消費 NT$ 45', merchant: '範例商家' })];
+      const [entry] = await loadInbox();
+      entry.drafts[0].accountId = accId;
+      await confirmInboxEntry(entry, { editedFields: [{ field: 'account', beforeValue: cardAccId, afterValue: accId }] });
+      expect(await db.auto_decisions.get(entry.decisionId!)).toMatchObject({
+        appliedRuleIds: [{ account: accountRule.id }], bookedRuleIds: [{}],
+      });
+      expect((await db.feedback_signals.toArray())[0]).toMatchObject({ field: 'account', ruleId: accountRule.id });
+      expect((await db.accounts.get(cardAccId))?.balanceMinor).toBe(0);
+      expect((await db.accounts.get(accId))?.balanceMinor).toBe(95_500);
+      expect(mock.items).toEqual([]);
+    });
+
+    it('試跑也會比對其他待處理通知，保留第二則等待確認', async () => {
+      useSettings.setState({ inbox: { ...useSettings.getState().inbox, autoBook: true } });
+      const first = raw(913, { source: 'applepay', amount: '45', merchant: '星巴克' });
+      const second = raw(914, { text: '於 星巴克 消費 NT$ 45', merchant: '星巴克' });
+      mock.items = [second, first];
+      const preview = await previewAutoBook(second.text, second.card, second.merchant, second);
+      expect(preview.dup).toMatchObject({ from: 'inbox', inboxId: 913 });
+      expect(preview.disposition).toMatchObject({ action: 'review', reason: expect.stringContaining('重複') });
+      expect(await processInboxOnStartup()).toMatchObject({ booked: 1, pending: 1 });
+      expect((await db.transactions.toArray()).map((tx) => tx.id)).toEqual(['inbox-913-0']);
+      expect((await db.accounts.get(accId))?.balanceMinor).toBe(95_500);
+      expect(mock.items.map((item) => item.id)).toEqual([914]);
+      expect((await db.auto_decisions.where('inboxItemId').equals('914').first())?.inboxDisposition).toEqual(preview.disposition);
+    });
+
+    it('第三則格式異常以同一份歷史判斷，試跑不更新正式紀錄', async () => {
+      const notice = raw(917, { text: '中國信託通知：您有一筆扣款交易，請查看明細' });
+      mock.items = [
+        raw(915, { text: '中國信託通知：您有一筆消費交易，請查看明細' }),
+        raw(916, { text: '中國信託通知：您有一筆刷卡交易，請查看明細' }),
+        notice,
+      ];
+      const preview = await previewAutoBook(notice.text, '', '', notice);
+      expect(preview.disposition).toMatchObject({ action: 'review', reason: expect.stringContaining('格式可能有變動') });
+      expect(await db.meta.get('inbox.templateHistory')).toBeUndefined();
+      expect(await processInboxOnStartup()).toMatchObject({ booked: 0, pending: 3 });
+      expect((await db.auto_decisions.where('inboxItemId').equals('917').first())?.inboxDisposition).toEqual(preview.disposition);
+      expect((await db.meta.get('inbox.templateHistory'))?.value).toHaveLength(3);
+    });
+
+    it('只改備註的規則不會被記為分類來源', async () => {
+      const rule = await saveRule({
+        keyword: '範例商家', kind: 'expense', match: 'contains', categoryId: '',
+        renameNote: '固定備註', priority: 10, enabled: true,
+      });
+      useSettings.setState({ inbox: { ...useSettings.getState().inbox, autoBook: true } });
+      const notice = raw(918, { text: '於範例商家消費 NT$ 45', merchant: '範例商家' });
+      mock.items = [notice];
+      const preview = await previewAutoBook(notice.text, '', notice.merchant, notice);
+      expect(preview.drafts[0].appliedRuleIds).toEqual({ note: rule.id });
+      expect(await processInboxOnStartup()).toMatchObject({ booked: 1, pending: 0 });
+      const decision = await db.auto_decisions.where('inboxItemId').equals('918').first();
+      expect(decision?.matchedRuleId).toBeUndefined();
+      expect(decision?.bookedRuleIds).toEqual([{ note: rule.id }]);
+    });
+
+    it('同一則通知有多筆草稿時，第二筆的修正只回饋給第二筆的規則', async () => {
+      const breakfast = await saveRule({
+        keyword: '早餐', kind: 'expense', match: 'contains', categoryId: 'exp-food-breakfast',
+        minAmount: 50, maxAmount: 50, priority: 10, enabled: true,
+      });
+      const lunch = await saveRule({
+        keyword: '午餐', kind: 'expense', match: 'contains', categoryId: 'exp-food-lunch',
+        minAmount: 75, maxAmount: 75, priority: 10, enabled: true,
+      });
+      const notice = raw(919, { source: 'siri', text: '早餐 50 午餐 75' });
+      mock.items = [notice];
+      const preview = await previewAutoBook(notice.text, '', '', notice);
+      expect(preview.drafts.map((d) => d.appliedRuleIds)).toEqual([{ category: breakfast.id }, { category: lunch.id }]);
+      const [entry] = await loadInbox();
+      entry.drafts[1].categoryId = 'exp-food-drink';
+      await confirmInboxEntry(entry, {
+        editedFields: [{ field: 'category', draftIndex: 1, beforeValue: 'exp-food-lunch', afterValue: 'exp-food-drink' }],
+      });
+      expect(await db.auto_decisions.get(entry.decisionId!)).toMatchObject({
+        appliedRuleIds: [{ category: breakfast.id }, { category: lunch.id }],
+        bookedRuleIds: [{ category: breakfast.id }, {}],
+      });
+      expect((await db.feedback_signals.toArray())[0]).toMatchObject({ field: 'category', ruleId: lunch.id });
+      expect(await db.transactions.count()).toBe(2);
+      expect((await db.accounts.get(accId))?.balanceMinor).toBe(87_500);
+      expect(mock.items).toEqual([]);
     });
   });
 
@@ -360,6 +536,43 @@ describe('Wave 2A Service Integration', () => {
       await mergeDuplicate(dupEntries[0]);
       const s3 = await db.feedback_signals.where('decisionId').equals(dupEntries[0].decisionId!).toArray();
       expect(s3.some((s) => s.signalType === 'merge_duplicate')).toBe(true);
+      expect(await listInboxHistory()).toMatchObject([{ kind: 'tx', row: { id: existingTx.id }, outcomes: ['merged'] }]);
+      expect(await computeHealthMetrics()).toMatchObject({ reviewCount: 0, manualCompletedCount: 1, autoCorrectedCount: 0 });
+    });
+
+    it('入帳紀錄包含手動、自動與轉帳，保留每筆使用的規則且不重複顯示手續費', async () => {
+      const manual = raw(511, { text: '萊爾富消費 NT$70', merchant: '萊爾富' });
+      const auto = raw(512, { text: '星巴克消費 NT$150', merchant: '星巴克' });
+      const rule = await saveRule({ keyword: '星巴克', kind: 'expense', match: 'contains', categoryId: 'exp-food', enabled: true, priority: 20 });
+      mock.items = [manual];
+      const [entry] = await loadInbox();
+      await confirmInboxEntry(entry);
+
+      mock.items = [auto];
+      useSettings.setState({ inbox: { ...useSettings.getState().inbox, autoBook: true } });
+      await processInboxOnStartup();
+      const transfer = await addTransfer({
+        id: 'inbox-513-0', fromAccountId: accId, toAccountId: cardAccId,
+        fromAmountMinor: 10000, toAmountMinor: 10000, feeMinor: 1500,
+        date: '2026-11-20', ts: Date.now(), note: '信用卡還款',
+      });
+      await completeInboxDecision({ itemId: 513, outcome: 'manual_booked', ledgerRefs: [{ kind: 'transfer', id: transfer.id }] });
+      expect(mock.items).toEqual([]);
+      expect(await db.transactions.count()).toBe(3);
+      expect(await db.transfers.count()).toBe(1);
+      const history = await listInboxHistory();
+      expect(history).toHaveLength(3);
+      expect(history).toEqual(expect.arrayContaining([
+        expect.objectContaining({ kind: 'tx', row: expect.objectContaining({ id: 'inbox-511-0' }), outcomes: ['manual_booked'] }),
+        expect.objectContaining({
+          kind: 'tx', row: expect.objectContaining({ id: 'inbox-512-0' }), outcomes: ['auto_booked'],
+          details: [expect.objectContaining({
+            appliedRules: { category: rule.id },
+            decision: expect.objectContaining({ inboxDisposition: expect.objectContaining({ action: 'auto_book' }) }),
+          })],
+        }),
+        expect.objectContaining({ kind: 'transfer', row: expect.objectContaining({ id: 'inbox-513-0' }), outcomes: ['manual_booked'] }),
+      ]));
     });
   });
 
@@ -540,14 +753,16 @@ describe('Wave 2A Service Integration', () => {
         categoryId: 'exp-food-snack',
         source: 'ctbc',
       });
+      useSettings.setState({ inbox: { ...useSettings.getState().inbox, autoBook: true } });
       mock.items = [
         raw(704, { text: '【中國信託】消費通知：於 全聯 消費 NT$ 220' }),
       ];
       const e4 = await loadInbox();
       expect(e4[0].review).toBeUndefined();
       expect(e4[0].shadowMatch).toBeTruthy();
-      const autoRes = await bookInboxEntries(e4, { auto: true });
-      expect(autoRes.txIds).toHaveLength(1);
+      const trial = await previewAutoBook(mock.items[0].text, '', '', mock.items[0]);
+      expect(trial.disposition.action).toBe('auto_book');
+      expect(await processInboxOnStartup()).toMatchObject({ booked: 1, pending: 0 });
     });
   });
 });

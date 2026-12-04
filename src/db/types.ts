@@ -539,8 +539,25 @@ export interface AppErrorLog {
 
 export type ConfidenceLevel = 'high' | 'medium' | 'low';
 
+export type RuleField = 'category' | 'account' | 'note' | 'tags';
+export type AppliedRuleIds = Partial<Record<RuleField, string>>;
+
+export interface InboxDisposition {
+  action: 'auto_book' | 'review' | 'skip';
+  reason: string;
+}
+
+export type InboxBookingOutcome = 'auto_booked' | 'manual_booked' | 'merged';
+export interface InboxLedgerRef {
+  kind: 'tx' | 'transfer';
+  id: string;
+  /** 自動入帳時的欄位摘要，用於辨識修改與撤銷。 */
+  bookedValues?: string;
+}
+
 export type AutoDecisionOutcome =
-  | 'auto_booked'
+  | InboxBookingOutcome
+  | 'merged_secondary'
   | 'review'
   | 'skipped_non_tx'
   | 'skipped_duplicate'
@@ -572,6 +589,13 @@ export interface AutoDecision {
   snippet: string;
   matchedRuleId?: string;
   matchedAccountRuleId?: string;
+  /** 依草稿順序記下各欄位來源。已入帳版本可再包含人工覆寫。 */
+  appliedRuleIds?: AppliedRuleIds[];
+  bookedRuleIds?: AppliedRuleIds[];
+  inboxDisposition?: InboxDisposition;
+  completedAt?: number;
+  ledgerRefs?: InboxLedgerRef[];
+  duplicateSuggested?: boolean;
   confidence?: number;
   confidenceLevel?: ConfidenceLevel;
   candidates?: AutoDecisionCandidate[];

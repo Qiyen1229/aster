@@ -11,7 +11,7 @@
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 import { api, getApiOrigin } from './api';
-import { useInboxCount } from './inboxCount';
+import { INBOX_PENDING_SNAPSHOT, useInboxCount, type InboxPendingSnapshot } from './inboxCount';
 import { extractDate, findAccounts, findAmounts, matchCategory, parseEntries, shortDate, toHalfWidth, type DraftEntry } from '@/domain/nlp';
 import { detectCurrency } from '@/domain/nlp-amount';
 import { findDuplicate, normalizeShopWithAliases, type DupCandidate, type FindDupOptions } from '@/domain/dedupe';
@@ -20,16 +20,17 @@ import { formatMoney, toMinor } from '@/domain/money';
 import { addDays, toDateKey, todayKey } from '@/domain/period';
 import { detectTemplateDrift, isFutureScheduledIncome, isNonCompletedRefund, parseSourceTemplate, SOURCE_TEMPLATES, TEMPLATE_VERSION, type ParsedSourceTx, type SourceId, type TemplateParseRecord } from '@/domain/sourceTemplates';
 import { db } from '@/db/schema';
-import type { AutoDecisionCandidate, ConfidenceLevel, FeedbackField } from '@/db/types';
+import type { AutoDecisionCandidate, ConfidenceLevel, FeedbackField, InboxDisposition, RuleField, Transaction } from '@/db/types';
+import type { InboxSettings } from '@/db/repo/settings';
 import { useSettings } from '@/stores/settings';
 import { notifyUser } from './notify';
 import { AUTH_ENABLED, useAuth } from '@/stores/auth';
-import { evaluateDraftContext, suggestAccount, learnImplicitMapping } from './autocat';
-import { attachDecisionToTx, recordDecision, recordFeedback, recordRuleExposure } from './decisionLog';
+import { evaluateDraftContext, learnImplicitMapping } from './autocat';
+import { completeInboxDecision, inboxLedgerRefs, recordDecision, recordFeedback, recordRuleExposure } from './decisionLog';
 import { getRate } from './fx';
 import { addTransaction } from '@/db/repo/ledger';
 import { settleDebt } from '@/db/repo/plan';
-import { bookDrafts, fallbackAccount, parseContext, resolveDraft, type ResolvedDraft } from './quickentry';
+import { bookDrafts, fallbackAccount, parseContext, resolveDraft, travelDraftDefaults, type ResolvedDraft } from './quickentry';
 
 export interface InboxRaw {
   id: number;
@@ -43,6 +44,8 @@ export interface InboxRaw {
   source_event_id?: string | null;
   event_at?: string | null;
   created_at: string;
+  expires_at?: string | null;
+  merge_with_id?: number | null;
 }
 
 /** 這則可能和已有的帳目、或收件匣裡的另一則是同一次消費 */
@@ -114,6 +117,24 @@ export interface InboxEntry {
   };
   /** 來源模板飄移警告 */
   driftWarning?: string;
+  noticeVerdict?: NoticeVerdict;
+  merchantAlias?: string;
+}
+
+/** 手動指定的收件匣預設帳戶是明確授權，沿用一般記帳的帳戶則需要確認。 */
+export function needsInboxAccountConfirmation(
+  drafts: ResolvedDraft[], defaultAccountId = useSettings.getState().inbox.defaultAccountId,
+): boolean {
+  return drafts.some((d) => !d.accountId || (d.accountSource === 'default' && d.accountId !== defaultAccountId));
+}
+
+function withDraftAccount(
+  draft: ResolvedDraft, accountId: string, accountSource: ResolvedDraft['accountSource'], ruleId?: string,
+): ResolvedDraft {
+  const appliedRuleIds = { ...draft.appliedRuleIds };
+  if (ruleId) appliedRuleIds.account = ruleId;
+  else delete appliedRuleIds.account;
+  return { ...draft, accountId, accountSource, appliedRuleIds };
 }
 
 /** LINE 裡視為「官方帳號」的發送者：只有這些名稱出現在訊息裡、且像交易通知，才當作消費通知 */
@@ -181,7 +202,7 @@ export function isOfficialLineActionNotice(text: string): boolean {
   return isOfficialLineSender(parsed.sender) && TXN_WORDS.test(parsed.body);
 }
 
-export type NoticeVerdict = { trust: 'ok' } | { trust: 'review'; reason: string } | { trust: 'drop' };
+export type NoticeVerdict = { trust: 'ok' } | { trust: 'review' | 'drop'; reason: string };
 
 function matchesList(it: Pick<InboxRaw, 'text' | 'merchant'> & { card?: string }, list: string[]): boolean {
   if (!list.length) return false;
@@ -253,7 +274,7 @@ export function isConditionalPromoNotice(text: string): boolean {
  * 不是官方的 LINE 訊息：看不出金額的直接丟掉（聊天雜訊）；剛好有金額的留在收件匣等確認，不自動入帳。
  */
 export function judgeNotice(it: Pick<InboxRaw, 'source' | 'card' | 'text' | 'merchant'>, hasDrafts: boolean, whitelist: string[] = [], blacklist: string[] = []): NoticeVerdict {
-  if (matchesBlacklist(it, blacklist)) return { trust: 'drop' };
+  if (matchesBlacklist(it, blacklist)) return { trust: 'drop', reason: '通知符合黑名單' };
   if (!hasDrafts && it.source === 'applepay') {
     return { trust: 'review', reason: 'Apple Pay 通知未含金額，請點「手動記」或「編輯」補填金額' };
   }
@@ -266,7 +287,8 @@ export function judgeNotice(it: Pick<InboxRaw, 'source' | 'card' | 'text' | 'mer
   if (!hasDrafts && isOfficialLineActionNotice(it.text ?? '')) {
     return { trust: 'review', reason: '官方帳號通知未含金額（例如 LINE 卡片只顯示「你有一筆入帳」），請點「手動記」補填金額' };
   }
-  return hasDrafts ? { trust: 'review', reason: '這是 LINE 聊天訊息（不是官方帳號的消費通知），確認真的是消費再記' } : { trust: 'drop' };
+  return hasDrafts ? { trust: 'review', reason: '這是 LINE 聊天訊息（不是官方帳號的消費通知），確認真的是消費再記' }
+    : { trust: 'drop', reason: 'LINE 聊天訊息沒有可辨識的交易金額' };
 }
 
 export interface InboxToken { id: number; name: string; hint: string; created_at: string; last_used_at: string | null; use_count?: number }
@@ -446,27 +468,41 @@ export const removeEmailForward = async (): Promise<void> => {
 const SYNC_AT_KEY = 'inbox.lastSyncAt';
 const SYNC_ERR_KEY = 'inbox.lastError';
 
-export async function getInboxSyncState(): Promise<{ lastSyncAt: number | null; lastError: string | null }> {
-  const [at, err] = await Promise.all([
+export async function getInboxSyncState(): Promise<{ lastSyncAt: number | null; lastError: string | null; expiredCount: number | null }> {
+  const [at, err, snapshot] = await Promise.all([
     db.meta.get(SYNC_AT_KEY).catch(() => undefined),
     db.meta.get(SYNC_ERR_KEY).catch(() => undefined),
+    db.meta.get(INBOX_PENDING_SNAPSHOT).catch(() => undefined),
   ]);
   return {
     lastSyncAt: typeof at?.value === 'number' ? at.value : null,
     lastError: typeof err?.value === 'string' && err.value ? err.value : null,
+    expiredCount: (snapshot?.value as InboxPendingSnapshot | undefined)?.expiredCount ?? null,
   };
 }
 
 export async function fetchInbox(): Promise<InboxRaw[]> {
+  const database = db;
   try {
-    const list = await api<InboxRaw[]>('/inbox/items');
+    let expiredCount: number | null = null;
+    const list = await api<InboxRaw[]>('/inbox/items', {
+      onResponseHeaders: (headers) => {
+        const raw = headers.get('X-Inbox-Expired-Count');
+        if (raw !== null && /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw))) expiredCount = Number(raw);
+      },
+    });
+    if (database !== db) return [];
     useInboxCount.getState().set(list.length);
-    await db.meta.put({ key: SYNC_AT_KEY, value: Date.now() }).catch(() => undefined);
-    await db.meta.delete(SYNC_ERR_KEY).catch(() => undefined);
+    const checkedAt = Date.now();
+    const snapshot: InboxPendingSnapshot = { ids: list.map((item) => item.id), expiredCount, checkedAt };
+    await database.meta.bulkPut([
+      { key: SYNC_AT_KEY, value: checkedAt }, { key: INBOX_PENDING_SNAPSHOT, value: snapshot },
+    ]).catch(() => undefined);
+    await database.meta.delete(SYNC_ERR_KEY).catch(() => undefined);
     return list;
   } catch (err) {
     const msg = (err as Error)?.message || '收件匣載入失敗';
-    await db.meta.put({ key: SYNC_ERR_KEY, value: msg }).catch(() => undefined);
+    if (database === db) await database.meta.put({ key: SYNC_ERR_KEY, value: msg }).catch(() => undefined);
     throw err;
   }
 }
@@ -476,13 +512,21 @@ export async function ackInbox(ids: number[]): Promise<number[]> {
   const uniqueIds = [...new Set(ids)];
   if (!uniqueIds.length) return [];
   const ackedIds: number[] = [];
+  const database = db;
   for (let i = 0; i < uniqueIds.length; i += 200) {
     const chunk = uniqueIds.slice(i, i + 200);
     try {
       const r = await api<{ ids: number[] }>('/inbox/items/ack', { method: 'POST', body: { ids: chunk } });
       ackedIds.push(...r.ids);
-      const s = useInboxCount.getState();
-      s.set(Math.max(0, s.n - r.ids.length));
+      if (db === database) {
+        const confirmed = new Set(chunk);
+        await database.meta.where('key').equals(INBOX_PENDING_SNAPSHOT).modify((row) => {
+          const snapshot = row.value as InboxPendingSnapshot;
+          row.value = { ...snapshot, ids: snapshot.ids.filter((id) => !confirmed.has(id)) };
+        }).catch(() => undefined);
+        const s = useInboxCount.getState();
+        s.set(Math.max(0, s.n - r.ids.length));
+      }
     } catch (err) {
       if (ackedIds.length) invalidateInboxReadOnly();
       const e = new Error((err as Error)?.message || '清除通知失敗') as Error & { ackedIds?: number[] };
@@ -492,6 +536,19 @@ export async function ackInbox(ids: number[]): Promise<number[]> {
   }
   invalidateInboxReadOnly();
   return ackedIds;
+}
+
+const HOUR_MS = 3_600_000;
+
+export function inboxExpiresAt(item: Pick<InboxRaw, 'created_at' | 'expires_at'>): number | undefined {
+  const raw = item.expires_at || item.created_at;
+  const ms = Date.parse(/[zZ]|[+-]\d{2}:?\d{2}$/.test(raw) ? raw : `${raw}Z`);
+  if (!Number.isFinite(ms)) return;
+  return item.expires_at ? ms : ms + 7 * 24 * HOUR_MS;
+}
+
+export function inboxExpiresSoon(now: number, expiry?: number): boolean {
+  return expiry !== undefined && expiry >= now && expiry - now <= 24 * HOUR_MS;
 }
 
 /** 通知／簡訊／Email 裡的商店名稱：「商店:全聯」「特店名稱：Uber」「於 全家 消費」「在 7-ELEVEN 付款」 */
@@ -832,26 +889,19 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
             ?? matchCategory(cleanMerchant, ctx.categories, dKind, eventHour)?.category.id
           : undefined)
       : d.categoryId;
-    // 使用者在自動分類規則明確「指定帳戶」時，優先於通知文字／卡片推測
-    const ruleAcc = d.kind !== 'transfer' && (matchText || effectiveCard)
-      ? await suggestAccount(matchText, dKind, d.amount, memoryText, autocatCtx).catch(() => undefined)
-      : undefined;
-    const explicitRuleAcc = ruleAcc?.source === 'rule' && ctx.accounts.some((a) => a.id === ruleAcc.accountId) ? ruleAcc.accountId : undefined;
-    const preferredAcc = explicitRuleAcc ?? targetAcc;
-    const r = await resolveDraft({ ...d, currency: d.currency ?? itemCurrency, categoryId: cleanCategoryId, accountId: preferredAcc }, base, matchText, memoryText, autocatCtx);
-    out.push(
-      explicitRuleAcc
-        ? { ...r, accountId: explicitRuleAcc, accountSource: 'rule', ruleIds: [...new Set([...(r.ruleIds ?? []), ...(ruleAcc?.ruleId ? [ruleAcc.ruleId] : [])])] }
-        : targetAcc && r.accountSource !== 'memory'
-          ? { ...r, accountId: targetAcc, accountSource: 'text' }
-          : r,
-    );
+    const r = await resolveDraft({ ...d, currency: d.currency ?? itemCurrency, categoryId: cleanCategoryId, accountId: targetAcc }, base, matchText, memoryText, autocatCtx);
+    // 自己帳戶間的轉帳沿用通知已辨識的轉出帳戶。
+    if (d.kind === 'transfer' && targetAcc && r.accountSource !== 'memory') {
+      out.push(withDraftAccount(r, targetAcc, 'text'));
+    } else {
+      out.push(r);
+    }
   }
   // 規則與商家詞庫都判不出（落入「其他」）時，若已啟用 Cilo 則免費請 AI 依名稱＋餐別時段補上精準分類
   const unresolved = out
     .map((d, idx) => ({ d, idx }))
     .filter(({ d }) => d.kind !== 'transfer' && d.categorySource === 'default' && (d.categoryId === 'exp-other_exp' || d.categoryId === 'inc-other_inc') && d.note.trim().length >= 2);
-  if (unresolved.length) {
+  if (unresolved.length && useSettings.getState().inbox.aiAutoParse) {
     const aiMod = await import('./ai');
     if (aiMod.aiEnabledLocally?.() && aiMod.aiCategorizeNotes) {
       for (const kind of ['expense', 'income'] as const) {
@@ -873,7 +923,13 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
 
 const RETRY_WINDOW_MS = 120_000;
 
-function itemEventMs(it: Pick<InboxRaw, 'event_at' | 'occurred' | 'created_at'>): number | undefined {
+function explicitEventMs(raw: string | null | undefined): number | undefined {
+  if (!raw || !/\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw)) return;
+  const time = Date.parse(raw);
+  return Number.isFinite(time) ? time : undefined;
+}
+
+export function itemEventMs(it: Pick<InboxRaw, 'event_at' | 'occurred' | 'created_at'>): number | undefined {
   const raw = (it.event_at && /\d:\d/.test(it.event_at) ? it.event_at : undefined)
     || (it.occurred && /\d:\d/.test(it.occurred) ? it.occurred : undefined)
     || it.created_at
@@ -884,6 +940,19 @@ function itemEventMs(it: Pick<InboxRaw, 'event_at' | 'occurred' | 'created_at'>)
   const iso = /[zZ]|[+-]\d\d:?\d\d$/.test(normalized) || !normalized.includes(':') ? normalized : `${normalized.replace(' ', 'T')}Z`;
   const t = new Date(iso).getTime();
   return Number.isNaN(t) ? undefined : t;
+}
+
+/** 保留通知發生的時間，若帳務日期不同則只借用時分秒。 */
+function alignedInboxTimestamp(item: InboxRaw, date: string): number | undefined {
+  const eventAt = itemEventMs(item);
+  if (eventAt === undefined) return;
+  const event = new Date(eventAt);
+  const eventDate = toDateKey(event);
+  if (date === eventDate) return eventAt;
+  if (Math.abs(Date.parse(date) - Date.parse(eventDate)) > 86_400_000) return;
+  const [year, month, day] = date.split('-').map(Number);
+  const aligned = new Date(year, month - 1, day, event.getHours(), event.getMinutes(), event.getSeconds(), event.getMilliseconds()).getTime();
+  return Number.isFinite(aligned) ? aligned : undefined;
 }
 
 /**
@@ -907,7 +976,7 @@ export async function markDuplicates(entries: InboxEntry[], today = todayKey()):
         currency: cur,
         accountId: d.accountId,
         text: `${e.item.merchant} ${d.note}`,
-        source: e.item.source,
+        source: effectiveChannelSource(e.item),
         eventAt: itemEventMs(e.item),
         sourceEventId: e.item.source_event_id ?? undefined,
       },
@@ -951,8 +1020,11 @@ export async function markDuplicates(entries: InboxEntry[], today = todayKey()):
     // 收件匣內：排除同來源且超過短重試視窗的項目（除非 source_event_id 相同）
     const earlier = ordered.slice(0, i).filter((o) => {
       if (o.drafts[0].kind !== e.drafts[0].kind) return false;
-      if (o.item.source !== e.item.source) return true;
+      if (effectiveChannelSource(o.item) !== p.source) return true;
       if (e.item.source_event_id && o.item.source_event_id && e.item.source_event_id === o.item.source_event_id) return true;
+      const noticeAt = explicitEventMs(e.item.event_at);
+      const earlierAt = explicitEventMs(o.item.event_at);
+      if (noticeAt !== undefined && earlierAt !== undefined && noticeAt !== earlierAt) return false;
       const oAt = itemEventMs(o.item);
       return p.eventAt !== undefined && oAt !== undefined && Math.abs(p.eventAt - oAt) <= RETRY_WINDOW_MS;
     }).map((o) => {
@@ -969,7 +1041,7 @@ export async function markDuplicates(entries: InboxEntry[], today = todayKey()):
       const other = ordered.find((o) => String(o.item.id) === inboxHit.id)!;
       e.dup = {
         level: inboxHit.level, from: 'inbox', inboxId: other.item.id,
-        label: `${SOURCE_LABEL[other.item.source]?.label ?? '另一則'} 那筆`,
+        label: `${SOURCE_LABEL[effectiveChannelSource(other.item)]?.label ?? '另一則'} 那筆`,
       };
     }
   }
@@ -1014,13 +1086,28 @@ function isNoticeAmbiguous(item: InboxRaw): boolean {
 async function checkInboxFxRates(entries: InboxEntry[]): Promise<void> {
   const candidates = entries.filter((e) => e.drafts.length > 0 && !e.review);
   if (!candidates.length) return;
-  const accounts = new Map((await db.accounts.toArray()).map((a) => [a.id, a]));
-  const baseCurrency = useSettings.getState().baseCurrency;
+  const { baseCurrency, travelModeProjectId } = useSettings.getState();
+  const [rows, travel] = await Promise.all([db.accounts.toArray(), travelModeProjectId ? db.projects.get(travelModeProjectId) : undefined]);
+  const accounts = new Map(rows.map((a) => [a.id, a]));
   for (const e of candidates) {
     for (const d of e.drafts) {
       const acc = accounts.get(d.accountId);
-      if (!acc) continue;
-      const cur = d.currency ?? acc.currency;
+      if (!acc || acc.archived || acc.deletedAt || acc.type === 'loan') {
+        e.review = '找不到可用的付款帳戶，請確認或更改帳戶';
+        break;
+      }
+      if (d.kind === 'transfer') {
+        const to = d.toAccountId ? accounts.get(d.toAccountId) : undefined;
+        if (!to || to.archived || to.deletedAt || to.type === 'loan' || to.id === acc.id) {
+          e.review = '轉帳需要兩個不同且可用的帳戶，請確認';
+          break;
+        }
+        if (to.currency !== acc.currency || (d.currency && d.currency !== acc.currency)) {
+          e.review = '跨幣別轉帳需要在記帳面板輸入匯率';
+          break;
+        }
+      }
+      const cur = d.kind === 'transfer' ? acc.currency : travelDraftDefaults(d, travel, acc.currency, baseCurrency).currency;
       if (cur !== acc.currency) {
         const rate = await getRate(cur, acc.currency).catch(() => null);
         if (!rate) {
@@ -1042,11 +1129,11 @@ async function checkInboxFxRates(entries: InboxEntry[]): Promise<void> {
 const TEMPLATE_HISTORY_KEY = 'inbox.templateHistory';
 type StoredTemplateRecord = TemplateParseRecord & { itemId?: number };
 
-async function analyzeNoticeTemplateAndDrift(
+function analyzeNoticeTemplateAndDrift(
   item: InboxRaw,
   today: string,
-  readOnly: boolean,
-): Promise<{ tpl?: ParsedSourceTx; driftWarning?: string; refundReview?: string }> {
+  history: StoredTemplateRecord[],
+): { driftWarning?: string; refundReview?: string } {
   if (!item.text || (item.source === 'applepay' && item.amount)) return {};
   const date = itemDate(item, today);
   const refYear = Number(date.slice(0, 4)) || undefined;
@@ -1071,21 +1158,17 @@ async function analyzeNoticeTemplateAndDrift(
   if (tpl.templateId !== 'unknown') {
     const isOtpOrNonTx = !tpl.matched && (/驗證碼|動態密碼|\bOTP\b/i.test(item.text) || !TXN_WORDS.test(item.text));
     if (!isOtpOrNonTx) {
-      const saved = await db.meta.get(TEMPLATE_HISTORY_KEY).catch(() => undefined);
-      const history: StoredTemplateRecord[] = Array.isArray(saved?.value) ? [...saved.value] : [];
-      if (!readOnly && item.id > 0 && !history.some((h) => h.itemId === item.id && h.templateId === tpl.templateId)) {
+      if (!history.some((h) => h.itemId === item.id && h.templateId === tpl.templateId)) {
         history.push({ templateId: tpl.templateId, matched: tpl.matched, ts: Date.now(), itemId: item.id });
-        const trimmed = history.slice(-60);
-        await db.meta.put({ key: TEMPLATE_HISTORY_KEY, value: trimmed }).catch(() => undefined);
       }
-      const drift = detectTemplateDrift(history, { templateId: tpl.templateId });
+      const drift = detectTemplateDrift(history.slice(-60), { templateId: tpl.templateId });
       if (drift.drifted) {
         driftWarning = drift.reason;
       }
     }
   }
 
-  return { tpl, driftWarning, refundReview };
+  return { driftWarning, refundReview };
 }
 
 async function attachDecisionContext(
@@ -1114,8 +1197,11 @@ async function attachDecisionContext(
     }).catch(() => null);
 
     if (evalRes) {
+      delete e.secondCandidate;
+      delete e.shadowMatch;
       e.confidence = evalRes.confidence;
       e.decisionReasons = evalRes.reasons;
+      e.merchantAlias = evalRes.merchantAlias.alias || undefined;
       if (evalRes.secondCandidate) {
         const sc = evalRes.secondCandidate.rule;
         const catName = sc.categoryId ? ctx.categories.find((c) => c.id === sc.categoryId)?.name : undefined;
@@ -1179,26 +1265,29 @@ async function attachDecisionContext(
       }
 
       const existingDec = e.item.id > 0
-        ? (await db.auto_decisions.where('inboxItemId').equals(String(e.item.id)).toArray().catch(() => [])).find((x) => !x.txId)
+        ? await db.auto_decisions.where('inboxItemId').equals(String(e.item.id)).first().catch(() => undefined)
         : undefined;
+      if (existingDec?.txId || existingDec?.completedAt) {
+        e.decisionId = existingDec.id;
+        continue;
+      }
 
-      const matchedAccountRuleId = evalRes?.primary?.rule.accountId
-        ? evalRes.primary.rule.id
-        : d?.ruleIds?.find((id) => id !== evalRes?.primary?.rule.id);
-      const matchedCategoryRuleId = evalRes?.primary?.rule.categoryId
-        ? evalRes.primary.rule.id
-        : undefined;
-      const outcome = e.dup?.level === 'strong' ? 'skipped_duplicate' : 'review';
+      const appliedRuleIds = e.drafts.map((draft) => draft.appliedRuleIds ?? {});
+      const matchedAccountRuleId = appliedRuleIds[0]?.account;
+      const matchedCategoryRuleId = appliedRuleIds[0]?.category;
       const dec = await recordDecision({
         id: existingDec?.id,
         source: evalSource,
         sourceEventId: e.item.source_event_id ?? undefined,
         inboxItemId: String(e.item.id),
-        outcome,
+        outcome: 'review',
+        duplicateSuggested: e.dup?.level === 'strong',
         parserVersion: tpl && tpl.templateId !== 'unknown' ? `${tpl.templateId}@${tpl.templateVersion}` : TEMPLATE_VERSION,
         rawText,
         matchedRuleId: matchedCategoryRuleId,
         matchedAccountRuleId,
+        appliedRuleIds,
+        inboxDisposition: evaluateInboxAutoBook(e, useSettings.getState().inbox),
         confidence: evalRes?.primary ? Math.min(1, evalRes.primary.score / 100) : 0.3,
         confidenceLevel: evalRes?.confidence ?? 'low',
         candidates: candidates.length ? candidates : undefined,
@@ -1220,16 +1309,45 @@ async function attachDecisionContext(
           draft.decisionId = dec.id;
         }
         if (!existingDec) {
-          if (dec.matchedRuleId) {
-            await recordRuleExposure(dec.matchedRuleId, { shown: true }).catch(() => undefined);
-          }
-          if (dec.matchedAccountRuleId && dec.matchedAccountRuleId !== dec.matchedRuleId) {
-            await recordRuleExposure(dec.matchedAccountRuleId, { shown: true }).catch(() => undefined);
+          for (const ruleId of new Set(appliedRuleIds.flatMap((fields) => Object.values(fields)))) {
+            await recordRuleExposure(ruleId, { shown: true }).catch(() => undefined);
           }
         }
       }
     }
   }
+}
+
+async function prepareInboxEntries(items: InboxRaw[], ctx: Ctx, fallback: string, recordHistory: boolean): Promise<InboxEntry[]> {
+  const { whitelist = [], blacklist = [] } = useSettings.getState().inbox;
+  const stored = await db.meta.get(TEMPLATE_HISTORY_KEY).catch(() => undefined);
+  const history: StoredTemplateRecord[] = Array.isArray(stored?.value) ? [...stored.value] : [];
+  const historySize = history.length;
+  const entries: InboxEntry[] = [];
+  for (const item of items) {
+    if (!item.merge_with_id && matchesBlacklist(item, blacklist)) {
+      entries.push({ item, drafts: [], noticeVerdict: { trust: 'drop', reason: '通知符合黑名單' } });
+      continue;
+    }
+    const { driftWarning, refundReview } = analyzeNoticeTemplateAndDrift(item, ctx.today, history);
+    const drafts = await draftsFromItem(item, ctx, fallback).catch(() => []);
+    const noticeVerdict = judgeNotice(item, drafts.length > 0 || Boolean(refundReview), whitelist, blacklist);
+    const review = (noticeVerdict.trust === 'review' ? noticeVerdict.reason : undefined) || refundReview || driftWarning;
+    entries.push({ item, drafts, noticeVerdict, review, driftWarning, ambiguous: isNoticeAmbiguous(item) });
+  }
+  if (recordHistory && history.length !== historySize) {
+    await db.meta.put({ key: TEMPLATE_HISTORY_KEY, value: history.slice(-60) }).catch(() => undefined);
+  }
+  const eligible = entries.filter((e) => e.noticeVerdict?.trust !== 'drop' || e.item.merge_with_id);
+  await checkInboxReviewContext(eligible, ctx.today);
+  return entries;
+}
+
+async function checkInboxReviewContext(entries: InboxEntry[], today: string): Promise<void> {
+  await checkInboxFxRates(entries).catch(() => undefined);
+  await matchInboxDebts(entries).catch(() => undefined);
+  await matchInboxRefunds(entries).catch(() => undefined);
+  await markDuplicates(entries, today).catch(() => undefined);
 }
 
 let inflightLoad: Promise<InboxEntry[]> | null = null;
@@ -1240,44 +1358,30 @@ export async function loadInbox(): Promise<InboxEntry[]> {
     const [items, ctx, fallback] = await Promise.all([fetchInbox(), parseContext(), fallbackAccount()]);
     const out: InboxEntry[] = [];
     const dropped: InboxEntry[] = [];
-    const { whitelist = [], blacklist = [] } = useSettings.getState().inbox;
-    for (const item of items) {
-      const { driftWarning, refundReview } = await analyzeNoticeTemplateAndDrift(item, ctx.today, false);
-      const drafts = await draftsFromItem(item, ctx, fallback).catch(() => []);
-      const v = judgeNotice(item, drafts.length > 0 || Boolean(refundReview), whitelist, blacklist);
-      if (v.trust === 'drop') {
-        dropped.push({ item, drafts: [], review: '已忽略，但通知尚未清除，請重新整理或略過' });
-        void recordDecision({
-          source: item.source,
-          sourceEventId: item.source_event_id ?? undefined,
-          inboxItemId: String(item.id),
-          outcome: 'skipped_non_tx',
-          parserVersion: TEMPLATE_VERSION,
-          rawText: [item.merchant, item.text].filter(Boolean).join('\n'),
-        }).catch(() => undefined);
+    const config = useSettings.getState().inbox;
+    for (const entry of await prepareInboxEntries(items, ctx, fallback, true)) {
+      const decision = evaluateInboxAutoBook(entry, config);
+      if (decision.action !== 'skip') {
+        out.push(entry);
         continue;
       }
-      const ambiguous = isNoticeAmbiguous(item);
-      const review = (v.trust === 'review' ? v.reason : undefined) || refundReview || driftWarning;
-      out.push({
-        item,
-        drafts,
-        ...(ambiguous ? { ambiguous: true } : {}),
-        ...(review ? { review } : {}),
-        ...(driftWarning ? { driftWarning } : {}),
-      });
+      const { item } = entry;
+      dropped.push({ ...entry, drafts: [], review: '已忽略，但通知尚未清除，請重新整理或略過' });
+      await recordDecision({
+        source: item.source,
+        sourceEventId: item.source_event_id ?? undefined,
+        inboxItemId: String(item.id),
+        outcome: 'skipped_non_tx',
+        inboxDisposition: decision,
+        parserVersion: TEMPLATE_VERSION,
+        rawText: [item.merchant, item.text].filter(Boolean).join('\n'),
+      }).catch(() => undefined);
     }
     if (dropped.length) {
       try { await ackInbox(dropped.map((e) => e.item.id)); }
       catch { out.push(...dropped); }
     }
-    await Promise.all([
-      checkInboxFxRates(out).catch(() => undefined),
-      markDuplicates(out, ctx.today).catch(() => undefined),
-      matchInboxDebts(out).catch(() => undefined),
-      matchInboxRefunds(out).catch(() => undefined),
-    ]);
-    await attachDecisionContext(out, ctx, { persist: true }).catch(() => undefined);
+    await attachDecisionContext(out.filter((e) => e.noticeVerdict?.trust !== 'drop'), ctx, { persist: true }).catch(() => undefined);
     void updateChannelHealth(out).catch(() => undefined);
     return out;
   })().finally(() => {
@@ -1421,8 +1525,8 @@ export async function getChannelHealthSummary(
   });
 }
 
-/** 依通知實際內容推算健康儀表板歸屬通道（合併捷徑的 Wallet 觸發器固定帶 source=notify 但僅有 amount+merchant、text 為空，應歸類為 applepay） */
-export function effectiveChannelSource(item: Pick<InboxRaw, 'source' | 'amount' | 'merchant' | 'text'>): string {
+/** Wallet 捷徑也可能以 notify 送出，依欄位辨識實際通道。 */
+export function effectiveChannelSource(item: Pick<InboxRaw, 'source' | 'amount' | 'merchant' | 'text'>): InboxRaw['source'] {
   if (item.source === 'applepay') return 'applepay';
   if (item.source === 'notify' && item.amount.trim().length > 0 && item.merchant.trim().length > 0 && !item.text.trim()) {
     return 'applepay';
@@ -1495,27 +1599,8 @@ export async function loadInboxReadOnly(): Promise<InboxEntry[]> {
   const policy = JSON.stringify(useSettings.getState().inbox);
   if (roCache && roCache.dbName === db.name && roCache.policy === policy && Date.now() - roCache.at < 30_000) return structuredClone(roCache.entries);
   const [items, ctx, fallback] = await Promise.all([fetchInbox(), parseContext(), fallbackAccount()]);
-  const out: InboxEntry[] = [];
-  for (const item of items) {
-    const { driftWarning, refundReview } = await analyzeNoticeTemplateAndDrift(item, ctx.today, true);
-    const drafts = await draftsFromItem(item, ctx, fallback).catch(() => []);
-    const cfg = useSettings.getState().inbox;
-    const v = judgeNotice(item, drafts.length > 0 || Boolean(refundReview), cfg.whitelist ?? [], cfg.blacklist ?? []);
-    if (v.trust === 'drop') continue;
-    const ambiguous = isNoticeAmbiguous(item);
-    const review = (v.trust === 'review' ? v.reason : undefined) || refundReview || driftWarning;
-    out.push({
-      item,
-      drafts,
-      ...(ambiguous ? { ambiguous: true } : {}),
-      ...(review ? { review } : {}),
-      ...(driftWarning ? { driftWarning } : {}),
-    });
-  }
-  await checkInboxFxRates(out).catch(() => undefined);
-  await markDuplicates(out, ctx.today).catch(() => undefined);
-  await matchInboxDebts(out).catch(() => undefined);
-  await matchInboxRefunds(out).catch(() => undefined);
+  const out = (await prepareInboxEntries(items, ctx, fallback, false))
+    .filter((e) => e.noticeVerdict?.trust !== 'drop' || e.item.merge_with_id);
   await attachDecisionContext(out, ctx, { persist: false }).catch(() => undefined);
   roCache = { at: Date.now(), dbName: db.name, policy, entries: structuredClone(out) };
   return out;
@@ -1523,11 +1608,28 @@ export async function loadInboxReadOnly(): Promise<InboxEntry[]> {
 /** 執行過收件匣操作後清掉唯讀快取，下次預覽重新抓 */
 export function invalidateInboxReadOnly(): void { roCache = null; }
 
-/** 「合併」：這則其實是已經記過的那筆，進行多訊源拼圖補全（補商家、卡別或明細進備註），然後從收件匣移除 */
-export async function mergeDuplicate(e: InboxEntry): Promise<boolean> {
-  const id = e.dup?.from === 'ledger' ? e.dup.txId : e.dup?.inboxId ? `inbox-${e.dup.inboxId}-0` : undefined;
-  const t = id ? await db.transactions.get(id) : undefined;
-  if (!t || t.deletedAt) throw new Error('請先將被比對的那筆通知入帳，再確認合併');
+type MergePair = { first: InboxEntry; second: InboxEntry; chosen: ResolvedDraft };
+
+/** 固定以較小的通知 ID 作為帳目來源，有較明確的付款帳戶時借用另一則草稿。 */
+export function getPendingInboxPair(
+  entry: InboxEntry, other: InboxEntry | undefined, draftCurrency: (draft: ResolvedDraft) => string,
+): MergePair | undefined {
+  if (!other || entry.item.id === other.item.id) return;
+  const paired = entry.item.merge_with_id === other.item.id && other.item.merge_with_id === entry.item.id;
+  const suggested = entry.dup?.from === 'inbox' && entry.dup.inboxId === other.item.id;
+  if (!paired && (!suggested || entry.item.merge_with_id || other.item.merge_with_id)) return;
+  if (!paired && [entry, other].some((e) => e.ambiguous || e.matchedDebts?.length || e.matchedRefunds?.length)) return;
+  const [first, second] = entry.item.id < other.item.id ? [entry, other] : [other, entry];
+  const [a, b] = [first.drafts[0], second.drafts[0]];
+  if (first.drafts.length !== 1 || second.drafts.length !== 1) return;
+  if (a.kind !== b.kind || a.kind === 'transfer' || a.installmentPeriods || b.installmentPeriods) return;
+  if (a.amount !== b.amount || draftCurrency(a) !== draftCurrency(b)) return;
+  const rank = { default: 0, memory: 1, text: 2, rule: 3 };
+  const chosen = rank[b.accountSource] > rank[a.accountSource] ? b : a;
+  return { first, second, chosen };
+}
+
+async function addInboxNoticeDetails(t: Transaction, e: InboxEntry): Promise<void> {
   const merchant = (e.item.merchant || e.drafts[0]?.note || '').trim();
   const patch: Partial<typeof t> = {};
   if (merchant && (!t.merchant || /^(?:ECPAY|NEWEBPAY|LINEPAY|APPLE\.COM)/i.test(t.merchant))) {
@@ -1544,16 +1646,76 @@ export async function mergeDuplicate(e: InboxEntry): Promise<boolean> {
     patch.updatedAt = Date.now();
     await db.transactions.update(t.id, patch);
   }
-  await ackInbox([e.item.id]);
-  learnCard(e.item.card, t.accountId);
-  if (e.decisionId) {
-    await db.auto_decisions.update(e.decisionId, { outcome: 'skipped_duplicate', duplicateOfTxId: t.id }).catch(() => undefined);
-  }
+}
+
+async function recordInboxMergeFeedback(e: InboxEntry, txId: string): Promise<void> {
   await recordFeedback({
     decisionId: e.decisionId,
-    txId: t.id,
+    txId,
     signalType: 'merge_duplicate',
   }).catch(() => undefined);
+}
+
+/** 將待處理的兩則通知一起登記，帳目儲存成功後才一起清除。 */
+export async function mergePendingInboxPair(entry: InboxEntry, other: InboxEntry, accountId?: string): Promise<{ ackPending: boolean }> {
+  const { baseCurrency, travelModeProjectId } = useSettings.getState();
+  const [accounts, travel] = await Promise.all([
+    db.accounts.toArray(),
+    travelModeProjectId ? db.projects.get(travelModeProjectId) : undefined,
+  ]);
+  const accountCurrencies = new Map(accounts.map((account) => [account.id, account.currency]));
+  const draftCurrency = (draft: ResolvedDraft) =>
+    travelDraftDefaults(draft, travel, accountCurrencies.get(draft.accountId) ?? baseCurrency, baseCurrency).currency;
+  const pair = getPendingInboxPair(entry, other, draftCurrency);
+  if (!pair) throw new Error('這兩則通知無法一起入帳，請重新核對金額與幣別');
+  const { first, second, chosen } = pair;
+  const sourceId = `inbox-${first.item.id}`;
+  const txId = `${sourceId}-0`;
+  const selected = accountId && accountId !== chosen.accountId ? withDraftAccount(chosen, accountId, 'text') : chosen;
+  const draft = { ...selected, currency: draftCurrency(chosen), decisionId: first.decisionId };
+  const result = await bookDrafts([draft], { sourceId, mergeWithId: second.item.id });
+  const sourceItem = chosen === first.drafts[0] ? first.item : second.item;
+  const timestamp = result.txIds.length ? alignedInboxTimestamp(sourceItem, draft.date) : undefined;
+  await db.transaction('rw', db.transactions, async () => {
+    if (timestamp !== undefined) await db.transactions.update(txId, { ts: timestamp });
+    for (const notice of [first, second]) {
+      const tx = await db.transactions.get(txId);
+      if (!tx || tx.deletedAt) throw new Error('找不到已合併的帳目，請同步後再試');
+      await addInboxNoticeDetails(tx, notice);
+    }
+  });
+  await completeInboxDecision({
+    itemId: first.item.id, source: first.item.source, decisionId: first.decisionId,
+    outcome: 'merged', ledgerRefs: [{ kind: 'tx', id: txId }], bookedRuleIds: [draft.appliedRuleIds ?? {}],
+  }).catch(() => undefined);
+  await completeInboxDecision({
+    itemId: second.item.id, source: second.item.source, decisionId: second.decisionId,
+    outcome: 'merged_secondary', ledgerRefs: [{ kind: 'tx', id: txId }], bookedRuleIds: [],
+  }).catch(() => undefined);
+  invalidateInboxReadOnly();
+  try {
+    const cleared = await ackInbox([first.item.id, second.item.id]);
+    if (cleared.includes(second.item.id)) await recordInboxMergeFeedback(second, txId);
+    return { ackPending: false };
+  } catch (err) {
+    console.warn('[inbox] 合併已入帳，收件匣清除待重試', err);
+    return { ackPending: true };
+  }
+}
+
+/** 將通知補到已經入帳的帳目。 */
+export async function mergeDuplicate(e: InboxEntry): Promise<boolean> {
+  const id = e.dup?.from === 'ledger' ? e.dup.txId : e.dup?.inboxId ? `inbox-${e.dup.inboxId}-0` : undefined;
+  const tx = id ? await db.transactions.get(id) : undefined;
+  if (!tx || tx.deletedAt) throw new Error('請先將被比對的那筆通知入帳，再確認合併');
+  await addInboxNoticeDetails(tx, e);
+  learnCard(e.item.card, tx.accountId);
+  await completeInboxDecision({
+    itemId: e.item.id, source: e.item.source, decisionId: e.decisionId,
+    outcome: 'merged', ledgerRefs: [{ kind: 'tx', id: tx.id }], bookedRuleIds: [],
+  }).catch(() => undefined);
+  await recordInboxMergeFeedback(e, tx.id);
+  await ackInbox([e.item.id]);
   invalidateInboxReadOnly();
   return true;
 }
@@ -1628,9 +1790,13 @@ export async function settleInboxEntryWithDebt(
   const date = draft?.date ?? itemDate(entry.item);
   const ts = itemEventMs(entry.item) ?? Date.now();
   const note = (draft?.note || entry.item.merchant || '').trim() || undefined;
-  await settleDebt(debtId, accountId, { date, ts, note, requireUnsettled: true });
+  const settledId = await settleDebt(debtId, accountId, { date, ts, note, requireUnsettled: true });
+  const settleTxId = (await db.debts.get(settledId))?.settleTransferId;
+  await completeInboxDecision({
+    itemId: entry.item.id, source: entry.item.source, decisionId: entry.decisionId, outcome: 'manual_booked',
+    ledgerRefs: settleTxId ? [{ kind: 'tx', id: settleTxId }] : [],
+  }).catch(() => undefined);
   if (entry.decisionId) {
-    await db.auto_decisions.update(entry.decisionId, { outcome: 'confirmed' }).catch(() => undefined);
     await recordFeedback({
       decisionId: entry.decisionId,
       ruleId: undefined,
@@ -1839,8 +2005,11 @@ export async function offsetInboxEntryAsRefund(
       decisionId: entry.decisionId,
     });
   }
+  await completeInboxDecision({
+    itemId: entry.item.id, source: entry.item.source, decisionId: entry.decisionId, outcome: 'manual_booked',
+    ledgerRefs: [{ kind: 'tx', id: txId }],
+  }).catch(() => undefined);
   if (entry.decisionId) {
-    await db.auto_decisions.update(entry.decisionId, { outcome: 'confirmed', txId }).catch(() => undefined);
     await recordFeedback({
       decisionId: entry.decisionId,
       ruleId: undefined,
@@ -1862,6 +2031,52 @@ export function meetsAutoConfidence(
   if (!min || min === 'any') return true;
   if (min === 'high') return confidence === 'high';
   return confidence === 'high' || confidence === 'medium';
+}
+
+function inboxAutoBookPolicy(entry: InboxEntry, config: InboxSettings): InboxDisposition {
+  const whitelisted = matchesWhitelist(entry.item, config.whitelist ?? []);
+  if (!config.autoBook && !whitelisted) return { action: 'review', reason: '未開啟自動入帳，這個來源也未加入白名單' };
+  if (!meetsAutoConfidence(entry.confidence, config.autoBookMinConfidence)) {
+    return { action: 'review', reason: '信心度未達自動入帳門檻，請確認後入帳' };
+  }
+  return { action: 'auto_book', reason: whitelisted ? '通知來源符合白名單，並通過入帳檢查' : '已開啟自動入帳，通知通過入帳檢查' };
+}
+
+/** 試跑與正式寫入共用同一組處理條件。 */
+export function evaluateInboxAutoBook(entry: InboxEntry, config: InboxSettings): InboxDisposition {
+  if (entry.item.merge_with_id) return { action: 'review', reason: '通知已登記合併，請處理整組通知' };
+  if (matchesBlacklist(entry.item, config.blacklist ?? [])) return { action: 'skip', reason: '通知符合黑名單' };
+  if (entry.noticeVerdict?.trust === 'drop') return { action: 'skip', reason: entry.noticeVerdict.reason };
+  if (entry.driftWarning && entry.review === entry.driftWarning) {
+    return { action: 'review', reason: '通知格式可能有變動，請核對金額與商家' };
+  }
+  if (entry.review) return { action: 'review', reason: entry.review };
+  if (!entry.drafts.length) return { action: 'review', reason: '通知沒有可辨識的交易金額，請手動補填' };
+  if (entry.ambiguous) return { action: 'review', reason: '金額或折抵不明確，請確認後再入帳' };
+  if (entry.dup) return { action: 'review', reason: `可能與「${entry.dup.label}」重複，請確認是否為同一筆交易` };
+  if (needsInboxAccountConfirmation(entry.drafts, config.defaultAccountId)) {
+    return { action: 'review', reason: '無法判斷付款帳戶，請確認或更改帳戶' };
+  }
+  const hasActiveRule = entry.drafts.some((d) => Object.values(d.appliedRuleIds ?? {}).some(Boolean)
+    || d.categorySource === 'rule' || d.accountSource === 'rule');
+  if (entry.shadowMatch && !hasActiveRule) return { action: 'review', reason: '觀察期規則建議，請確認後入帳' };
+  if (!AUTH_ENABLED) return { action: 'review', reason: '本機模式未啟用通知收件匣' };
+  return inboxAutoBookPolicy(entry, config);
+}
+
+async function prepareInboxAutoBook(entries: InboxEntry[], ctx: Ctx): Promise<InboxEntry[]> {
+  const config = useSettings.getState().inbox;
+  const candidates = entries.filter((e) => !e.review && !e.item.merge_with_id && e.noticeVerdict?.trust !== 'drop'
+    && inboxAutoBookPolicy(e, config).action === 'auto_book');
+  if (candidates.length) {
+    await enrichAmbiguousInboxWithAi(candidates);
+    await checkInboxFxRates(candidates).catch(() => undefined);
+    await matchInboxDebts(candidates).catch(() => undefined);
+    await matchInboxRefunds(candidates).catch(() => undefined);
+    await markDuplicates(entries.filter((e) => e.noticeVerdict?.trust !== 'drop' || e.item.merge_with_id), ctx.today);
+    await attachDecisionContext(candidates, ctx, { persist: false }).catch(() => undefined);
+  }
+  return candidates;
 }
 
 /** 撤銷／復原入帳時清除本機收據與 ack 標記，避免重試時誤判為已入帳 */
@@ -1908,6 +2123,7 @@ export async function bookInboxEntries(
   let alreadyBooked = 0;
   for (const e of entries) {
     if (bookedItemIds.includes(e.item.id)) continue;
+    if (e.item.merge_with_id) continue;
     try {
       const sourceId = `inbox-${e.item.id}`;
       const [existing, ackedReceipt] = await Promise.all([
@@ -1915,28 +2131,15 @@ export async function bookInboxEntries(
         db.meta.get(`acked:${sourceId}`),
       ]);
       const cfg = useSettings.getState().inbox;
-      const hasActiveRuleMatch = e.drafts.some((d) => d.categorySource === 'rule' || d.accountSource === 'rule');
-      const belowConfidence = opts.auto && !meetsAutoConfidence(e.confidence, cfg.autoBookMinConfidence);
-      if (belowConfidence && !e.review) e.review = '信心度未達自動入帳門檻，請確認後入帳';
-      const blockedByAutoGuard = Boolean(opts.auto && (e.review || e.ambiguous || belowConfidence || (e.shadowMatch && !hasActiveRuleMatch)));
-      const dupBlocked = opts.skipDuplicates && (e.dup?.level === 'strong' || (opts.auto && e.dup?.level === 'weak') || e.review || e.ambiguous);
-      if (!existing && (matchesBlacklist(e.item, cfg.blacklist ?? []) || !e.drafts.length || blockedByAutoGuard || dupBlocked)) continue;
+      const decision = evaluateInboxAutoBook(e, cfg);
+      const blockManual = decision.action === 'skip' || !e.drafts.length
+        || (opts.skipDuplicates && (e.dup?.level === 'strong' || e.review || e.ambiguous));
+      if (!existing && (opts.auto ? decision.action !== 'auto_book' : blockManual)) continue;
       const draftsToBook = e.decisionId ? e.drafts.map((d) => ({ ...d, decisionId: d.decisionId ?? e.decisionId })) : e.drafts;
       const res = existing ? { txIds: [], transferIds: [] } : await bookDrafts(draftsToBook, { sourceId, travelProjectId: opts.travelProjectId });
-      // 保留通知原始發生時間，避免延遲開啟 App 記帳或跨午夜入帳時時間失真影響去重
-      const evMs = itemEventMs(e.item);
-      if (evMs && res.txIds[0] && e.drafts[0]?.date) {
-        const evDate = toDateKey(new Date(evMs));
-        if (e.drafts[0].date === evDate) {
-          await db.transactions.update(res.txIds[0], { ts: evMs }).catch(() => undefined);
-        } else if (Math.abs((new Date(e.drafts[0].date).getTime() - new Date(evDate).getTime()) / 86_400_000) <= 1) {
-          const evD = new Date(evMs);
-          const [y, m, dNum] = e.drafts[0].date.split('-').map(Number);
-          const alignedTs = new Date(y, m - 1, dNum, evD.getHours(), evD.getMinutes(), evD.getSeconds(), evD.getMilliseconds()).getTime();
-          if (Number.isFinite(alignedTs)) {
-            await db.transactions.update(res.txIds[0], { ts: alignedTs }).catch(() => undefined);
-          }
-        }
+      if (res.txIds[0] && e.drafts[0]?.date) {
+        const timestamp = alignedInboxTimestamp(e.item, e.drafts[0].date);
+        if (timestamp !== undefined) await db.transactions.update(res.txIds[0], { ts: timestamp }).catch(() => undefined);
       }
       // 使用者在重複提示下仍選擇入帳 → 立即記為同日多筆消費習慣，避免同日後續購買再被擋
       if (!opts.skipDuplicates && e.dup?.level === 'strong' && e.drafts[0]) {
@@ -1954,18 +2157,18 @@ export async function bookInboxEntries(
       transferIds.push(...res.transferIds);
       if (!res.txIds.length && !res.transferIds.length) alreadyBooked++;
       if (!existing || !ackedReceipt) bookedItemIds.push(e.item.id);
-      if (e.decisionId && res.txIds.length > 0) {
-        await attachDecisionToTx(e.decisionId, res.txIds[0]).catch(() => undefined);
+      if (res.txIds.length || res.transferIds.length) {
+        const bookedRuleIds = e.drafts.map((draft) => draft.appliedRuleIds ?? {});
+        await completeInboxDecision({
+          itemId: e.item.id, source: e.item.source, decisionId: e.decisionId, bookedRuleIds,
+          ledgerRefs: inboxLedgerRefs(res.txIds, res.transferIds),
+          outcome: opts.auto ? 'auto_booked' : 'manual_booked', disposition: opts.auto ? decision : undefined,
+        }).catch(() => undefined);
         if (opts.auto) {
-          await db.auto_decisions.update(e.decisionId, { outcome: 'auto_booked' }).catch(() => undefined);
-          const dec = await db.auto_decisions.get(e.decisionId).catch(() => undefined);
-          if (dec?.matchedRuleId) {
-            await recordRuleExposure(dec.matchedRuleId, { autoBooked: true }).catch(() => undefined);
+          for (const ruleId of new Set(bookedRuleIds.flatMap((fields) => Object.values(fields)))) {
+            if (ruleId) await recordRuleExposure(ruleId, { autoBooked: true }).catch(() => undefined);
           }
-          if (dec?.matchedAccountRuleId && dec.matchedAccountRuleId !== dec.matchedRuleId) {
-            await recordRuleExposure(dec.matchedAccountRuleId, { autoBooked: true }).catch(() => undefined);
-          }
-        } else if (!opts.skipFeedback) {
+        } else if (e.decisionId && !opts.skipFeedback) {
           const firstDraft = e.drafts[0];
           const shadow = e.shadowMatch;
           const shadowAgreed = Boolean(
@@ -2015,6 +2218,7 @@ export interface ConfirmInboxEntryOptions {
   travelProjectId?: string;
   editedFields?: Array<{
     field: FeedbackField;
+    draftIndex?: number;
     beforeValue?: string;
     afterValue?: string;
   }>;
@@ -2024,7 +2228,15 @@ export interface ConfirmInboxEntryOptions {
 
 /** 單筆人工確認入帳：依是否有編輯欄位記錄 confirm_clean 或 edit_field 回饋訊號 */
 export async function confirmInboxEntry(entry: InboxEntry, opts: ConfirmInboxEntryOptions = {}) {
-  const res = await bookInboxEntries([entry], {
+  const drafts = entry.drafts.map((draft, index) => {
+    if (!draft.appliedRuleIds) return draft;
+    const appliedRuleIds = { ...draft.appliedRuleIds };
+    for (const edit of opts.editedFields ?? []) {
+      if ((edit.draftIndex ?? 0) === index && edit.field in appliedRuleIds) delete appliedRuleIds[edit.field as RuleField];
+    }
+    return { ...draft, appliedRuleIds };
+  });
+  const res = await bookInboxEntries([{ ...entry, drafts }], {
     travelProjectId: opts.travelProjectId,
     auto: false,
     skipFeedback: true,
@@ -2046,6 +2258,7 @@ export async function confirmInboxEntry(entry: InboxEntry, opts: ConfirmInboxEnt
           decisionId: entry.decisionId,
           ruleId: onlyShadowMatched ? shadow?.ruleId : undefined,
           txId,
+          draftIndex: edit.draftIndex,
           signalType: 'edit_field',
           field: edit.field,
           beforeValue: edit.beforeValue,
@@ -2077,7 +2290,7 @@ export async function skipInboxEntry(
   const { signalType, outcome } = signalMap[reason];
   await ackInbox([entry.item.id]);
   if (entry.decisionId) {
-    await db.auto_decisions.update(entry.decisionId, { outcome }).catch(() => undefined);
+    await db.auto_decisions.update(entry.decisionId, { outcome, completedAt: Date.now() }).catch(() => undefined);
     await recordFeedback({
       decisionId: entry.decisionId,
       signalType,
@@ -2100,6 +2313,15 @@ export async function finishInboxItem(id: string, opts: {
   categoryId?: string;
   kind?: 'expense' | 'income';
 }) {
+  const sourceId = `inbox-${id}`;
+  const [txIds, transferIds, receipt] = await Promise.all([
+    db.transactions.where('id').startsWith(`${sourceId}-`).filter((tx) => !tx.deletedAt && !tx.transferId).primaryKeys(),
+    db.transfers.where('id').startsWith(`${sourceId}-`).filter((tr) => !tr.deletedAt).primaryKeys(),
+    db.meta.get(`booked:${sourceId}`),
+  ]);
+  if (txIds.length || transferIds.length || receipt) {
+    await completeInboxDecision({ itemId: id, outcome: 'manual_booked', ledgerRefs: inboxLedgerRefs(txIds, transferIds) }).catch(() => undefined);
+  }
   await ackInbox([Number(id)]);
   learnCard(opts.card, opts.accountId);
   if (opts.rawKeyword && (opts.note || opts.categoryId)) {
@@ -2113,39 +2335,36 @@ export async function finishInboxItem(id: string, opts: {
   }
 }
 
-/** 規則試跑預覽：輸入測試通知文字，回傳會被黑名單擋掉、或自動記成的名稱／分類／帳戶 */
-export async function previewAutoBook(text: string, card = '', merchant = '', opts: { source?: InboxRaw['source']; amount?: string } = {}): Promise<{
-  verdict: NoticeVerdict;
-  whitelisted: boolean;
-  drafts: ResolvedDraft[];
-  dup?: InboxDup;
-  confidence?: ConfidenceLevel;
-  decisionReasons?: string[];
-  secondCandidate?: InboxEntry['secondCandidate'];
-  shadowMatch?: InboxEntry['shadowMatch'];
-  driftWarning?: string;
-}> {
-  const [ctx, fallback] = await Promise.all([parseContext(), fallbackAccount()]);
-  const fake: InboxRaw = { id: 0, source: opts.source ?? 'notify', text, amount: opts.amount ?? '', merchant, card, occurred: '', created_at: new Date().toISOString() };
-  const cfg = useSettings.getState().inbox;
-  const wl = cfg.whitelist ?? [];
-  const bl = cfg.blacklist ?? [];
-  const { driftWarning } = await analyzeNoticeTemplateAndDrift(fake, ctx.today, true);
-  const drafts = await draftsFromItem(fake, ctx, fallback);
-  const entry: InboxEntry = { item: fake, drafts, ...(driftWarning ? { driftWarning } : {}) };
-  await markDuplicates([entry]);
-  await matchInboxDebts([entry]).catch(() => undefined);
-  await attachDecisionContext([entry], ctx, { persist: false }).catch(() => undefined);
+type PreviewNoticeFields = Partial<Pick<InboxRaw, 'id' | 'source' | 'amount' | 'currency' | 'occurred' | 'created_at' | 'event_at' | 'source_event_id'>>;
+
+/** 用收件匣正式流程解析與判斷，跳過入帳、通知清除及規則回饋。 */
+export async function previewAutoBook(text: string, card = '', merchant = '', opts: PreviewNoticeFields = {}) {
+  const [ctx, fallback, pending] = await Promise.all([
+    parseContext(), fallbackAccount(), AUTH_ENABLED ? api<InboxRaw[]>('/inbox/items').catch(() => null) : null,
+  ]);
+  const notices = pending ?? [];
+  const sample: InboxRaw = {
+    id: notices.reduce((latest, item) => Math.max(latest, item.id), 0) + 1,
+    occurred: '', created_at: new Date().toISOString(), ...opts,
+    source: opts.source ?? 'notify', text, amount: opts.amount ?? '', merchant, card,
+  };
+  const same = notices.find((item) => opts.id !== undefined ? item.id === opts.id
+    : item.source === sample.source && item.text === text && item.card === card
+      && (!merchant || item.merchant === merchant) && item.amount === sample.amount
+      && (!opts.currency || item.currency === opts.currency)
+      && (!opts.event_at || item.event_at === opts.event_at) && (!opts.occurred || item.occurred === opts.occurred)
+      && (!opts.source_event_id || item.source_event_id === opts.source_event_id));
+  const entries = await prepareInboxEntries(same ? notices : [sample, ...notices], ctx, fallback, false);
+  const entry = entries.find((e) => e.item.id === (same?.id ?? sample.id))!;
+  await attachDecisionContext(entries.filter((e) => e.noticeVerdict?.trust !== 'drop'), ctx, { persist: false }).catch(() => undefined);
+  await prepareInboxAutoBook(entries, ctx);
+  const config = useSettings.getState().inbox;
   return {
-    dup: entry.dup,
-    verdict: judgeNotice(fake, drafts.length > 0, wl, bl),
-    whitelisted: matchesWhitelist(fake, wl),
-    drafts,
-    confidence: entry.confidence,
-    decisionReasons: entry.decisionReasons,
-    secondCandidate: entry.secondCandidate,
-    shadowMatch: entry.shadowMatch,
-    driftWarning: entry.driftWarning,
+    ...entry,
+    verdict: entry.noticeVerdict ?? { trust: 'ok' as const },
+    disposition: evaluateInboxAutoBook(entry, config),
+    whitelisted: matchesWhitelist(entry.item, config.whitelist ?? []),
+    checkedPending: pending !== null,
   };
 }
 
@@ -2165,7 +2384,7 @@ function extractNumbersFromText(text: string): number[] {
  * 才交給 AI 協助解析／補分類，單次最多處理 5 筆避免過度消耗額度；失敗靜默退回原本規則結果。
  */
 export async function enrichAmbiguousInboxWithAi(entries: InboxEntry[]): Promise<void> {
-  const ai = await import('./ai').catch(() => null);
+  const ai = useSettings.getState().inbox.aiAutoParse ? await import('./ai').catch(() => null) : null;
   if (!ai?.aiEnabledLocally()) {
     for (const e of entries) {
       if (e.ambiguous || isNoticeAmbiguous(e.item)) {
@@ -2244,8 +2463,8 @@ export async function enrichAmbiguousInboxWithAi(entries: InboxEntry[]): Promise
               if (!inRawNumbers) amountUnverified = true;
             }
           }
-          const nextAccId = cardMapped
-            ?? (cur.accountSource === 'rule' ? cur.accountId : (aiHit.accountId ?? (cur.accountSource === 'default' ? undefined : cur.accountId)));
+          // AI 可補金額與分類，付款帳戶仍須有通知或使用者設定的依據。
+          const nextAccId = cardMapped ?? (cur.accountSource === 'default' ? byCard : cur.accountId);
           const nextCatId = cur.categorySource === 'rule'
             ? cur.categoryId
             : (aiHit.categoryId ?? (cur.categorySource !== 'default' ? cur.categoryId : undefined));
@@ -2262,13 +2481,15 @@ export async function enrichAmbiguousInboxWithAi(entries: InboxEntry[]): Promise
             ...(aiHit.kind === 'transfer' && aiHit.toAccountId ? { toAccountId: aiHit.toAccountId } : {}),
           };
           const resolved = await resolveDraft(merged, base, raw, e.item.merchant || merged.note);
-          nextDrafts.push(
-            cardMapped
-              ? { ...resolved, accountId: cardMapped, accountSource: 'rule' }
-              : cur.accountSource === 'rule'
-                ? { ...resolved, accountId: cur.accountId, accountSource: 'rule' }
-                : resolved,
-          );
+          if (cur.appliedRuleIds?.category && resolved.categoryId === cur.categoryId && !resolved.appliedRuleIds?.category) {
+            resolved.appliedRuleIds = { ...resolved.appliedRuleIds, category: cur.appliedRuleIds.category };
+            resolved.categorySource = 'rule';
+          }
+          nextDrafts.push(cardMapped
+            ? withDraftAccount(resolved, cardMapped, 'text')
+            : cur.accountSource === 'rule'
+              ? withDraftAccount(resolved, cur.accountId, 'rule', cur.appliedRuleIds?.account)
+              : resolved);
         }
         e.drafts = nextDrafts;
         if (amountChanged) {
@@ -2303,19 +2524,21 @@ export async function enrichAmbiguousInboxWithAi(entries: InboxEntry[]): Promise
 /** 開啟 App 時：開啟「自動入帳」就直接記下看得懂的項目；白名單發送者即使沒開全域自動入帳也直接記；其餘留在收件匣 */
 export async function processInboxOnStartup(): Promise<{ booked: number; pending: number; merged: number } | null> {
   if (!AUTH_ENABLED) return null;
-  const entries = await loadInbox();
+  const entries = structuredClone(await loadInbox());
   if (!entries.length) return { booked: 0, pending: 0, merged: 0 };
-  const st = useSettings.getState().inbox;
-  const wl = st.whitelist ?? [];
-  const auto = (e: InboxEntry) =>
-    (st.autoBook || matchesWhitelist(e.item, wl)) && meetsAutoConfidence(e.confidence, st.autoBookMinConfidence);
-  if (!entries.some(auto)) return { booked: 0, pending: entries.length, merged: 0 };
-  const autoReady = entries.filter((e) => auto(e) && !e.review);
-  await enrichAmbiguousInboxWithAi(autoReady);
-  await checkInboxFxRates(autoReady).catch(() => undefined);
-  await matchInboxDebts(autoReady).catch(() => undefined);
-  await matchInboxRefunds(autoReady).catch(() => undefined);
-  await markDuplicates(entries);
+  const autoReady = await prepareInboxAutoBook(entries, await parseContext());
+  const config = useSettings.getState().inbox;
+  for (const e of autoReady) {
+    if (!e.decisionId) continue;
+    const appliedRuleIds = e.drafts.map((draft) => draft.appliedRuleIds ?? {});
+    await db.auto_decisions.where('id').equals(e.decisionId).modify((saved) => {
+      if (saved.txId) return;
+      saved.inboxDisposition = evaluateInboxAutoBook(e, config);
+      saved.appliedRuleIds = appliedRuleIds;
+      saved.matchedRuleId = appliedRuleIds[0]?.category;
+      saved.matchedAccountRuleId = appliedRuleIds[0]?.account;
+    }).catch(() => undefined);
+  }
   const r = await bookInboxEntries(autoReady, { skipDuplicates: true, auto: true });
   const pending = entries.filter((e) => !r.clearedItemIds.includes(e.item.id)).length;
   useInboxCount.getState().set(pending);

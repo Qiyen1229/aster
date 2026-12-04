@@ -7,6 +7,7 @@ import { addTransaction } from '@/db/repo/ledger';
 import { DEFAULT_SETTINGS } from '@/db/repo/settings';
 import { saveRule } from '@/services/autocat';
 import { findDuplicate } from '@/domain/dedupe';
+import { aiCategorizeNotes, aiParseText } from '@/services/ai';
 import {
   ackInbox,
   bookInboxEntries,
@@ -14,6 +15,8 @@ import {
   enrichAmbiguousInboxWithAi,
   extractPreferredNoticeAmount,
   getInboxSyncState,
+  inboxExpiresAt,
+  inboxExpiresSoon,
   invalidateInboxReadOnly,
   loadInbox,
   markDuplicates,
@@ -22,7 +25,7 @@ import {
   type InboxRaw,
 } from '@/services/inbox';
 import { parseContext } from '@/services/quickentry';
-import { useInboxCount } from '@/services/inboxCount';
+import { INBOX_PENDING_SNAPSHOT, useInboxCount } from '@/services/inboxCount';
 import { useSettings } from '@/stores/settings';
 
 const mock = vi.hoisted(() => ({
@@ -32,14 +35,16 @@ const mock = vi.hoisted(() => ({
   failAckOnCall: 0,
   ackCallCount: 0,
   aiEnabled: false,
+  expiredHeader: null as string | null,
   aiDrafts: [] as Array<{ kind: 'expense' | 'income' | 'transfer'; amount: number; currency?: string; date: string; dateGiven: boolean; note: string; raw: string; categoryId?: string; accountId?: string }>,
 }));
 
 vi.mock('@/services/api', async (orig) => ({
   ...await orig<typeof import('@/services/api')>(),
-  api: vi.fn(async (path: string, opts?: { body?: { ids?: number[] } }) => {
+  api: vi.fn(async (path: string, opts?: { body?: { ids?: number[] }; onResponseHeaders?: (headers: Headers) => void }) => {
     if (path === '/inbox/items') {
       if (mock.fetchError) throw new Error(mock.fetchError);
+      opts?.onResponseHeaders?.(new Headers(mock.expiredHeader === null ? {} : { 'X-Inbox-Expired-Count': mock.expiredHeader }));
       return structuredClone(mock.items);
     }
     if (path === '/inbox/items/booking') return { message: '已登記' };
@@ -60,6 +65,7 @@ vi.mock('@/services/api', async (orig) => ({
 vi.mock('@/services/ai', () => ({
   aiEnabledLocally: () => mock.aiEnabled,
   aiParseText: vi.fn(async () => ({ drafts: structuredClone(mock.aiDrafts) })),
+  aiCategorizeNotes: vi.fn(async () => null),
 }));
 
 vi.mock('@/services/fx', async (orig) => ({
@@ -92,6 +98,9 @@ beforeEach(async () => {
   mock.failAckOnCall = 0;
   mock.ackCallCount = 0;
   mock.aiEnabled = false;
+  mock.expiredHeader = null;
+  vi.mocked(aiCategorizeNotes).mockClear();
+  vi.mocked(aiParseText).mockClear();
   mock.aiDrafts = [];
   useInboxCount.getState().set(0);
   useSettings.setState(structuredClone(DEFAULT_SETTINGS));
@@ -162,14 +171,17 @@ describe('Wave 2 Inbox integration', () => {
     expect(drafts[0].accountId).toBe(esunId);
   });
 
-  it('Item 4: ambiguous 項目無 AI 時留在待確認；有 AI 時覆寫金額/幣別/類型/日期並遵守使用者規則', async () => {
+  it('Cilo 主開關開啟時，收件匣仍須另外啟用才會自動解析', async () => {
     mock.items = [raw(10, { text: '消費 200 元，點數折抵 50 點', merchant: '全家', card: '國泰世華' })];
     useSettings.setState({ inbox: { ...DEFAULT_SETTINGS.inbox, autoBook: true, defaultAccountId: twdAccId } });
 
-    // 無 AI：不可自動入帳成 200
+    mock.aiEnabled = true;
+    // 舊設定只有 Cilo 主開關開啟。未選擇收件匣自動解析時，留待確認且不送出文字。
     const noAi = await processInboxOnStartup();
     expect(noAi).toMatchObject({ booked: 0, pending: 1 });
     expect(await db.transactions.count()).toBe(0);
+    expect(aiParseText).not.toHaveBeenCalled();
+    expect(aiCategorizeNotes).not.toHaveBeenCalled();
 
     // 設一條高優先分類規則 + cardMap，並啟用 AI 回傳實付 150
     const esunId = (await addAccount({
@@ -193,6 +205,7 @@ describe('Wave 2 Inbox integration', () => {
     useSettings.setState({
       inbox: {
         ...DEFAULT_SETTINGS.inbox,
+        aiAutoParse: true,
         autoBook: true,
         defaultAccountId: twdAccId,
         cardMap: { 國泰世華: esunId },
@@ -211,6 +224,7 @@ describe('Wave 2 Inbox integration', () => {
     }];
 
     const withAi = await processInboxOnStartup();
+    expect(aiParseText).toHaveBeenCalled();
     // AI 調整了金額（200 → 150）且 150 未出現在原文數字中：不可無條件自動入帳，應留在待確認並保留規則分類／帳戶
     expect(withAi).toMatchObject({ booked: 0, pending: 1 });
     expect(await db.transactions.count()).toBe(0);
@@ -238,6 +252,27 @@ describe('Wave 2 Inbox integration', () => {
     await enrichAmbiguousInboxWithAi([entry]);
     expect(entry.ambiguous).toBe(true);
     expect(entry.review).toBeTruthy();
+  });
+
+  it('到期提醒採用伺服器時間，並保留最近的到期清除筆數與待處理 ID', async () => {
+    const now = Date.parse('2026-11-24T08:00:00Z');
+    const single = raw(31, { text: '全家消費 NT$150', created_at: '2026-11-18T08:00:00' });
+    const paired = raw(32, { text: '全家消費 NT$150', expires_at: '2026-11-26T08:00:00+08:00' });
+    expect(inboxExpiresAt(single)).toBe(now + 86_400_000);
+    expect(inboxExpiresSoon(now, inboxExpiresAt(single))).toBe(true);
+    expect(inboxExpiresSoon(now, inboxExpiresAt(paired))).toBe(false);
+    expect(inboxExpiresAt({ created_at: 'invalid' })).toBeUndefined();
+
+    mock.items = [single, paired];
+    mock.expiredHeader = '3';
+    await loadInbox();
+    expect(await getInboxSyncState()).toMatchObject({ expiredCount: 3 });
+    expect((await db.meta.get(INBOX_PENDING_SNAPSHOT))?.value).toMatchObject({ ids: [31, 32] });
+    await ackInbox([31]);
+    expect((await db.meta.get(INBOX_PENDING_SNAPSHOT))?.value).toMatchObject({ ids: [32], expiredCount: 3 });
+    mock.expiredHeader = '0';
+    await loadInbox();
+    expect(await getInboxSyncState()).toMatchObject({ expiredCount: 0 });
   });
 
   it('Item 5: 同來源同日兩筆消費不誤判 strong 重複；inbox weak 不會蓋過 ledger strong', async () => {

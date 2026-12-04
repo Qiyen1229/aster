@@ -133,6 +133,8 @@ class InboxItemOut(BaseModel):
     source_event_id: str | None = None
     event_at: str | None = None
     created_at: datetime
+    merge_with_id: int | None = None
+    expires_at: datetime | None = None
 
 
 class BookingRequest(BaseModel):
@@ -146,6 +148,16 @@ class BookingRequest(BaseModel):
         if any(not re.fullmatch(r"transactions|transfers|debts|durable|split:[1-9][0-9]?", value) for value in values):
             raise ValueError("記帳來源結構不正確")
         return values
+
+
+class PairBookingRequest(BookingRequest):
+    merge_with_id: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _merge_shape(self) -> PairBookingRequest:
+        if self.merge_with_id == self.id or self.shape != ["transactions"]:
+            raise ValueError("合併需要兩則不同通知，且只寫入一筆一般帳目")
+        return self
 
 
 class AckRequest(BaseModel):

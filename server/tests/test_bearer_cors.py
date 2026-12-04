@@ -68,6 +68,11 @@ def test_bearer_register_login_access_and_sessions() -> None:
     me = c.get("/api/auth/me", headers=auth_headers)
     assert me.status_code == 200 and me.json()["username"] == "native_u1"
     assert c.get("/api/auth/check", headers=auth_headers).status_code == 204
+    inbox = c.get("/api/inbox/items", headers=auth_headers)
+    assert inbox.status_code == 200
+    assert inbox.headers["X-Inbox-Expired-Count"] == "0"
+    exposed_headers = {value.strip().lower() for value in inbox.headers["access-control-expose-headers"].split(",")}
+    assert "x-inbox-expired-count" in exposed_headers
 
     tok = c.post("/api/inbox/tokens", json={"name": "iPhone"}, headers=auth_headers)
     assert tok.status_code == 201 and tok.json()["token"]

@@ -256,18 +256,80 @@ def test_applepay_card_only_and_hook_idempotency(api: Api) -> None:
     assert r_dup2.status_code == 200
     assert api.get("/api/inbox/items").json() == []
 
-    # 無 source_event_id 的短時間重複重試也不應重複建立
-    assert _hook(token, {"source": "siri", "text": "咖啡 85"}).status_code == 200
-    assert _hook(token, {"source": "siri", "text": "咖啡 85"}).status_code == 200
-    assert len(api.get("/api/inbox/items").json()) == 1
+
+def test_hook_preserves_same_amount_purchases_and_only_dedupes_identifiable_retries(api: Api) -> None:
+    api.register("alice")
+    token = api.post("/api/inbox/tokens", {"name": "iPhone"}).json()["token"]
+    notice = {"source": "notify", "text": "於 全聯 消費 NT$45", "date": "2026-12-04"}
+    first = "2026-12-04T10:00:00+08:00"
+    second = "2026-12-04T10:00:45+08:00"
+    for event_at in [first, first, "2026-12-04T02:00:00Z", second]:
+        assert _hook(token, {**notice, "event_at": event_at}).status_code == 200
+    items = api.get("/api/inbox/items").json()
+    assert [item["event_at"] for item in items] == [second, first]
+
+    # 時間精度不足或是捷徑執行日期，不能證明兩則是同一筆。
+    for event_at in [None, None, "2026-12-04T10:01+08:00", "2026-12-04T10:01+08:00"]:
+        assert _hook(token, {**notice, "event_at": event_at}).status_code == 200
+    assert len(api.get("/api/inbox/items").json()) == 6
+
+
+def test_inbox_pair_booking_reserves_both_items_across_devices(api: Api) -> None:
+    from datetime import datetime, timedelta
+
+    from app.core.security import utcnow
+    from app.db import session_scope
+    from app.model import InboxItem
+
+    api.register("alice")
+    other_device = Api("10.0.0.17")
+    assert other_device.login("alice", "Passw0rd!x").status_code == 200
+    token = api.post("/api/inbox/tokens", {"name": "iPhone"}).json()["token"]
+    for source in ["notify", "applepay", "sms"]:
+        assert _hook(token, {"source": source, "text": "全聯消費 NT$320"}).status_code == 200
+    third, second, first = [item["id"] for item in api.get("/api/inbox/items").json()]
+
+    pair = {"id": first, "merge_with_id": second, "shape": ["transactions"]}
+    assert api.post("/api/inbox/items/pair-booking", pair).status_code == 200
+    assert other_device.post("/api/inbox/items/pair-booking", pair).status_code == 200
+    assert other_device.post("/api/inbox/items/pair-booking", {**pair, "merge_with_id": third}).status_code == 409
+    for item_id in (first, second):
+        assert other_device.post("/api/inbox/items/booking", {"id": item_id, "shape": ["transactions"]}).status_code == 409
+        assert other_device.post("/api/inbox/items/ack", {"ids": [item_id]}).status_code == 409
+
+    for db in session_scope():
+        db.get(InboxItem, first).created_at = utcnow() - timedelta(days=8)
+    listed = other_device.get("/api/inbox/items").json()
+    assert {item["id"]: item["merge_with_id"] for item in listed} == {
+        third: None, second: first, first: second,
+    }
+    deadline = {item["id"]: datetime.fromisoformat(item["expires_at"]) for item in listed}
+    assert deadline[first] == deadline[second]
+    assert deadline[first].tzinfo is not None
+    assert api.post("/api/inbox/items/ack", {"ids": [second, first]}).json()["ids"] == [first, second]
+    assert other_device.post("/api/inbox/items/pair-booking", pair).status_code == 200
+    assert other_device.post("/api/inbox/items/ack", {"ids": [first, second]}).json()["ids"] == []
+    assert [item["id"] for item in api.get("/api/inbox/items").json()] == [third]
+
+
+def test_inbox_pair_booking_leaves_other_item_unreserved_on_conflict(api: Api) -> None:
+    api.register("alice")
+    token = api.post("/api/inbox/tokens", {"name": "iPhone"}).json()["token"]
+    for text in ["全聯消費 NT$320", "全聯消費 NT$320"]:
+        assert _hook(token, {"text": text}).status_code == 200
+    second, first = [item["id"] for item in api.get("/api/inbox/items").json()]
+    assert api.post("/api/inbox/items/booking", {"id": second, "shape": ["transactions"]}).status_code == 200
+    body = {"id": first, "merge_with_id": second, "shape": ["transactions"]}
+    assert api.post("/api/inbox/items/pair-booking", body).status_code == 409
+    assert api.post("/api/inbox/items/booking", {"id": first, "shape": ["transactions"]}).status_code == 200
 
 
 def test_receive_purges_expired_before_cap_and_reports_purged_header(api: Api) -> None:
     from datetime import timedelta
-    from sqlalchemy import select
+    from sqlalchemy import select, update
     from app.core.security import utcnow
     from app.db import session_scope
-    from app.model import InboxItem, User
+    from app.model import InboxExpiry, InboxItem, User
     from app.service.inbox_service import MAX_PENDING
 
     api.register("alice")
@@ -285,11 +347,12 @@ def test_receive_purges_expired_before_cap_and_reports_purged_header(api: Api) -
                 created_at=old_time,
             ))
 
-    # 雖然原本有 500 筆，但全部已超過 30 天，receive() 應先清除過期項目而不回 429
+    # 收到新通知時先清除已到期通知，釋出待處理名額。
     r = _hook(token, {"source": "siri", "text": "新項目 100"})
     assert r.status_code == 200
     items_res = api.get("/api/inbox/items")
     assert items_res.status_code == 200
+    assert items_res.headers["X-Inbox-Expired-Count"] == str(MAX_PENDING)
     assert len(items_res.json()) == 1
     assert items_res.json()[0]["text"] == "新項目 100"
 
@@ -302,6 +365,24 @@ def test_receive_purges_expired_before_cap_and_reports_purged_header(api: Api) -
     assert res2.status_code == 200
     assert res2.headers.get("X-Inbox-Purged-Count") == "1"
     assert len(res2.json()) == 1
+    assert res2.headers["X-Inbox-Expired-Count"] == str(MAX_PENDING + 1)
+
+    device = Api("10.0.0.17")
+    assert device.login("alice", "Passw0rd!x").status_code == 200
+    item_id = res2.json()[0]["id"]
+    assert api.post("/api/inbox/items/ack", {"ids": [item_id]}).json()["ids"] == [item_id]
+    refreshed = device.get("/api/inbox/items")
+    assert refreshed.json() == []
+    assert refreshed.headers["X-Inbox-Expired-Count"] == str(MAX_PENDING + 1)
+    assert "X-Inbox-Purged-Count" not in refreshed.headers
+
+    other_user = Api("10.0.0.18")
+    other_user.register("bob")
+    assert other_user.get("/api/inbox/items").headers["X-Inbox-Expired-Count"] == "0"
+
+    for db in session_scope():
+        db.execute(update(InboxExpiry).values(purged_at=utcnow() - timedelta(days=8)))
+    assert device.get("/api/inbox/items").headers["X-Inbox-Expired-Count"] == "0"
 
 
 def test_audit_fixes_promo_email_multiline_and_retry_window() -> None:

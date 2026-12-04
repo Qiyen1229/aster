@@ -205,6 +205,7 @@ describe('全站規則邏輯修復 — 階段一：錢記錯方向', () => {
 
   it('3. AI 救援不無條件覆蓋實付金額／未驗證金額不自動入帳，且單次最多 5 筆', async () => {
     mock.aiEnabled = true;
+    useSettings.setState({ inbox: { ...useSettings.getState().inbox, aiAutoParse: true } });
     const promoText = '消費 1,200 元，紅利折抵 200 點，實付 1,000 元';
     mock.aiDraftsByText = [
       {
@@ -248,7 +249,7 @@ describe('全站規則邏輯修復 — 階段一：錢記錯方向', () => {
     // 3b: AI 回傳未出現在原文中的金額（999）→ 維持 ambiguous 且掛 review，不自動入帳
     mock.items = [makeRaw(21, { text: '消費 200 元，點數折抵 50 點', merchant: '全家', card: '國泰世華' })];
     useSettings.setState({
-      inbox: { ...DEFAULT_SETTINGS.inbox, autoBook: true, defaultAccountId: accId },
+      inbox: { ...useSettings.getState().inbox, autoBook: true, defaultAccountId: accId },
     });
     const startupRes = await processInboxOnStartup();
     expect(startupRes).toMatchObject({ booked: 0, pending: 1 });

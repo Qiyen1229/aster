@@ -28,6 +28,7 @@ from app.schema.inbox import (
     HookItem,
     HookResult,
     InboxItemOut,
+    PairBookingRequest,
     TokenCreate,
     TokenCreated,
     TokenOut,
@@ -67,16 +68,24 @@ def revoke_token(token_id: int, user: User = Depends(get_current_user), client: 
 
 @router.get("/items", response_model=list[InboxItemOut], summary="待確認的項目")
 def items(response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[InboxItemOut]:
-    rows, purged_count = InboxService(db).items_with_meta(user)
+    rows, purged_count, recent_purged = InboxService(db).items_with_meta(user)
     if purged_count:
         response.headers["X-Inbox-Purged-Count"] = str(purged_count)
-    return [InboxItemOut.model_validate(i) for i in rows]
+    response.headers["X-Inbox-Expired-Count"] = str(recent_purged)
+    return [InboxItemOut.model_validate(item).model_copy(update={"merge_with_id": other_id, "expires_at": expires_at})
+            for item, other_id, expires_at in rows]
 
 
 @router.post("/items/booking", response_model=MessageResponse, summary="登記通知的固定記帳結構")
 def reserve_booking(body: BookingRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> MessageResponse:
     InboxService(db).reserve_booking(user, body)
     return MessageResponse(message="已登記，可安全重試同一記帳方式")
+
+
+@router.post("/items/pair-booking", response_model=MessageResponse, summary="一起登記兩則指向同一筆帳目的通知")
+def reserve_pair_booking(body: PairBookingRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> MessageResponse:
+    InboxService(db).reserve_booking(user, body, body.merge_with_id)
+    return MessageResponse(message="已登記合併，可安全重試")
 
 
 @router.post("/items/ack", response_model=AckResult, summary="已記帳或略過，從收件匣移除")

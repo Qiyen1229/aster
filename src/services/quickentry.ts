@@ -6,7 +6,7 @@
 import Dexie from 'dexie';
 import { db } from '@/db/schema';
 import { api } from './api';
-import type { Account, Project } from '@/db/types';
+import type { Account, AppliedRuleIds, Project } from '@/db/types';
 import { parseEntries, type DraftEntry } from '@/domain/nlp';
 import { todayKey } from '@/domain/period';
 import { toMinor } from '@/domain/money';
@@ -22,6 +22,7 @@ export interface ResolvedDraft extends DraftEntry {
   categorySource: 'text' | 'rule' | 'memory' | 'default';
   accountSource: 'text' | 'rule' | 'memory' | 'default';
   ruleIds?: string[];
+  appliedRuleIds?: AppliedRuleIds;
   decisionId?: string;
 }
 
@@ -62,7 +63,7 @@ export async function resolveDraft(d: DraftEntry, fallbackAccountId: string, mat
   let categoryId = d.categoryId;
   let note = d.note;
   let tagIds: string[] = [];
-  const ruleIds = new Set<string>();
+  const appliedRuleIds: AppliedRuleIds = {};
   let categorySource: ResolvedDraft['categorySource'] = categoryId ? 'text' : 'default';
   if (d.kind !== 'transfer' && query) {
     const sug = await suggestCategory(query, kind, d.amount, memQuery, ctx).catch(() => null);
@@ -70,11 +71,17 @@ export async function resolveDraft(d: DraftEntry, fallbackAccountId: string, mat
     if (sug && (sug.source === 'rule' || !categoryId)) {
       if (sug.categoryId) {
         categoryId = sug.categoryId;
-        categorySource = sug.source;
+        categorySource = sug.categoryRuleId ? 'rule' : 'memory';
+        if (sug.categoryRuleId) appliedRuleIds.category = sug.categoryRuleId;
       }
-      if (sug.ruleId) ruleIds.add(sug.ruleId);
-      if (sug.tagIds.length) tagIds = sug.tagIds;
-      if (sug.renameNote) note = sug.renameNote;
+      if (sug.tagIds.length) {
+        tagIds = sug.tagIds;
+        if (sug.ruleId) appliedRuleIds.tags = sug.ruleId;
+      }
+      if (sug.renameNote) {
+        note = sug.renameNote;
+        if (sug.ruleId) appliedRuleIds.note = sug.ruleId;
+      }
     }
   }
   if (!categoryId && d.kind !== 'transfer') categoryId = kind === 'income' ? 'inc-other_inc' : 'exp-other_exp';
@@ -86,10 +93,13 @@ export async function resolveDraft(d: DraftEntry, fallbackAccountId: string, mat
     if (acc && (acc.source === 'rule' || !accountId)) {
       accountId = acc.accountId;
       accountSource = acc.source;
-      if (acc.ruleId) ruleIds.add(acc.ruleId);
+      if (acc.ruleId) appliedRuleIds.account = acc.ruleId;
     }
   }
-  return { ...d, note, accountId: accountId ?? fallbackAccountId, categoryId, tagIds, categorySource, accountSource, ruleIds: [...ruleIds] };
+  return {
+    ...d, note, accountId: accountId ?? fallbackAccountId, categoryId, tagIds, categorySource, accountSource,
+    appliedRuleIds, ruleIds: [...new Set(Object.values(appliedRuleIds))],
+  };
 }
 
 /** 預設帳戶：上次記帳用的帳戶 → 第一個非負債帳戶 */
@@ -111,9 +121,9 @@ export async function draftsFromText(text: string): Promise<ResolvedDraft[]> {
  * 輸入中的即時預覽請用 draftsFromText，不要用這個（會消耗額度）。
  * AI 失敗不丟錯，把原因放在 aiNote，讓畫面顯示「找不到金額」＋原因。
  */
-export async function draftsSmart(text: string): Promise<{ list: ResolvedDraft[]; usedAi: boolean; aiNote?: string; quotaText?: string }> {
+export async function draftsSmart(text: string, allowAi = true): Promise<{ list: ResolvedDraft[]; usedAi: boolean; aiNote?: string; quotaText?: string }> {
   const list = await draftsFromText(text);
-  if (list.length) return { list, usedAi: false };
+  if (list.length || !allowAi) return { list, usedAi: false };
   const ai = await import('./ai');
   if (!ai.aiEnabledLocally()) return { list, usedAi: false };
   try {
@@ -127,17 +137,21 @@ export async function draftsSmart(text: string): Promise<{ list: ResolvedDraft[]
 
 export const inboxDraftShape = (list: ResolvedDraft[]) => list.map((d) => d.kind === 'transfer' ? 'transfers' : 'transactions');
 
-export async function reserveInboxSource(sourceId: string | undefined, shape: string[]): Promise<void> {
+export async function reserveInboxSource(sourceId: string | undefined, shape: string[], mergeWithId?: number): Promise<void> {
   const id = sourceId?.match(/^inbox-(\d+)$/)?.[1];
   if (!id) return;
   const database = db;
   const key = `inbox.shape:${id}`;
-  const expected = JSON.stringify(shape);
+  const expected = JSON.stringify(mergeWithId === undefined ? shape : { shape, mergeWithId });
   const saved = await database.meta.get(key);
   if (saved?.value === expected) return;
   if (saved) throw new Error('這則通知已登記不同的記帳方式，請先同步確認，或用原方式重試');
   if (Dexie.currentTransaction) throw new Error('請先完成通知來源登記，再寫入帳目');
-  await api('/inbox/items/booking', { method: 'POST', body: { id: Number(id), shape } });
+  if (mergeWithId === undefined) {
+    await api('/inbox/items/booking', { method: 'POST', body: { id: Number(id), shape } });
+  } else {
+    await api('/inbox/items/pair-booking', { method: 'POST', body: { id: Number(id), shape, merge_with_id: mergeWithId } });
+  }
   if (db !== database) throw new Error('使用者已切換，請重新開啟收件匣');
   await database.meta.put({ key, value: expected });
 }
@@ -169,10 +183,13 @@ export async function commitManualEntry(sourceId: string | undefined, save: () =
 }
 
 /** 一次記下多筆；回傳新增的帳目與轉帳 id（給「復原」用） */
-export async function bookDrafts(list: ResolvedDraft[], opts: { sourceId?: string; travelProjectId?: string; updateLastAccount?: boolean } = {}): Promise<{ txIds: string[]; transferIds: string[] }> {
+export async function bookDrafts(list: ResolvedDraft[], opts: { sourceId?: string; travelProjectId?: string; updateLastAccount?: boolean; mergeWithId?: number } = {}): Promise<{ txIds: string[]; transferIds: string[] }> {
   const txIds: string[] = [], transferIds: string[] = [];
   const receiptKey = opts.sourceId ? `booked:${opts.sourceId}` : undefined;
-  if (receiptKey && await db.meta.get(receiptKey)) return { txIds, transferIds };
+  if (receiptKey && await db.meta.get(receiptKey)) {
+    if (opts.mergeWithId !== undefined) await reserveInboxSource(opts.sourceId, inboxDraftShape(list), opts.mergeWithId);
+    return { txIds, transferIds };
+  }
   const accounts = new Map((await db.accounts.toArray()).map((a) => [a.id, a]));
   const st = useSettings.getState();
   const travelId = opts.travelProjectId ?? st.travelModeProjectId;
@@ -191,7 +208,7 @@ export async function bookDrafts(list: ResolvedDraft[], opts: { sourceId?: strin
     const ts = new Date(`${d.date}T${d.time || (d.date === todayKey() ? time : '12:00')}:00`).getTime();
     if (!Number.isFinite(ts)) throw new Error('日期或時間格式錯誤');
     const id = opts.sourceId ? `${opts.sourceId}-${i}` : undefined;
-    const rules = [...new Set(d.ruleIds ?? [])];
+    const rules = [...new Set(d.appliedRuleIds ? Object.values(d.appliedRuleIds) : d.ruleIds ?? [])];
     if (d.kind === 'transfer') {
       const to = d.toAccountId ? accounts.get(d.toAccountId) : undefined;
       if (!to || !usable(to) || to.id === acc.id) throw new Error('轉帳需要兩個不同且未封存的帳戶');
@@ -221,7 +238,7 @@ export async function bookDrafts(list: ResolvedDraft[], opts: { sourceId?: strin
       prepared.push({ kind: 'tx', input, amounts: await resolveAmounts(input), rules });
     }
   }
-  if (list.length) await reserveInboxSource(opts.sourceId, inboxDraftShape(list));
+  if (list.length) await reserveInboxSource(opts.sourceId, inboxDraftShape(list), opts.mergeWithId);
   const installmentsToAdd: Extract<typeof prepared[number], { kind: 'installment' }>[] = [];
   await db.transaction('rw', [db.transactions, db.transfers, db.accounts, db.attachments, db.rules, db.meta, db.settings, db.exchange_rates], async () => {
     if (receiptKey && await db.meta.get(receiptKey)) return;

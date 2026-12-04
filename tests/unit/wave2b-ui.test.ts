@@ -7,6 +7,12 @@ import { MemoryRouter } from 'react-router-dom';
 import { db } from '@/db/schema';
 import type { InboxEntry } from '@/services/inbox';
 import { todayKey } from '@/domain/period';
+import { DEFAULT_SETTINGS } from '@/db/repo/settings';
+import { addTransaction } from '@/db/repo/ledger';
+import { completeInboxDecision } from '@/services/decisionLog';
+import { INBOX_PENDING_SNAPSHOT } from '@/services/inboxCount';
+import { useSettings } from '@/stores/settings';
+import { useUI } from '@/stores/ui';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -23,6 +29,7 @@ const mockConfirmInboxEntry = vi.fn<typeof import('@/services/inbox').confirmInb
   decisionId: 'dec-1',
 }));
 const mockSkipInboxEntry = vi.fn<typeof import('@/services/inbox').skipInboxEntry>(async () => undefined);
+const mockMergePendingInboxPair = vi.fn<typeof import('@/services/inbox').mergePendingInboxPair>(async () => ({ ackPending: false }));
 const mockLoadForecast = vi.fn(async () => ({ rules: [], predicted: [] }));
 
 vi.mock('@/services/inbox', async (orig) => ({
@@ -32,6 +39,8 @@ vi.mock('@/services/inbox', async (orig) => ({
     mockConfirmInboxEntry(...args),
   skipInboxEntry: (...args: Parameters<typeof import('@/services/inbox').skipInboxEntry>) =>
     mockSkipInboxEntry(...args),
+  mergePendingInboxPair: (...args: Parameters<typeof import('@/services/inbox').mergePendingInboxPair>) =>
+    mockMergePendingInboxPair(...args),
 }));
 
 vi.mock('@/services/forecast', async (orig) => ({
@@ -192,9 +201,58 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     await seedBaseDb();
+    useSettings.setState(structuredClone(DEFAULT_SETTINGS));
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
+  });
+
+  it('待確認卡片可直接開啟判斷細節，並可在入帳紀錄查看同一則的實際處理結果', async () => {
+    const entry = makeEntry({ review: '請確認付款帳戶' });
+    entry.item.expires_at = new Date(Date.now() + 3_600_000).toISOString();
+    mockLoadInbox.mockResolvedValue([entry]);
+    await db.meta.put({ key: INBOX_PENDING_SNAPSHOT, value: { ids: [entry.item.id], expiredCount: 2, checkedAt: Date.now() } });
+    const { default: InboxPage } = await import('@/features/inbox/InboxPage');
+    await act(async () => { root!.render(React.createElement(MemoryRouter, null, React.createElement(InboxPage))); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('24 小時內到期 1 則');
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('近 7 天已到期清除 2 則');
+    const trigger = host.querySelector<HTMLButtonElement>('button.inbox-row-trigger');
+    expect(trigger?.textContent).toContain('判斷細節');
+    expect(trigger?.querySelector('time')?.dateTime).toBe(entry.item.expires_at);
+    expect(trigger?.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => { trigger!.click(); });
+    const panel = document.getElementById(trigger!.getAttribute('aria-controls')!);
+    expect(panel?.hidden).toBe(false);
+    expect(panel?.textContent).toContain('待確認 · 請確認付款帳戶');
+
+    await act(async () => {
+      await addTransaction({
+        id: 'inbox-101-0', type: 'expense', accountId: 'acc-esun', categoryId: 'exp-food',
+        amountMinor: 15000, currency: 'TWD', date: todayKey(), ts: Date.now(), note: '星巴克',
+      });
+      await completeInboxDecision({
+        itemId: 101, outcome: 'manual_booked', ledgerRefs: [{ kind: 'tx', id: 'inbox-101-0' }],
+        disposition: { action: 'review', reason: '請確認付款帳戶' },
+      });
+    });
+    await act(async () => { findButton(host, '入帳紀錄（1）')!.click(); });
+    expect(host.textContent).toContain('手動確認');
+    const details = host.querySelector('details.inbox-history-details');
+    expect(details?.querySelector('summary')?.textContent).toBe('判斷細節');
+    expect(details?.textContent).toContain('請確認付款帳戶');
+  });
+
+  it('收件匣的 Cilo 自動解析開關獨立於 Cilo 主開關與自動入帳', async () => {
+    const { default: InboxWhitelistPage } = await import('@/features/settings/InboxWhitelistPage');
+    useSettings.setState({ ai: { ...DEFAULT_SETTINGS.ai, enabled: true } });
+    await act(async () => { root!.render(React.createElement(MemoryRouter, null, React.createElement(InboxWhitelistPage))); });
+    const toggle = host.querySelector<HTMLInputElement>('input[role="switch"][aria-label="Cilo 自動解析收件匣"]');
+    expect(toggle?.checked).toBe(false);
+    await act(async () => { toggle!.click(); });
+    expect(useSettings.getState().inbox).toMatchObject({ aiAutoParse: true, autoBook: false });
+    expect(useSettings.getState().ai.enabled).toBe(true);
   });
 
   afterEach(async () => {
@@ -246,6 +304,53 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
     expect(opts?.editedFields).toEqual([
       { field: 'category', beforeValue: 'exp-food', afterValue: 'exp-drink' },
     ]);
+  });
+
+  it('InboxPage 將兩則疑似重複通知放進同一組，一次呼叫合併', async () => {
+    const first = makeEntry({ item: { ...makeEntry().item, id: 301, source: 'applepay' } });
+    const second = makeEntry({
+      item: { ...makeEntry().item, id: 302, source: 'notify' },
+      dup: { from: 'inbox', level: 'strong', inboxId: 301, label: 'Apple Pay 那筆' },
+    });
+    mockLoadInbox.mockResolvedValue([second, first]);
+    const { default: InboxPage } = await import('@/features/inbox/InboxPage');
+    await act(async () => {
+      root!.render(React.createElement(MemoryRouter, null, React.createElement(InboxPage)));
+    });
+    expect(host.querySelectorAll('.inbox-card-row')).toHaveLength(1);
+    expect(host.textContent).toContain('Apple Pay');
+    expect(host.textContent).toContain('通知');
+    expect(findButton(host, '全部入帳')).toBeUndefined();
+
+    mockLoadInbox.mockResolvedValue([]);
+    await act(async () => { findButton(host, '合併成一筆')!.click(); });
+    expect(mockMergePendingInboxPair).toHaveBeenCalledTimes(1);
+    expect(mockMergePendingInboxPair).toHaveBeenCalledWith(second, first, 'acc-esun');
+    expect(mockConfirmInboxEntry).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('收件匣是空的');
+  });
+
+  it('InboxPage 把帳戶回退項目排除於批次，並等使用者確認實際帳戶', async () => {
+    const entry = makeEntry();
+    entry.drafts[0].accountSource = 'default';
+    mockLoadInbox.mockResolvedValue([entry]);
+    const { default: InboxPage } = await import('@/features/inbox/InboxPage');
+    await act(async () => {
+      root!.render(React.createElement(MemoryRouter, null, React.createElement(InboxPage)));
+    });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(findButton(host, '全部入帳')).toBeUndefined();
+    expect(findButton(host, '更改帳戶')).toBeTruthy();
+    const confirm = findButton(host, '確認帳戶後入帳')!;
+    await act(async () => { confirm.click(); });
+    expect(useUI.getState().confirm?.title).toContain('玉山銀行');
+    expect(mockConfirmInboxEntry).not.toHaveBeenCalled();
+    await act(async () => { useUI.getState().closeConfirm(false); });
+    expect(mockConfirmInboxEntry).not.toHaveBeenCalled();
+
+    await act(async () => { confirm.click(); });
+    await act(async () => { useUI.getState().closeConfirm(true); });
+    expect(mockConfirmInboxEntry).toHaveBeenCalledTimes(1);
   });
 
   it('InboxPage 分流略過（非交易 / 重複 / 這次不記）呼叫 skipInboxEntry 並移除項目', async () => {
@@ -473,7 +578,11 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30));
     });
-    expect(host.querySelector('[data-testid="simulator-preview-result"]')?.textContent).toContain('餐飲');
+    const result = host.querySelector('[data-testid="simulator-preview-result"]');
+    expect(result?.textContent).toContain('餐飲');
+    expect(result?.textContent).toContain('待確認');
+    expect(result?.querySelector('[data-testid="simulator-disposition-reason"]')?.textContent).toBeTruthy();
+    expect(result?.querySelector('[data-testid="applied-rule-fields"]')?.textContent).toContain('分類規則');
 
     const dryRunBtn = findButton(host, '近 90 天歷史資料 Dry-run');
     expect(dryRunBtn).toBeTruthy();

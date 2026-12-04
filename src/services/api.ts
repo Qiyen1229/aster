@@ -141,6 +141,7 @@ export interface RequestOptions {
   query?: Record<string, string | number | boolean | undefined | null>;
   timeoutMs?: number;
   signal?: AbortSignal;
+  onResponseHeaders?: (headers: Headers) => void;
 }
 
 export async function api<T>(path: string, opts: RequestOptions = {}, retry = true): Promise<T> {
@@ -213,6 +214,7 @@ export async function api<T>(path: string, opts: RequestOptions = {}, retry = tr
   if (bearer && BEARER_TOKEN_PATHS.includes(path) && typeof data?.access_token === 'string' && typeof data?.refresh_token === 'string') {
     setAuthTokens(data.access_token, data.refresh_token);
   }
+  opts.onResponseHeaders?.(res.headers);
   return data as T;
 }
 

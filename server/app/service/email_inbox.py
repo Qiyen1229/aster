@@ -12,7 +12,7 @@ from email.header import decode_header
 from email.message import Message
 from email.utils import parseaddr, parsedate_to_datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -20,7 +20,7 @@ from app.core.config import get_settings
 from app.core.security import utcnow
 from app.model import ROLE_ADMIN, InboxDedupeKey, InboxItem, User
 from app.schema.inbox import HookItem
-from app.service.inbox_service import MAX_PENDING, RETENTION, is_noise_notification
+from app.service.inbox_service import MAX_PENDING, InboxService, is_noise_notification
 
 log = logging.getLogger("aster.email_inbox")
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -139,8 +139,7 @@ def poll_imap_once(db: Session) -> int:
     uids_to_mark_seen: list[bytes] = []
     now = utcnow()
     try:
-        db.execute(delete(InboxItem).where(InboxItem.user_id == user.id, InboxItem.created_at < now - RETENTION))
-        db.execute(delete(InboxDedupeKey).where(InboxDedupeKey.user_id == user.id, InboxDedupeKey.expires_at < now))
+        InboxService(db).purge_expired(user.id, now)
 
         with imaplib.IMAP4_SSL(s.imap_host.strip(), s.imap_port, timeout=15) as imap:
             imap.login(s.imap_user.strip(), s.imap_password)

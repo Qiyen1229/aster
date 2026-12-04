@@ -133,6 +133,6 @@ describe('Home & Inbox Redesign', () => {
     expect(text).not.toContain('Template "ctbc"');
     expect(text).not.toContain('信心 高');
     // B6: history tab exists separately
-    expect(text).toContain('已自動入帳');
+    expect(text).toContain('入帳紀錄');
   });
 });

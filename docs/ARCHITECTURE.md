@@ -41,7 +41,7 @@ flowchart LR
 ```mermaid
 flowchart LR
   A[Apple Pay／銀行簡訊／Siri] -->|iPhone 捷徑 + 權杖| H[/api/hook/inbox/]
-  H --> Q[(伺服器收件匣<br/>30 天自動清除)]
+  H --> Q[(伺服器收件匣<br/>7 天自動清除)]
   Q -->|開啟 App| P[解析：金額・商家・卡片→帳戶・分類・日期]
   P --> D{重複？}
   D -->|不同來源・同金額／疑似| W[留在收件匣等確認（標記提醒，不自動合併）]

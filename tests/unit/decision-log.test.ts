@@ -6,6 +6,7 @@ import { SYNCED_TABLES } from '@/db/sync-tracking';
 import type { CategoryRule } from '@/db/types';
 import {
   attachDecisionToTx,
+  completeInboxDecision,
   computeHealthMetrics,
   computeRuleConfidence,
   DECISION_MAX_ROWS,
@@ -14,6 +15,7 @@ import {
   SIGNAL_WEIGHTS,
   SNIPPET_MAX_LEN,
 } from '@/services/decisionLog';
+import { INBOX_PENDING_SNAPSHOT } from '@/services/inboxCount';
 
 const DAY_MS = 86_400_000;
 
@@ -365,6 +367,35 @@ describe('DecisionLog & Rule Lifecycle (Wave 1A)', () => {
   });
 
   describe('computeHealthMetrics', () => {
+    it('依真實處理結果區分待確認、人工完成、自動入帳後修正，並且每則只計一次', async () => {
+      const now = Date.now();
+      for (const [item, outcome] of [[1, 'review'], [2, 'review'], [3, 'review'], [4, 'review'], [5, 'review'],
+        [6, 'confirmed'], [7, 'review'], [8, 'skipped_duplicate']] as const) {
+        await recordDecision({ id: `d-${item}`, inboxItemId: String(item), ts: now - 1000, source: 'notify', outcome });
+      }
+      await recordDecision({ id: 'd-old-retry', inboxItemId: '3', ts: now - 500, source: 'notify', outcome: 'review' });
+      await db.meta.put({ key: INBOX_PENDING_SNAPSHOT, value: { ids: [1, 3, 4, 8], expiredCount: 1, checkedAt: now } });
+      await db.transfers.put({
+        id: 'inbox-4-0', createdAt: now, updatedAt: now, date: '2026-12-04', ts: now, note: '',
+        fromAccountId: 'from', toAccountId: 'to', fromAmountMinor: 10000, toAmountMinor: 10000, feeMinor: 0, tagIds: [],
+      });
+      await completeInboxDecision({ itemId: 3, decisionId: 'd-3', outcome: 'manual_booked', ledgerRefs: [] });
+      await completeInboxDecision({
+        itemId: 4, outcome: 'auto_booked', ledgerRefs: [{ kind: 'transfer', id: 'inbox-4-0' }],
+      });
+      await completeInboxDecision({ itemId: 5, outcome: 'auto_booked', ledgerRefs: [] });
+      await completeInboxDecision({ itemId: 7, outcome: 'auto_booked', ledgerRefs: [] });
+      await db.transfers.update('inbox-4-0', { toAmountMinor: 9500 });
+      await recordFeedback({ decisionId: 'd-5', signalType: 'edit_field', field: 'account' });
+      await recordFeedback({ decisionId: 'd-5', signalType: 'edit_field', field: 'amount' });
+      await recordFeedback({ decisionId: 'd-5', signalType: 'undo_delete' });
+      await recordFeedback({ decisionId: 'd-7', signalType: 'edit_field', field: 'amount', ts: now - 400 });
+      await recordFeedback({ decisionId: 'd-3', signalType: 'edit_field', field: 'amount' });
+      const result = await computeHealthMetrics(30);
+      expect(result).toMatchObject({ totalDecisions: 8, reviewCount: 2, manualCompletedCount: 2, autoBookedCount: 3, autoCorrectedCount: 2, skippedCount: 0 });
+      expect(result.uneditedAutoBookRate).toBeCloseTo(1 / 3);
+    });
+
     it('空資料庫回傳安全零值', async () => {
       const m = await computeHealthMetrics(30);
       expect(m.totalDecisions).toBe(0);

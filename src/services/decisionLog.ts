@@ -14,9 +14,14 @@ import type {
   FeedbackField,
   FeedbackSignal,
   FeedbackSignalType,
+  InboxBookingOutcome,
+  InboxLedgerRef,
   RuleStats,
   RuleStatus,
+  Transaction,
+  Transfer,
 } from '@/db/types';
+import { INBOX_PENDING_SNAPSHOT, type InboxPendingSnapshot } from './inboxCount';
 
 export const SNIPPET_MAX_LEN = 160;
 export const DECISION_RETENTION_DAYS = 90;
@@ -82,6 +87,9 @@ export interface RecordDecisionInput {
   snippet?: string;
   matchedRuleId?: string;
   matchedAccountRuleId?: string;
+  appliedRuleIds?: AutoDecision['appliedRuleIds'];
+  inboxDisposition?: AutoDecision['inboxDisposition'];
+  duplicateSuggested?: boolean;
   confidence?: number;
   confidenceLevel?: ConfidenceLevel;
   candidates?: AutoDecisionCandidate[];
@@ -124,6 +132,9 @@ export async function recordDecision(input: RecordDecisionInput): Promise<AutoDe
     snippet,
     matchedRuleId: input.matchedRuleId,
     matchedAccountRuleId: input.matchedAccountRuleId,
+    appliedRuleIds: input.appliedRuleIds,
+    inboxDisposition: input.inboxDisposition,
+    duplicateSuggested: input.duplicateSuggested,
     confidence: input.confidence,
     confidenceLevel: input.confidenceLevel,
     candidates: input.candidates,
@@ -139,6 +150,70 @@ export async function recordDecision(input: RecordDecisionInput): Promise<AutoDe
 /** 將已建帳的交易 ID 關聯回決策紀錄 */
 export async function attachDecisionToTx(decisionId: string, txId: string): Promise<void> {
   await db.auto_decisions.update(decisionId, { txId });
+}
+
+export function inboxLedgerRefs(txIds: string[], transferIds: string[]): InboxLedgerRef[] {
+  return [
+    ...txIds.map((id): InboxLedgerRef => ({ kind: 'tx', id })),
+    ...transferIds.map((id): InboxLedgerRef => ({ kind: 'transfer', id })),
+  ];
+}
+
+export function inboxBookingOutcome(decision: AutoDecision): InboxBookingOutcome | undefined {
+  if (decision.outcome === 'auto_booked' || decision.outcome === 'merged' || decision.outcome === 'manual_booked') return decision.outcome;
+  if (decision.outcome === 'confirmed' || (decision.outcome === 'review' && decision.txId)) return 'manual_booked';
+}
+
+function inboxBookingValues(row?: Transaction | Transfer): string | undefined {
+  if (!row || row.deletedAt) return;
+  return 'fromAccountId' in row
+    ? JSON.stringify([row.fromAccountId, row.toAccountId, row.fromAmountMinor, row.toAmountMinor, row.feeMinor, row.date, row.projectId])
+    : JSON.stringify([row.accountId, row.categoryId, row.type, row.amountMinor, row.currency, row.date, row.projectId]);
+}
+
+async function readInboxLedgerRefs(refs: InboxLedgerRef[]): Promise<Map<string, Transaction | Transfer>> {
+  const [txs, transfers] = await Promise.all([
+    db.transactions.bulkGet(refs.filter((r) => r.kind === 'tx').map((r) => r.id)),
+    db.transfers.bulkGet(refs.filter((r) => r.kind === 'transfer').map((r) => r.id)),
+  ]);
+  const indexed = new Map<string, Transaction | Transfer>();
+  for (const row of txs) if (row) indexed.set(`tx:${row.id}`, row);
+  for (const row of transfers) if (row) indexed.set(`transfer:${row.id}`, row);
+  return indexed;
+}
+
+/** 在帳目成功儲存後記下完成方式，清除通知重試時沿用原本的紀錄。 */
+export async function completeInboxDecision(input: {
+  itemId: number | string;
+  source?: string;
+  decisionId?: string;
+  outcome: InboxBookingOutcome | 'merged_secondary';
+  ledgerRefs: InboxLedgerRef[];
+  bookedRuleIds?: AutoDecision['bookedRuleIds'];
+  disposition?: AutoDecision['inboxDisposition'];
+}): Promise<void> {
+  await db.transaction('rw', [db.auto_decisions, db.transactions, db.transfers], async () => {
+    const inboxItemId = String(input.itemId);
+    const existing = (input.decisionId ? await db.auto_decisions.get(input.decisionId) : undefined)
+      ?? await db.auto_decisions.where('inboxItemId').equals(inboxItemId).first();
+    if (existing?.completedAt) return;
+    const now = Date.now();
+    const rows = input.outcome === 'auto_booked' ? await readInboxLedgerRefs(input.ledgerRefs) : undefined;
+    const ledgerRefs = rows ? input.ledgerRefs.map((ref) => ({
+      ...ref, bookedValues: inboxBookingValues(rows.get(`${ref.kind}:${ref.id}`)),
+    })) : input.ledgerRefs;
+    await db.auto_decisions.put({
+      id: uid(), ts: now, source: input.source ?? 'inbox', rawHash: '', snippet: '',
+      ...existing,
+      inboxItemId,
+      outcome: existing?.outcome === 'auto_booked' ? 'auto_booked' : input.outcome,
+      completedAt: now,
+      ledgerRefs,
+      txId: input.ledgerRefs[0]?.id ?? existing?.txId,
+      bookedRuleIds: input.bookedRuleIds ?? existing?.bookedRuleIds,
+      inboxDisposition: input.disposition ?? existing?.inboxDisposition,
+    });
+  });
 }
 
 /** 計算規則信心分數（Laplace 平滑 + 久未命中向先驗 0.5 衰減） */
@@ -182,6 +257,7 @@ export interface RecordFeedbackInput {
   txId?: string;
   signalType: FeedbackSignalType;
   field?: FeedbackField;
+  draftIndex?: number;
   weight?: number;
   beforeValue?: string;
   afterValue?: string;
@@ -239,9 +315,16 @@ export async function recordFeedback(input: RecordFeedbackInput): Promise<Record
     let ruleId = input.ruleId;
     if (!ruleId && input.decisionId) {
       const decision = await db.auto_decisions.get(input.decisionId);
-      if (input.signalType === 'edit_field' && input.field === 'account') {
+      const { field } = input;
+      if (input.signalType === 'edit_field' && (field === 'account' || field === 'category' || field === 'note' || field === 'tags')
+        && decision?.appliedRuleIds) {
+        const prefix = `inbox-${decision.inboxItemId}-`;
+        const txIndex = input.txId?.startsWith(prefix) ? input.txId.slice(prefix.length) : '';
+        const index = input.draftIndex ?? (/^\d+$/.test(txIndex) ? Number(txIndex) : 0);
+        ruleId = decision.appliedRuleIds[index]?.[field];
+      } else if (input.signalType === 'edit_field' && field === 'account') {
         ruleId = decision?.matchedAccountRuleId;
-      } else if (input.signalType === 'edit_field' && input.field === 'category') {
+      } else if (input.signalType === 'edit_field' && field === 'category') {
         if (decision?.matchedRuleId) {
           const catRule = await db.rules.get(decision.matchedRuleId);
           if (catRule?.categoryId) ruleId = decision.matchedRuleId;
@@ -374,6 +457,8 @@ export interface HealthMetrics {
   totalDecisions: number;
   autoBookedCount: number;
   reviewCount: number;
+  manualCompletedCount: number;
+  autoCorrectedCount: number;
   skippedCount: number;
   /** North Star：自動記帳後未經使用者修正或撤銷的比例（0–1） */
   uneditedAutoBookRate: number;
@@ -416,34 +501,70 @@ export async function computeHealthMetrics(
   now = Date.now(),
 ): Promise<HealthMetrics> {
   const sinceTs = now - days * DAY_MS;
-  const decisions = await db.auto_decisions.where('ts').between(sinceTs, now, true, true).toArray();
-  const signals = await db.feedback_signals.where('ts').between(sinceTs, now, true, true).toArray();
+  const [rows, signals, savedSnapshot] = await Promise.all([
+    db.auto_decisions.where('ts').between(sinceTs, now, true, true).toArray(),
+    db.feedback_signals.where('ts').between(sinceTs, now, true, true).toArray(),
+    db.meta.get(INBOX_PENDING_SNAPSHOT),
+  ]);
+  const snapshot = savedSnapshot?.value as InboxPendingSnapshot | undefined;
+  const activeInboxIds = new Set(snapshot?.ids.map(String));
+  const byNotice = new Map<string, AutoDecision>();
+  for (const row of rows) {
+    const key = row.inboxItemId ? `inbox:${row.inboxItemId}` : row.id;
+    const existing = byNotice.get(key);
+    const currentOutcome = Boolean(inboxBookingOutcome(row) || row.completedAt);
+    const previousOutcome = Boolean(existing && (inboxBookingOutcome(existing) || existing.completedAt));
+    if (!existing || (currentOutcome && !previousOutcome)
+      || (currentOutcome === previousOutcome && row.ts >= existing.ts)) byNotice.set(key, row);
+  }
+  const decisions = [...byNotice.values()];
 
   const totalDecisions = decisions.length;
   const autoBooked = decisions.filter((d) => d.outcome === 'auto_booked');
-  const review = decisions.filter((d) => d.outcome === 'review');
+  const manualCompleted = decisions.filter((d) => {
+    const outcome = inboxBookingOutcome(d);
+    return outcome === 'manual_booked' || outcome === 'merged';
+  });
+  const review = decisions.filter((d) => {
+    if (inboxBookingOutcome(d) || d.completedAt) return false;
+    const waiting = !snapshot || !d.inboxItemId || activeInboxIds.has(d.inboxItemId);
+    const legacyDuplicate = d.outcome === 'skipped_duplicate' && Boolean(d.inboxItemId && activeInboxIds.has(d.inboxItemId));
+    return waiting && (d.outcome === 'review' || legacyDuplicate);
+  });
+  const reviewIds = new Set(review.map((d) => d.id));
   const skipped = decisions.filter(
-    (d) =>
+    (d) => !reviewIds.has(d.id) && (
       d.outcome === 'skipped_non_tx' ||
       d.outcome === 'skipped_duplicate' ||
-      d.outcome === 'skipped_ignored',
+      d.outcome === 'skipped_ignored'),
   );
 
   const autoBookedCount = autoBooked.length;
   const reviewCount = review.length;
   const skippedCount = skipped.length;
 
-  const autoBookedIds = new Set(autoBooked.map((d) => d.id));
-  const editedAutoIds = new Set(
-    signals
-      .filter(
-        (s) =>
-          s.decisionId &&
-          autoBookedIds.has(s.decisionId) &&
-          (s.signalType === 'edit_field' || s.signalType === 'undo_delete'),
-      )
-      .map((s) => s.decisionId as string),
-  );
+  const autoByDecision = new Map(autoBooked.map((d) => [d.id, d]));
+  const autoByTx = new Map<string, AutoDecision>();
+  for (const d of autoBooked) {
+    if (d.txId) autoByTx.set(d.txId, d);
+    for (const ref of d.ledgerRefs ?? []) autoByTx.set(ref.id, d);
+  }
+  const editedAutoIds = new Set<string>();
+  for (const signal of signals) {
+    if (signal.signalType !== 'edit_field' && signal.signalType !== 'undo_delete') continue;
+    const decision = (signal.decisionId ? autoByDecision.get(signal.decisionId) : undefined)
+      ?? (signal.txId ? autoByTx.get(signal.txId) : undefined);
+    if (decision && signal.ts >= (decision.completedAt ?? decision.ts)) editedAutoIds.add(decision.id);
+  }
+  // 同步回來的交易修改和轉帳編輯可能沒有本機回饋訊號。
+  const autoRefs = autoBooked.flatMap((d) => (d.ledgerRefs ?? []).filter((ref) => ref.bookedValues !== undefined));
+  if (autoRefs.length) {
+    const live = await readInboxLedgerRefs(autoRefs);
+    for (const d of autoBooked) {
+      if (d.ledgerRefs?.some((ref) => ref.bookedValues !== undefined
+        && inboxBookingValues(live.get(`${ref.kind}:${ref.id}`)) !== ref.bookedValues)) editedAutoIds.add(d.id);
+    }
+  }
 
   const uneditedAutoBookRate =
     autoBookedCount > 0 ? Math.max(0, (autoBookedCount - editedAutoIds.size) / autoBookedCount) : 0;
@@ -451,13 +572,13 @@ export async function computeHealthMetrics(
   const autoCoverageRate = totalDecisions > 0 ? autoBookedCount / totalDecisions : 0;
   const reviewRate = totalDecisions > 0 ? reviewCount / totalDecisions : 0;
 
-  const reviewIds = new Set(review.map((d) => d.id));
-  const editDenom = autoBookedCount + reviewCount;
+  const editableIds = new Set([...autoBooked, ...review, ...manualCompleted].map((d) => d.id));
+  const editDenom = editableIds.size;
   const countFieldEdits = (field: string): number => {
     const seen = new Set<string>();
     for (const s of signals) {
       if (s.signalType === 'edit_field' && s.field === field) {
-        if (s.decisionId && !autoBookedIds.has(s.decisionId) && !reviewIds.has(s.decisionId)) {
+        if (s.decisionId && !editableIds.has(s.decisionId)) {
           continue;
         }
         seen.add(s.decisionId ?? s.id);
@@ -474,7 +595,7 @@ export async function computeHealthMetrics(
     category: editDenom > 0 ? Math.min(1, countFieldEdits('category') / editDenom) : 0,
   };
 
-  const flaggedDuplicates = decisions.filter((d) => d.outcome === 'skipped_duplicate');
+  const flaggedDuplicates = decisions.filter((d) => d.duplicateSuggested || d.outcome === 'skipped_duplicate');
   const flaggedDupIds = new Set(flaggedDuplicates.map((d) => d.id));
   const falsePositiveDupIds = new Set(
     signals
@@ -486,6 +607,9 @@ export async function computeHealthMetrics(
       )
       .map((s) => s.decisionId as string),
   );
+  for (const d of flaggedDuplicates) {
+    if (inboxBookingOutcome(d) === 'manual_booked') falsePositiveDupIds.add(d.id);
+  }
   const duplicateFalsePositiveRate =
     flaggedDuplicates.length > 0 ? falsePositiveDupIds.size / flaggedDuplicates.length : 0;
 
@@ -545,6 +669,8 @@ export async function computeHealthMetrics(
     totalDecisions,
     autoBookedCount,
     reviewCount,
+    manualCompletedCount: manualCompleted.length,
+    autoCorrectedCount: editedAutoIds.size,
     skippedCount,
     uneditedAutoBookRate,
     autoCoverageRate,

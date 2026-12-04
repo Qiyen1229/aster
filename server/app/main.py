@@ -208,7 +208,7 @@ def create_app() -> FastAPI:
             allow_credentials=False,
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Auth-Mode"],
-            expose_headers=["X-Totp-Required", "X-Sync-Error"],
+            expose_headers=["X-Totp-Required", "X-Sync-Error", "X-Inbox-Expired-Count"],
         )
     return app
 

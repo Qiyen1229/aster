@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { CategoryKind, ConfidenceLevel } from '@/db/types';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '@/db/schema';
+import type { AppliedRuleIds, CategoryKind, ConfidenceLevel, InboxDisposition, RuleField } from '@/db/types';
 import { normalizeMerchantAlias } from '@/domain/merchantAlias';
 import { parseSourceTemplate } from '@/domain/sourceTemplates';
 import { createScopedRule } from '@/services/autocat';
@@ -13,6 +15,32 @@ export const CONFIDENCE_LABEL: Record<ConfidenceLevel, string> = {
   medium: '中',
   low: '低',
 };
+
+const RULE_FIELD_LABEL: Record<RuleField, string> = { category: '分類', account: '帳戶', note: '備註', tags: '標籤' };
+export const INBOX_DISPOSITION_LABEL: Record<InboxDisposition['action'], string> = {
+  auto_book: '會自動入帳', review: '待確認', skip: '會略過',
+};
+
+export function AppliedRuleList({ fields }: { fields?: AppliedRuleIds }) {
+  const entries = Object.entries(fields ?? {});
+  const ids = [...new Set(entries.map(([, id]) => id))];
+  const rules = useLiveQuery(() => db.rules.bulkGet(ids), [JSON.stringify(ids)]) ?? [];
+  if (!entries.length) return null;
+  return (
+    <dl data-testid="applied-rule-fields" className="inbox-diag-list">
+      {entries.map(([field, id]) => {
+        const rule = rules.find((r) => r?.id === id);
+        const name = rule?.keyword || rule?.merchantAlias || rule?.renameNote || id;
+        return (
+          <div key={field}>
+            <dt style={{ display: 'inline' }}>{RULE_FIELD_LABEL[field as RuleField]}規則</dt>
+            <dd style={{ display: 'inline', marginInlineStart: 8 }}>{name}</dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
 
 export function formatDecisionReason(reason: string): string {
   if (reason === 'only_shadow_or_candidate_matched') return '觀察期規則命中（待確認）';
@@ -41,21 +69,28 @@ export function formatFriendlyDriftWarning(raw?: string): string | undefined {
 
 export function InboxDecisionMeta({
   entry,
+  disposition,
+  draftIndex = 0,
   onApplySecondCandidate,
 }: {
   entry: InboxEntry;
+  disposition?: InboxDisposition;
+  draftIndex?: number;
   onApplySecondCandidate?: (cand: NonNullable<InboxEntry['secondCandidate']>) => void;
   compact?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const reasons = entry.decisionReasons ?? [];
-  const hasMeta = Boolean(entry.confidence || reasons.length || entry.secondCandidate || entry.shadowMatch || entry.driftWarning);
+  const applied = entry.drafts[draftIndex]?.appliedRuleIds;
+  const hasMeta = Boolean(disposition || entry.confidence || reasons.length || entry.secondCandidate || entry.shadowMatch || entry.driftWarning
+    || Object.keys(applied ?? {}).length);
   if (!hasMeta) return null;
 
   const friendlyDrift = formatFriendlyDriftWarning(entry.driftWarning);
 
   return (
     <div className="inbox-decision-meta">
+      {disposition && <div><strong>{INBOX_DISPOSITION_LABEL[disposition.action]}</strong> · {disposition.reason}</div>}
       <div className="inbox-decision-row">
         {entry.confidence && (
           <span
@@ -89,6 +124,8 @@ export function InboxDecisionMeta({
           ))}
         </ul>
       )}
+
+      <AppliedRuleList fields={applied} />
 
       {entry.secondCandidate && (
         <div className="inbox-decision-row">

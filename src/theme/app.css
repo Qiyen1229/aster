@@ -3445,7 +3445,14 @@ button.row:active, a.row:active { transform: scale(0.985); transition-duration: 
 .inbox-group-header.attention { color: var(--warning); }
 .inbox-card-row { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
 .inbox-row-top { display: flex; align-items: center; gap: 10px; width: 100%; }
-.inbox-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+.inbox-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.inbox-row-trigger { border: 0; background: transparent; padding: 0; text-align: start; align-items: stretch; cursor: pointer; }
+.inbox-detail-link, .inbox-history-details summary { color: var(--accent-text); font-size: var(--fs-caption); }
+.inbox-history-details { width: 100%; font-size: var(--fs-caption); line-height: 1.5; }
+.inbox-history-details summary { cursor: pointer; min-height: 26px; }
+.inbox-history-decision + .inbox-history-decision { margin-top: 8px; padding-top: 8px; border-top: 0.5px solid var(--sep); }
+.inbox-expiry-summary { margin-bottom: 10px; }
+.inbox-expiry-soon { color: var(--warning); font-weight: 600; }
 .inbox-row-title { font-size: var(--fs-body); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inbox-row-meta { font-size: var(--fs-caption); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inbox-row-right { display: flex; align-items: center; gap: 8px; flex: none; }

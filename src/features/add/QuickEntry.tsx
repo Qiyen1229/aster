@@ -10,6 +10,7 @@ import { formatMoney, toMinor } from '@/domain/money';
 import { shortDate } from '@/domain/nlp';
 import { todayKey } from '@/domain/period';
 import { bookDrafts, draftsSmart, type ResolvedDraft } from '@/services/quickentry';
+import { useSettings } from '@/stores/settings';
 import { deleteTransactions, deleteTransfers } from '@/db/repo/ledger';
 import { snackUndo, useUI } from '@/stores/ui';
 import { speechRecognition } from '@/services/voice';
@@ -41,11 +42,11 @@ export function QuickEntry({ initialText, sourceId, accMap, catMap, onApply, onB
   }, []);
   const today = todayKey();
 
-  const run = async (t = text) => {
+  const run = async (t = text, allowAi = true) => {
     if (!t.trim()) return;
     setBusy(true);
     try {
-      const { list, usedAi, aiNote, quotaText } = await draftsSmart(t);
+      const { list, usedAi, aiNote, quotaText } = await draftsSmart(t, allowAi);
       if (!list.length) { setHint(`找不到金額，試試「午餐 120」或「計程車兩百三」${aiNote ?? ''}`); setDrafts([]); return; }
       setHint('');
       if (list.length === 1) {
@@ -60,7 +61,9 @@ export function QuickEntry({ initialText, sourceId, accMap, catMap, onApply, onB
     } finally { setBusy(false); }
   };
 
-  useEffect(() => { if (initialText) void run(initialText); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (initialText) void run(initialText, !sourceId || useSettings.getState().inbox.aiAutoParse === true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (open && !initialText) inputRef.current?.focus(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const listen = () => {
     if (!SR) return;

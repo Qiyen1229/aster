@@ -19,7 +19,7 @@ from app.model import EmailForwardBinding, InboxDedupeKey, InboxItem, User
 from app.schema.inbox import EmailForwardHookIn, HookItem
 from app.service.audit_service import AuditService
 from app.service.errors import ServiceError
-from app.service.inbox_service import MAX_PENDING, RETENTION, is_noise_notification
+from app.service.inbox_service import MAX_PENDING, InboxService, is_noise_notification
 
 EMAIL_FORWARD_DEDUPE_TTL = timedelta(days=14)
 _TAIPEI_TZ = ZoneInfo("Asia/Taipei")
@@ -199,8 +199,7 @@ class EmailForwardService:
         if binding.status == "pending_verify":
             binding.status = "verified"
 
-        self.db.execute(delete(InboxItem).where(InboxItem.user_id == user.id, InboxItem.created_at < now - RETENTION))
-        self.db.execute(delete(InboxDedupeKey).where(InboxDedupeKey.user_id == user.id, InboxDedupeKey.expires_at < now))
+        InboxService(self.db).purge_expired(user.id, now)
 
         msg_id = (payload.message_id or "").strip()
         if msg_id:

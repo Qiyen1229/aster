@@ -3,7 +3,7 @@
 - 權杖格式 clr_ 加 32 個隨機字元，資料庫只存 SHA-256；建立時回傳一次，之後只顯示末四碼
 - 權杖只能「送進收件匣」，不能讀取任何帳目
 - 確認（ack）時才刪除，並回傳實際刪除的 id；帳目寫入與防重複由客戶端處理
-- 3 天沒處理的項目自動清除；每人最多 500 筆待處理、10 組權杖
+- 7 天沒處理的項目自動清除；每人最多 500 筆待處理、10 組權杖
 """
 from __future__ import annotations
 
@@ -11,15 +11,15 @@ import hashlib
 import json
 import re
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.core.request_info import ClientInfo
 from app.core.security import utcnow
-from app.model import InboxBooking, InboxDedupeKey, InboxItem, InboxToken, User
+from app.model import InboxBooking, InboxDedupeKey, InboxExpiry, InboxItem, InboxToken, User
 from app.repository.sync_repository import SyncRepository
 from app.schema.inbox import BookingRequest, HookItem
 from app.service.audit_service import AuditService
@@ -144,23 +144,41 @@ class InboxService:
             raise ServiceError(401, "權杖錯誤或已撤銷：請到 App「設定 → 自動記帳收件匣」重新建立")
         return user, row
 
-    _RANDOM_SHORTCUT_EVENT_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[T ][\d:.+-]+)?-\d{5,8}$")
     _FULL_ALERT_AT: dict[int, float] = {}
 
-    def _purge_expired(self, user_id: int, now: datetime) -> int:
-        res = self.db.execute(delete(InboxItem).where(InboxItem.user_id == user_id, InboxItem.created_at < now - RETENTION))
+    def purge_expired(self, user_id: int, now: datetime) -> int:
+        cutoff = now - RETENTION
+        paired_with_unexpired = select(InboxBooking.item_id).join(
+            InboxItem, InboxItem.id == InboxBooking.merge_with_id
+        ).where(InboxBooking.user_id == user_id, InboxItem.created_at >= cutoff)
+        expired_ids = list(self.db.scalars(delete(InboxItem).where(
+            InboxItem.user_id == user_id, InboxItem.created_at < cutoff, InboxItem.id.not_in(paired_with_unexpired)
+        ).returning(InboxItem.id)))
+        if expired_ids:
+            self.db.add_all(InboxExpiry(item_id=item_id, user_id=user_id, purged_at=now) for item_id in expired_ids)
+            self.db.flush()
+        self.db.execute(delete(InboxExpiry).where(InboxExpiry.user_id == user_id, InboxExpiry.purged_at < cutoff))
         self.db.execute(delete(InboxDedupeKey).where(InboxDedupeKey.user_id == user_id, InboxDedupeKey.expires_at < now))
-        return int(res.rowcount or 0)
+        return len(expired_ids)
 
     @staticmethod
-    def _dedupe_key_for_hook(body: HookItem) -> tuple[str, timedelta]:
-        if body.source_event_id and not InboxService._RANDOM_SHORTCUT_EVENT_RE.match(body.source_event_id.strip()):
+    def _dedupe_key_for_hook(body: HookItem) -> tuple[str, timedelta] | None:
+        if body.source_event_id:
             return f"event:{body.source_event_id}", RETENTION
-        day = (body.date or "")[:10]
-        payload = "|".join([
-            body.source, body.text, body.amount, body.merchant, body.card, day,
-            body.currency or "",
-        ])
+        # 只有日期或文字相同時，仍可能是同日的另一筆消費，交給客戶端提示。
+        if not body.event_at or not re.match(r"^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}", body.event_at):
+            return None
+        try:
+            event_at = datetime.fromisoformat(body.event_at.upper())
+            if event_at.tzinfo is None:
+                return None
+            occurred = event_at.astimezone(timezone.utc).isoformat()
+        except (ValueError, OverflowError):
+            return None
+        payload = json.dumps([
+            body.source, body.text, body.amount, body.merchant, body.card,
+            body.currency or "", occurred,
+        ], separators=(",", ":"))
         fp = hashlib.sha256(payload.encode()).hexdigest()
         return f"retry:{fp}", RETRY_DEDUPE_WINDOW
 
@@ -187,7 +205,7 @@ class InboxService:
         if is_noise_notification(body):
             return None, "noise"
         now = utcnow()
-        self._purge_expired(user.id, now)
+        self.purge_expired(user.id, now)
 
         if body.source_event_id:
             existing_item = self.db.scalar(
@@ -196,16 +214,15 @@ class InboxService:
             if existing_item:
                 return None, "duplicate"
 
-        dedupe_key, ttl = self._dedupe_key_for_hook(body)
+        dedupe = self._dedupe_key_for_hook(body)
         # 先檢查 pending 上限（避免被大量重複或滿載時寫入 dedupe_key 卻沒進收件匣）
-        existing_dedupe = self.db.scalar(
+        if dedupe and self.db.scalar(
             select(InboxDedupeKey).where(
                 InboxDedupeKey.user_id == user.id,
-                InboxDedupeKey.dedupe_key == dedupe_key,
+                InboxDedupeKey.dedupe_key == dedupe[0],
                 InboxDedupeKey.expires_at >= now,
             )
-        )
-        if existing_dedupe:
+        ):
             return None, "duplicate"
 
         pending = int(self.db.scalar(select(func.count(InboxItem.id)).where(InboxItem.user_id == user.id)) or 0)
@@ -229,8 +246,10 @@ class InboxService:
                     pass
             raise ServiceError(429, "收件匣已滿，請先打開 App 處理待確認的項目")
 
-        if not self._claim_dedupe(user.id, dedupe_key, now + ttl, now):
-            return None, "duplicate"
+        if dedupe:
+            dedupe_key, ttl = dedupe
+            if not self._claim_dedupe(user.id, dedupe_key, now + ttl, now):
+                return None, "duplicate"
 
         item = InboxItem(
             user_id=user.id, token_id=token.id, source=body.source, text=body.text, amount=body.amount,
@@ -243,29 +262,54 @@ class InboxService:
         self.db.flush()
         return item, "created"
 
-    def items_with_meta(self, user: User) -> tuple[list[InboxItem], int]:
+    def items_with_meta(self, user: User) -> tuple[list[tuple[InboxItem, int | None, datetime]], int, int]:
         now = utcnow()
-        purged = self._purge_expired(user.id, now)
-        rows = list(self.db.scalars(select(InboxItem).where(InboxItem.user_id == user.id).order_by(InboxItem.id.desc()).limit(MAX_PENDING)).all())
-        return rows, purged
+        purged = self.purge_expired(user.id, now)
+        recent_purged = int(self.db.scalar(select(func.count(InboxExpiry.item_id)).where(InboxExpiry.user_id == user.id)) or 0)
+        partner = aliased(InboxItem)
+        pending = self.db.execute(
+            select(InboxItem, InboxBooking.merge_with_id, partner.created_at)
+            .outerjoin(InboxBooking, InboxBooking.item_id == InboxItem.id)
+            .outerjoin(partner, (partner.id == InboxBooking.merge_with_id) & (partner.user_id == user.id))
+            .where(InboxItem.user_id == user.id).order_by(InboxItem.id.desc()).limit(MAX_PENDING)
+        )
+        rows = []
+        for item, merge_with_id, partner_created_at in pending:
+            latest = max(item.created_at, partner_created_at or item.created_at)
+            rows.append((item, merge_with_id, (latest + RETENTION).replace(tzinfo=timezone.utc)))
+        return rows, purged, recent_purged
 
-    def reserve_booking(self, user: User, body: BookingRequest) -> None:
+    def reserve_booking(self, user: User, body: BookingRequest, merge_with_id: int | None = None) -> None:
         SyncRepository(self.db).reserve_seq(user.id, 0)
         shape = json.dumps(body.shape, separators=(",", ":"))
-        existing = self.db.get(InboxBooking, body.id)
+        requested = {body.id: merge_with_id}
+        if merge_with_id is not None:
+            requested[merge_with_id] = body.id
+        existing = list(self.db.scalars(select(InboxBooking).where(InboxBooking.item_id.in_(requested))))
+        if any(row.user_id != user.id for row in existing):
+            raise ServiceError(404, "找不到這則通知")
         if existing:
-            if existing.user_id != user.id:
-                raise ServiceError(404, "找不到這則通知")
-            if existing.shape != shape:
+            if len(existing) != len(requested) or any(
+                row.shape != shape or row.merge_with_id != requested[row.item_id] for row in existing
+            ):
                 raise ServiceError(409, "這則通知已登記不同的記帳方式，請先同步確認，或用原方式重試")
             return
-        item = self.db.get(InboxItem, body.id)
-        if not item or item.user_id != user.id:
+        pending = list(self.db.scalars(select(InboxItem.id).where(InboxItem.id.in_(requested), InboxItem.user_id == user.id)))
+        if len(pending) != len(requested):
             raise ServiceError(409, "通知已清除，請先同步帳本確認，不要再次新增")
-        self.db.add(InboxBooking(item_id=body.id, user_id=user.id, shape=shape))
+        self.db.add_all(
+            InboxBooking(item_id=item_id, user_id=user.id, shape=shape, merge_with_id=other_id)
+            for item_id, other_id in requested.items()
+        )
         self.db.flush()
 
     def ack(self, user: User, ids: list[int]) -> list[int]:
+        SyncRepository(self.db).reserve_seq(user.id, 0)
+        partners = self.db.scalars(select(InboxBooking.merge_with_id).where(
+            InboxBooking.user_id == user.id, InboxBooking.item_id.in_(ids), InboxBooking.merge_with_id.is_not(None)
+        ))
+        if not set(partners).issubset(ids):
+            raise ServiceError(409, "這則通知已與另一則一起登記，請回到收件匣處理整組通知")
         # DELETE … RETURNING：同時確認時只有真正刪到的那一方會拿到 id
         stmt = delete(InboxItem).where(InboxItem.user_id == user.id, InboxItem.id.in_(ids)).returning(InboxItem.id)
         return sorted(self.db.execute(stmt).scalars().all())
