@@ -1,7 +1,7 @@
 # Aster 後端（Python ≥ 3.10）
 fastapi>=0.115,<1
 uvicorn[standard]>=0.32,<1
-sqlalchemy>=2.0.36,<3
+sqlalchemy>=2.1.9,<3
 alembic>=1.14,<2
 pydantic>=2.10,<3
 pydantic-settings>=2.6,<3
