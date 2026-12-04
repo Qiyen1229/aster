@@ -397,9 +397,9 @@ export default function ReportsPage() {
               <div className="stat"><div className="k">收支比</div><div className="v num">{a.ratio === null ? '—' : `${a.ratio.toFixed(0)}%`}</div></div>
               <div className="stat"><div className="k">日均花費</div><div className="v num"><Amount minor={a.dailyAvg} currency={base} tone="none" opts={{ decimals: 0 }} /></div></div>
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', marginTop: 12, fontSize: '0.85rem' }} className="muted">
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '6px 16px', marginTop: 8, fontSize: '0.85rem' }} className="muted">
               {a.maxTx && <button className="touch-action-text" onClick={() => setDetail({ title: '最大單筆', txs: [a.maxTx!] })}>最大單筆 <Amount minor={statAmount(a.maxTx)} currency={base} />（{a.maxTx.note || cats.map.get(a.maxTx.categoryId)?.name}）</button>}
-              <span>{a.count} 筆</span>
+              <span style={{ whiteSpace: 'nowrap' }}>{a.count} 筆</span>
             </div>
           </section>
 
