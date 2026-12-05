@@ -27,7 +27,7 @@ vi.mock('@/services/api', async (importOriginal) => {
 
 import { db } from '@/db/schema';
 import { addAccount } from '@/db/repo/accounts';
-import { judgeNotice, learnCard, matchesInboxBlockRule, matchesWhitelist, processInboxOnStartup, type InboxRaw } from '@/services/inbox';
+import { inboxSender, judgeNotice, learnCard, markDuplicates, matchesInboxBlockRule, matchesWhitelist, processInboxOnStartup, type InboxEntry, type InboxRaw } from '@/services/inbox';
 import { useSettings } from '@/stores/settings';
 import { DEFAULT_SETTINGS } from '@/db/repo/settings';
 
@@ -395,5 +395,78 @@ describe('啟動自動入帳：白名單發送者不用開全域自動入帳', (
     );
     expect(ctbcDeposit).toHaveLength(1);
     expect(ctbcDeposit[0]).toMatchObject({ kind: 'income', amount: 1500, accountId: 'ctbc-bank' });
+  });
+});
+
+describe('發送者擷取與無金額通知短時間跨管道去重', () => {
+  it('inboxSender 保留 LINE 原始大小寫，並能從訊息/信箱/無 card 通知抓取實際發送者', () => {
+    expect(inboxSender({ card: 'LINE', text: 'LINE Pay\n期間限定❤️ 也能抽LINE POINTS' })).toBe('LINE Pay');
+    expect(inboxSender({ card: '訊息', text: 'LINE Bank：您有一筆簽帳金融卡消費 $120' })).toBe('LINE Bank');
+    expect(inboxSender({ card: '', text: '中國信託 🔔LINE Pay簽帳金融卡消費通知🔔' })).toBe('中國信託');
+    expect(inboxSender({ card: 'LINE Bank', text: '消費通知' })).toBe('LINE Bank');
+  });
+
+  it('無金額通知在 5 秒內與跨管道通知或帳本交易同時出現時標記為 strong 重複', async () => {
+    await db.transactions.clear();
+    const baseMs = Date.parse('2026-12-05T09:58:00.000Z');
+    const amountless: InboxEntry = {
+      item: {
+        id: 201,
+        source: 'notify',
+        text: '中國信託 🔔LINE Pay簽帳金融卡消費通知🔔',
+        amount: '',
+        merchant: '',
+        card: '',
+        occurred: '2026-12-05',
+        created_at: new Date(baseMs).toISOString(),
+        event_at: new Date(baseMs).toISOString(),
+      },
+      drafts: [],
+    };
+    const smsWithAmt: InboxEntry = {
+      item: {
+        id: 202,
+        source: 'sms',
+        text: '中國信託刷卡通知：消費 250 元',
+        amount: '250',
+        merchant: '便利商店',
+        card: '中國信託',
+        occurred: '2026-12-05',
+        created_at: new Date(baseMs + 4000).toISOString(),
+        event_at: new Date(baseMs + 4000).toISOString(),
+      },
+      drafts: [{
+        kind: 'expense',
+        amount: 250,
+        currency: 'TWD',
+        date: '2026-12-05',
+        accountId: 'acc-ctbc',
+        categoryId: 'exp-food',
+        note: '便利商店',
+        tagIds: [],
+        categorySource: 'rule',
+        accountSource: 'rule',
+        dateGiven: true,
+        raw: '中國信託刷卡通知：消費 250 元',
+      }],
+    };
+    await markDuplicates([amountless, smsWithAmt], '2026-12-05');
+    expect(amountless.dup?.level).toBe('strong');
+    expect(amountless.dup?.from).toBe('inbox');
+    expect(amountless.dup?.inboxId).toBe(202);
+
+    // 超過 60 秒且無銀行關鍵字相符時不誤判
+    const farNoMatch: InboxEntry = {
+      ...amountless,
+      item: {
+        ...amountless.item,
+        id: 203,
+        text: '未知銀行推播通知',
+        created_at: new Date(baseMs + 120_000).toISOString(),
+        event_at: new Date(baseMs + 120_000).toISOString(),
+      },
+    };
+    await markDuplicates([farNoMatch, smsWithAmt], '2026-12-05');
+    expect(farNoMatch.dup).toBeUndefined();
   });
 });

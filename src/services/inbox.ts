@@ -168,13 +168,13 @@ function parseLineSenderAndBody(text: string): { sender: string; body: string } 
   if (lines.length >= 2) {
     const colon = lines[0].match(/^([^:：]{1,30})[:：]\s*(.+)$/);
     return {
-      sender: (colon ? colon[1] : lines[0]).trim().toLowerCase(),
+      sender: (colon ? colon[1] : lines[0]).trim(),
       body: colon ? `${colon[2]}\n${lines.slice(1).join('\n')}` : lines.slice(1).join('\n'),
     };
   }
   const colon = lines[0].match(/^([^:：]{1,30})[:：]\s*(.+)$/);
   if (!colon) return null;
-  return { sender: colon[1].trim().toLowerCase(), body: colon[2] };
+  return { sender: colon[1].trim(), body: colon[2] };
 }
 
 function isOfficialLineSender(sender: string): boolean {
@@ -263,9 +263,48 @@ export function matchesBlacklist(it: Pick<InboxRaw, 'text' | 'merchant'> & { car
 
 const normalizeBlockValue = (s: string) => s.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 
+const GENERIC_MESSAGING_APP_RE = /^(?:訊息|簡訊|messages?|sms|mail|gmail|outlook|whatsapp|telegram|messenger|wechat|微信)$/i;
+const SORTED_OFFICIAL_SENDERS = [...LINE_OFFICIAL_SENDERS].sort((a, b) => b.length - a.length);
+
+function extractTextSender(text: string): string {
+  const norm = (text ?? '').normalize('NFKC').trim();
+  if (!norm) return '';
+  const firstLine = norm.split('\n').map((s) => s.trim()).find(Boolean) ?? '';
+  const bracket = firstLine.match(/^[【\[]([^】\]]{2,24})[】\]]/);
+  if (bracket) return bracket[1].trim();
+  const colon = firstLine.match(/^([^:：]{2,30})[:：]\s*\S/);
+  if (colon) {
+    const candidate = colon[1].trim();
+    if (!/^(?:\d|NT\$|\$|通知|明細|帳號|卡號|末四碼|後四碼|時間|金額|消費|刷卡|付款|您)/i.test(candidate)) {
+      return candidate;
+    }
+  }
+  const lowerFirst = firstLine.toLowerCase();
+  for (const official of SORTED_OFFICIAL_SENDERS) {
+    if (lowerFirst.startsWith(official.normalize('NFKC').toLowerCase())) {
+      return official;
+    }
+  }
+  for (const official of SORTED_OFFICIAL_SENDERS) {
+    if (lowerFirst.includes(official.normalize('NFKC').toLowerCase())) {
+      return official;
+    }
+  }
+  const parsed = parseLineSenderAndBody(norm);
+  if (parsed?.sender && parsed.sender.length <= 30 && !/^(?:\d|NT\$|\$|您)/i.test(parsed.sender)) {
+    return parsed.sender;
+  }
+  return '';
+}
+
 export function inboxSender(item: Pick<InboxRaw, 'text' | 'card'>): string {
   const card = item.card?.trim() ?? '';
-  return isLineChat(card) ? parseLineSenderAndBody(item.text)?.sender ?? '' : card.split('\n').map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
+  if (isLineChat(card)) return parseLineSenderAndBody(item.text)?.sender ?? '';
+  const app = card.split('\n').map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
+  if (!app || GENERIC_MESSAGING_APP_RE.test(app)) {
+    return extractTextSender(item.text) || app;
+  }
+  return app;
 }
 
 export function matchesInboxBlockRule(it: Pick<InboxRaw, 'text' | 'merchant'> & { card?: string }, rule: InboxBlockRule): boolean {
@@ -974,98 +1013,125 @@ function alignedInboxTimestamp(item: InboxRaw, date: string): number | undefined
   return Number.isFinite(aligned) ? aligned : undefined;
 }
 
+const SHORT_DEDUP_WINDOW_MS = 15_000;
+const BANK_MATCH_WINDOW_MS = 60_000;
+const AMOUNTLESS_TX_SIGNAL_RE = /消費|刷卡|付款|扣款|扣帳|簽帳|交易|授權|請款|轉帳|轉出|轉入|入帳|存入|匯款|提款|支付|儲值|退款|apple\s*pay|google\s*pay|line\s*pay/i;
+const BANK_OR_PAY_KEYWORDS = [
+  '中國信託', '中信', '國泰世華', '國泰', '玉山', '台新', 'richart', '富邦', '台北富邦',
+  '永豐', '聯邦', '兆豐', '第一銀行', '華南', '合庫', '彰化銀行', '彰銀', '凱基', '元大',
+  '新光', '星展', '樂天', '渣打', '匯豐', '滙豐', '王道', '陽信', '遠東', '郵局',
+  'line pay', 'line bank', '街口', 'apple pay', 'google pay', '全支付', '悠遊付',
+];
+
+function extractBankPayKeywords(text: string): string[] {
+  const norm = text.normalize('NFKC').toLowerCase();
+  const hits: string[] = [];
+  for (const kw of BANK_OR_PAY_KEYWORDS) {
+    if (norm.includes(kw)) hits.push(kw);
+  }
+  if (hits.includes('中國信託') && !hits.includes('中信')) hits.push('中信');
+  if (hits.includes('中信') && !hits.includes('中國信託')) hits.push('中國信託');
+  if (hits.includes('國泰世華') && !hits.includes('國泰')) hits.push('國泰');
+  if (hits.includes('國泰') && !hits.includes('國泰世華')) hits.push('國泰世華');
+  return hits;
+}
+
 /**
  * 標出可能重複的項目：先和收件匣裡較早的一則比（Apple Pay 與銀行簡訊常常通知同一筆付款），
  * 再和帳本裡前後一天的帳目比（電子發票載具、手動記帳）。只標記，不刪除。
- * 一則只標一個最像的；只處理「一則一筆」的項目（Siri 多筆的不比對）。
+ * 一則只標一個最像的；只處理「一則一筆」的項目（Siri 多筆的不比對），另對無金額通知進行跨管道短時間去重。
  */
 export async function markDuplicates(entries: InboxEntry[], today = todayKey()): Promise<void> {
   for (const e of entries) delete e.dup;
   const single = entries.filter((e) => e.drafts.length === 1 && e.drafts[0].kind !== 'transfer');
-  if (!single.length) return;
+  const amountless = entries.filter((e) => e.drafts.length === 0 && !e.item.merge_with_id
+    && (e.item.source === 'applepay' || AMOUNTLESS_TX_SIGNAL_RE.test(`${e.item.merchant} ${e.item.text}`)));
+  const singleTransfers = entries.filter((e) => e.drafts.length === 1 && e.drafts[0].kind === 'transfer');
+  if (!single.length && !amountless.length && !singleTransfers.length) return;
   const accounts = new Map((await db.accounts.toArray()).map((a) => [a.id, a]));
-  const probeOf = (e: InboxEntry) => {
-    const d = e.drafts[0];
-    const cur = d.currency ?? accounts.get(d.accountId)?.currency ?? 'TWD';
-    return {
-      cur,
-      p: {
-        date: d.date,
-        amountMinor: toMinor(d.amount, cur),
-        currency: cur,
-        accountId: d.accountId,
-        text: `${e.item.merchant} ${d.note}`,
-        source: effectiveChannelSource(e.item),
-        eventAt: itemEventMs(e.item),
-        sourceEventId: e.item.source_event_id ?? undefined,
-      },
-    };
-  };
-  const ordered = [...single].sort((a, b) => a.item.id - b.item.id);
-  const dates = ordered.map((e) => e.drafts[0].date).sort();
-  const [rows, aliasRows, habitRows, multiHabitRow] = await Promise.all([
-    db.transactions.where('date').between(addDays(dates[0], -3), addDays(dates[dates.length - 1], 3), true, true)
-      .filter((t) => !t.deletedAt && !t.categoryId.startsWith('sys-') && (t.type === 'expense' || t.type === 'income')).toArray(),
-    db.merchant_aliases.toArray().catch(() => []),
-    db.transactions.where('date').between(addDays(today, -60), today, true, true)
-      .filter((t) => !t.deletedAt && !t.categoryId.startsWith('sys-') && (t.type === 'expense' || t.type === 'income')).toArray(),
-    db.meta.get('inbox.habitMultiShops').catch(() => undefined),
-  ]);
-  const aliases: Record<string, string> = {};
-  for (const a of aliasRows) {
-    if (a.rawKey && a.alias) aliases[a.rawKey] = a.alias;
-  }
-  const dayShopCounts = new Map<string, number>();
-  for (const t of habitRows) {
-    const shop = normalizeShopWithAliases(t.merchant || t.note, aliases);
-    if (shop.length < 2) continue;
-    const key = `${t.date}|${shop}`;
-    dayShopCounts.set(key, (dayShopCounts.get(key) ?? 0) + 1);
-  }
-  const habitShops = new Set<string>(Array.isArray(multiHabitRow?.value) ? (multiHabitRow.value as string[]) : []);
-  for (const [k, cnt] of dayShopCounts) {
-    if (cnt >= 2) habitShops.add(k.split('|')[1]);
-  }
-  const dupOpts: FindDupOptions = { aliases, habitShops, maxDayGap: 3, allowOverseasFee: true };
-  const ledger = new Map(rows.map((t) => [t.id, t]));
-  const ledgerCands = (kind: string): DupCandidate[] => rows.filter((t) => t.type === kind)
-    .map((t) => ({ id: t.id, date: t.date, amountMinor: t.amountMinor, currency: t.currency, accountId: t.accountId, text: `${t.merchant ?? ''} ${t.note}`, eventAt: t.ts }));
-  const exp = ledgerCands('expense');
-  const inc = ledgerCands('income');
-
-  for (let i = 0; i < ordered.length; i++) {
-    const e = ordered[i];
-    const { cur, p } = probeOf(e);
-    // 收件匣內：排除同來源且超過短重試視窗的項目（除非 source_event_id 相同）
-    const earlier = ordered.slice(0, i).filter((o) => {
-      if (o.drafts[0].kind !== e.drafts[0].kind) return false;
-      if (effectiveChannelSource(o.item) !== p.source) return true;
-      if (e.item.source_event_id && o.item.source_event_id && e.item.source_event_id === o.item.source_event_id) return true;
-      const noticeAt = explicitEventMs(e.item.event_at);
-      const earlierAt = explicitEventMs(o.item.event_at);
-      if (noticeAt !== undefined && earlierAt !== undefined && noticeAt !== earlierAt) return false;
-      const oAt = itemEventMs(o.item);
-      return p.eventAt !== undefined && oAt !== undefined && Math.abs(p.eventAt - oAt) <= RETRY_WINDOW_MS;
-    }).map((o) => {
-      const q = probeOf(o);
-      return { id: String(o.item.id), ...q.p };
-    });
-    const inboxHit = findDuplicate(p, earlier, dupOpts);
-    const ledgerHit = findDuplicate(p, e.drafts[0].kind === 'income' ? inc : exp, dupOpts);
-    const useLedger = Boolean(ledgerHit && (!inboxHit || (ledgerHit.level === 'strong' && inboxHit.level !== 'strong')));
-    if (useLedger && ledgerHit) {
-      const t = ledger.get(ledgerHit.id)!;
-      e.dup = { level: ledgerHit.level, from: 'ledger', txId: t.id, label: `${shortDate(t.date, today)} ${t.merchant || t.note || '已記的帳'} ${formatMoney(t.amountMinor, cur)}` };
-    } else if (inboxHit) {
-      const other = ordered.find((o) => String(o.item.id) === inboxHit.id)!;
-      e.dup = {
-        level: inboxHit.level, from: 'inbox', inboxId: other.item.id,
-        label: `${SOURCE_LABEL[effectiveChannelSource(other.item)]?.label ?? '另一則'} 那筆`,
+  if (single.length) {
+    const probeOf = (e: InboxEntry) => {
+      const d = e.drafts[0];
+      const cur = d.currency ?? accounts.get(d.accountId)?.currency ?? 'TWD';
+      return {
+        cur,
+        p: {
+          date: d.date,
+          amountMinor: toMinor(d.amount, cur),
+          currency: cur,
+          accountId: d.accountId,
+          text: `${e.item.merchant} ${d.note}`,
+          source: effectiveChannelSource(e.item),
+          eventAt: itemEventMs(e.item),
+          sourceEventId: e.item.source_event_id ?? undefined,
+        },
       };
+    };
+    const ordered = [...single].sort((a, b) => a.item.id - b.item.id);
+    const dates = ordered.map((e) => e.drafts[0].date).sort();
+    const [rows, aliasRows, habitRows, multiHabitRow] = await Promise.all([
+      db.transactions.where('date').between(addDays(dates[0], -3), addDays(dates[dates.length - 1], 3), true, true)
+        .filter((t) => !t.deletedAt && !t.categoryId.startsWith('sys-') && (t.type === 'expense' || t.type === 'income')).toArray(),
+      db.merchant_aliases.toArray().catch(() => []),
+      db.transactions.where('date').between(addDays(today, -60), today, true, true)
+        .filter((t) => !t.deletedAt && !t.categoryId.startsWith('sys-') && (t.type === 'expense' || t.type === 'income')).toArray(),
+      db.meta.get('inbox.habitMultiShops').catch(() => undefined),
+    ]);
+    const aliases: Record<string, string> = {};
+    for (const a of aliasRows) {
+      if (a.rawKey && a.alias) aliases[a.rawKey] = a.alias;
+    }
+    const dayShopCounts = new Map<string, number>();
+    for (const t of habitRows) {
+      const shop = normalizeShopWithAliases(t.merchant || t.note, aliases);
+      if (shop.length < 2) continue;
+      const key = `${t.date}|${shop}`;
+      dayShopCounts.set(key, (dayShopCounts.get(key) ?? 0) + 1);
+    }
+    const habitShops = new Set<string>(Array.isArray(multiHabitRow?.value) ? (multiHabitRow.value as string[]) : []);
+    for (const [k, cnt] of dayShopCounts) {
+      if (cnt >= 2) habitShops.add(k.split('|')[1]);
+    }
+    const dupOpts: FindDupOptions = { aliases, habitShops, maxDayGap: 3, allowOverseasFee: true };
+    const ledger = new Map(rows.map((t) => [t.id, t]));
+    const ledgerCands = (kind: string): DupCandidate[] => rows.filter((t) => t.type === kind)
+      .map((t) => ({ id: t.id, date: t.date, amountMinor: t.amountMinor, currency: t.currency, accountId: t.accountId, text: `${t.merchant ?? ''} ${t.note}`, eventAt: t.ts }));
+    const exp = ledgerCands('expense');
+    const inc = ledgerCands('income');
+
+    for (let i = 0; i < ordered.length; i++) {
+      const e = ordered[i];
+      const { cur, p } = probeOf(e);
+      // 收件匣內：排除同來源且超過短重試視窗的項目（除非 source_event_id 相同）
+      const earlier = ordered.slice(0, i).filter((o) => {
+        if (o.drafts[0].kind !== e.drafts[0].kind) return false;
+        if (effectiveChannelSource(o.item) !== p.source) return true;
+        if (e.item.source_event_id && o.item.source_event_id && e.item.source_event_id === o.item.source_event_id) return true;
+        const noticeAt = explicitEventMs(e.item.event_at);
+        const earlierAt = explicitEventMs(o.item.event_at);
+        if (noticeAt !== undefined && earlierAt !== undefined && noticeAt !== earlierAt) return false;
+        const oAt = itemEventMs(o.item);
+        return p.eventAt !== undefined && oAt !== undefined && Math.abs(p.eventAt - oAt) <= RETRY_WINDOW_MS;
+      }).map((o) => {
+        const q = probeOf(o);
+        return { id: String(o.item.id), ...q.p };
+      });
+      const inboxHit = findDuplicate(p, earlier, dupOpts);
+      const ledgerHit = findDuplicate(p, e.drafts[0].kind === 'income' ? inc : exp, dupOpts);
+      const useLedger = Boolean(ledgerHit && (!inboxHit || (ledgerHit.level === 'strong' && inboxHit.level !== 'strong')));
+      if (useLedger && ledgerHit) {
+        const t = ledger.get(ledgerHit.id)!;
+        e.dup = { level: ledgerHit.level, from: 'ledger', txId: t.id, label: `${shortDate(t.date, today)} ${t.merchant || t.note || '已記的帳'} ${formatMoney(t.amountMinor, cur)}` };
+      } else if (inboxHit) {
+        const other = ordered.find((o) => String(o.item.id) === inboxHit.id)!;
+        e.dup = {
+          level: inboxHit.level, from: 'inbox', inboxId: other.item.id,
+          label: `${SOURCE_LABEL[effectiveChannelSource(other.item)]?.label ?? '另一則'} 那筆`,
+        };
+      }
     }
   }
   // 單筆轉帳亦比對帳本轉帳紀錄，避免跨通道轉帳通知重複入帳
-  const singleTransfers = entries.filter((e) => e.drafts.length === 1 && e.drafts[0].kind === 'transfer');
   if (singleTransfers.length) {
     const tDates = singleTransfers.map((e) => e.drafts[0].date).sort();
     const ledgerTransfers = await db.transfers
@@ -1090,6 +1156,71 @@ export async function markDuplicates(entries: InboxEntry[], today = todayKey()):
           from: 'ledger',
           txId: hit.id,
           label: `${shortDate(hit.date, today)} ${hit.note || '轉帳'} ${formatMoney(hit.fromAmountMinor, cur)}`,
+        };
+      }
+    }
+  }
+  // 無金額通知（如 LINE 卡片／銀行推播摘要）若在短時間內有跨管道通知或帳本紀錄，標記為高度可能重複
+  if (amountless.length) {
+    const aDates = amountless.map((e) => {
+      const ms = itemEventMs(e.item);
+      return ms !== undefined ? toDateKey(new Date(ms)) : (e.item.occurred?.slice(0, 10) || today);
+    }).sort();
+    const amountlessLedgerRows = await db.transactions
+      .where('date')
+      .between(addDays(aDates[0], -1), addDays(aDates[aDates.length - 1], 1), true, true)
+      .filter((t) => !t.deletedAt && !t.categoryId.startsWith('sys-') && (t.type === 'expense' || t.type === 'income'))
+      .toArray();
+    for (const e of amountless) {
+      const eMs = itemEventMs(e.item);
+      if (eMs === undefined) continue;
+      const eKws = extractBankPayKeywords(`${e.item.card ?? ''} ${e.item.merchant} ${e.item.text}`);
+      const eSrc = effectiveChannelSource(e.item);
+
+      let bestTx: typeof amountlessLedgerRows[number] | null = null;
+      let bestTxDiff = Infinity;
+      for (const t of amountlessLedgerRows) {
+        const tTime = t.ts || t.createdAt;
+        if (!tTime) continue;
+        const diff = Math.abs(eMs - tTime);
+        const tKws = extractBankPayKeywords(`${accounts.get(t.accountId)?.name ?? ''} ${t.merchant ?? ''} ${t.note}`);
+        const kwMatch = eKws.length > 0 && tKws.some((k) => eKws.includes(k));
+        if ((diff <= SHORT_DEDUP_WINDOW_MS || (diff <= BANK_MATCH_WINDOW_MS && kwMatch)) && diff < bestTxDiff) {
+          bestTx = t;
+          bestTxDiff = diff;
+        }
+      }
+      if (bestTx) {
+        e.dup = {
+          level: 'strong',
+          from: 'ledger',
+          txId: bestTx.id,
+          label: `${shortDate(bestTx.date, today)} ${bestTx.merchant || bestTx.note || '已記的帳'} ${formatMoney(bestTx.amountMinor, bestTx.currency)}`,
+        };
+        continue;
+      }
+
+      let bestOther: InboxEntry | null = null;
+      let bestOtherDiff = Infinity;
+      for (const o of single) {
+        if (o.item.id === e.item.id) continue;
+        const oMs = itemEventMs(o.item);
+        if (oMs === undefined) continue;
+        const diff = Math.abs(eMs - oMs);
+        const oSrc = effectiveChannelSource(o.item);
+        const oKws = extractBankPayKeywords(`${o.item.card ?? ''} ${o.item.merchant} ${o.item.text} ${accounts.get(o.drafts[0].accountId)?.name ?? ''}`);
+        const kwMatch = eKws.length > 0 && oKws.some((k) => eKws.includes(k));
+        if (((diff <= SHORT_DEDUP_WINDOW_MS && oSrc !== eSrc) || (diff <= SHORT_DEDUP_WINDOW_MS) || (diff <= BANK_MATCH_WINDOW_MS && kwMatch)) && diff < bestOtherDiff) {
+          bestOther = o;
+          bestOtherDiff = diff;
+        }
+      }
+      if (bestOther) {
+        e.dup = {
+          level: 'strong',
+          from: 'inbox',
+          inboxId: bestOther.item.id,
+          label: `${SOURCE_LABEL[effectiveChannelSource(bestOther.item)]?.label ?? '另一則'} 那筆（相隔 ${Math.round(bestOtherDiff / 1000)} 秒）`,
         };
       }
     }
@@ -2572,9 +2703,24 @@ export async function processInboxOnStartup(): Promise<{ booked: number; pending
     }).catch(() => undefined);
   }
   const r = await bookInboxEntries(autoReady, { skipDuplicates: true, auto: true });
-  const pending = entries.filter((e) => !r.clearedItemIds.includes(e.item.id)).length;
+  const clearedSet = new Set(r.clearedItemIds);
+  const remaining = entries.filter((e) => !clearedSet.has(e.item.id));
+  let merged = 0;
+  const amountlessRemaining = remaining.filter((e) => e.drafts.length === 0 && !e.item.merge_with_id);
+  if (amountlessRemaining.length) {
+    await markDuplicates(remaining).catch(() => undefined);
+    for (const e of amountlessRemaining) {
+      if (e.dup?.level === 'strong' && e.dup.from === 'ledger' && e.dup.txId) {
+        if (await mergeDuplicate(e).catch(() => false)) {
+          clearedSet.add(e.item.id);
+          merged++;
+        }
+      }
+    }
+  }
+  const pending = entries.filter((e) => !clearedSet.has(e.item.id)).length;
   useInboxCount.getState().set(pending);
-  return { booked: r.count, pending, merged: 0 };
+  return { booked: r.count, pending, merged };
 }
 
 /** 下拉刷新／回到前景：和開啟 App 一樣處理收件匣（自動入帳、合併重複），有入帳就提示 */

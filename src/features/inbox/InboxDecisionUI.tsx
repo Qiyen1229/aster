@@ -213,7 +213,7 @@ export function SplitSkipControl({
   }, [open]);
 
   return (
-    <span style={{ position: 'relative', display: 'inline-block' }}>
+    <span className="inbox-skip-wrap" style={{ position: 'relative' }}>
       <button
         ref={btnRef}
         type="button"
@@ -334,9 +334,19 @@ export function InboxBlockSheet({ entry, entries, onClose, onSave }: {
           </button>
         ))}
       </div>
-      {field === 'keyword' && <label className="field">關鍵字
-        <input className="input" value={keyword} maxLength={80} onChange={(e) => setKeyword(e.target.value)} />
-      </label>}
+      {field === 'keyword' && (
+        <label className="inbox-block-keyword-field">
+          <span className="inbox-block-keyword-label">關鍵字</span>
+          <input
+            className="inbox-block-keyword-input"
+            value={keyword}
+            maxLength={80}
+            placeholder="輸入要封鎖的通知關鍵字（至少 2 字）"
+            autoFocus
+            onChange={(e) => setKeyword(e.target.value)}
+          />
+        </label>
+      )}
       <p className="muted" aria-live="polite">符合條件的通知會從收件匣清除。目前符合 {matched} 則，可在黑名單解除封鎖。</p>
       <button type="button" className="btn-destructive touch-shortcut" disabled={busy || !rule.value || (field === 'keyword' && rule.value.length < 2)}
         onClick={async () => {

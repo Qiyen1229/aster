@@ -450,9 +450,9 @@ export default function InboxPage() {
 
   const renderNoticeMenu = (entry: InboxEntry, onEdit: () => void) => (
     <div className="inbox-more-menu">
-      <button type="button" className="touch-action-text" disabled={busy} onClick={() => { setMoreId(null); onEdit(); }}>編輯</button>
-      <button type="button" className="touch-action-text" disabled={busy} onClick={() => { setMoreId(null); setAutomationEntry(entry); }}>自動化</button>
-      <button type="button" className="touch-action-text" disabled={busy} onClick={() => { setMoreId(null); setBlockEntry(entry); }}>封鎖</button>
+      <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setMoreId(null); onEdit(); }}>編輯</button>
+      <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setMoreId(null); setAutomationEntry(entry); }}>自動化</button>
+      <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setMoreId(null); setBlockEntry(entry); }}>封鎖</button>
       <SplitSkipControl disabled={busy} onSkip={(reason) => skip(entry, reason)} />
     </div>
   );
@@ -566,16 +566,28 @@ export default function InboxPage() {
                 {inboxHint(e.review || '無法辨識金額，請手動補填')}
               </div>
             )}
+            {e.dup && (
+              <div className={`inbox-note-bar${e.dup.level === 'strong' ? ' warning' : ''}`} role="note">
+                {e.dup.level === 'strong' ? '可能重複：' : '金額相同：'}
+                {e.dup.from === 'ledger' ? `帳本裡已有 ${e.dup.label}` : `和 ${e.dup.label}是同一次消費？`}
+              </div>
+            )}
             <div className="inbox-row-actions">
+              {e.dup?.from === 'ledger' && (
+                <button type="button" className="btn-primary" disabled={busy} onClick={() => void merge(e)}>合併</button>
+              )}
+              {e.dup?.from === 'inbox' && (
+                <button type="button" className="btn-primary" disabled={busy} onClick={() => void skip(e, 'duplicate')}>標為重複</button>
+              )}
               {aiEnabledLocally() && (e.item.text || e.item.merchant) && (
                 <button type="button" className="btn-secondary" disabled={aiBusyId === e.item.id} onClick={() => void aiParse(e)}>
                   {aiBusyId === e.item.id ? '解析中…' : <><AiMark /> Cilo 解析</>}
                 </button>
               )}
-              <button type="button" className="btn-primary" onClick={() => edit(e)}>手動入帳</button>
+              <button type="button" className={e.dup ? 'btn-secondary' : 'btn-primary'} onClick={() => edit(e)}>手動入帳</button>
               <button
                 type="button"
-                className="btn-ghost"
+                className="btn-secondary inbox-more-btn"
                 aria-label="更多操作"
                 aria-expanded={isMoreOpen}
                 onClick={() => setMoreId(isMoreOpen ? null : e.item.id)}
@@ -674,7 +686,7 @@ export default function InboxPage() {
                       onChange={(val) => updateDraft(e.item.id, i, { accountId: val })}
                         options={accountOptions}
                     />
-                    <button type="button" className="btn-ghost" onClick={() => edit(e)}>完整編輯</button>
+                    <button type="button" className="btn-secondary" onClick={() => edit(e)}>完整編輯</button>
                   </div>
                   <InboxDecisionMeta
                     entry={e}
@@ -744,7 +756,7 @@ export default function InboxPage() {
                   )}
                   <button
                     type="button"
-                    className="btn-ghost"
+                    className="btn-secondary inbox-more-btn"
                     aria-label="更多操作"
                     aria-expanded={isMoreOpen}
                     onClick={() => setMoreId(isMoreOpen ? null : e.item.id)}
@@ -919,12 +931,12 @@ export default function InboxPage() {
                           <div className="inbox-row-actions">
                             <button type="button" className="btn-primary" disabled={busy} onClick={() => void bookFc(p)}>入帳</button>
                             <button type="button" className="btn-secondary" disabled={busy} onClick={() => editFc(p)}>編輯</button>
-                            <button type="button" className="btn-ghost" onClick={() => setFcMoreId(isFcMore ? null : p.id)}>⋯</button>
+                            <button type="button" className="btn-secondary inbox-more-btn" aria-label="更多操作" onClick={() => setFcMoreId(isFcMore ? null : p.id)}>⋯</button>
                           </div>
                           {isFcMore && (
-                            <div className="inbox-more-menu">
-                              <button type="button" className="btn-ghost" disabled={busy} onClick={() => { void fcRun(() => registerForecast(p)); setFcMoreId(null); }}>登記成週期</button>
-                              <button type="button" className="btn-ghost" disabled={busy} onClick={() => { void fcRun(() => skipForecast(p.id)); setFcMoreId(null); }}>略過</button>
+                            <div className="inbox-more-menu inbox-more-menu-2">
+                              <button type="button" className="btn-secondary" disabled={busy} onClick={() => { void fcRun(() => registerForecast(p)); setFcMoreId(null); }}>登記成週期</button>
+                              <button type="button" className="btn-secondary" disabled={busy} onClick={() => { void fcRun(() => skipForecast(p.id)); setFcMoreId(null); }}>略過</button>
                             </div>
                           )}
                         </div>

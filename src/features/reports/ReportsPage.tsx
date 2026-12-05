@@ -397,9 +397,15 @@ export default function ReportsPage() {
               <div className="stat"><div className="k">收支比</div><div className="v num">{a.ratio === null ? '—' : `${a.ratio.toFixed(0)}%`}</div></div>
               <div className="stat"><div className="k">日均花費</div><div className="v num"><Amount minor={a.dailyAvg} currency={base} tone="none" opts={{ decimals: 0 }} /></div></div>
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '6px 16px', marginTop: 8, fontSize: '0.85rem' }} className="muted">
-              {a.maxTx && <button className="touch-action-text" onClick={() => setDetail({ title: '最大單筆', txs: [a.maxTx!] })}>最大單筆 <Amount minor={statAmount(a.maxTx)} currency={base} />（{a.maxTx.note || cats.map.get(a.maxTx.categoryId)?.name}）</button>}
-              <span style={{ whiteSpace: 'nowrap' }}>{a.count} 筆</span>
+            <div className="reports-summary-foot muted">
+              {a.maxTx ? (
+                <button type="button" className="touch-action-text reports-max-tx-btn" onClick={() => setDetail({ title: '最大單筆', txs: [a.maxTx!] })}>
+                  <span className="reports-max-tx-label">最大單筆</span>
+                  <Amount minor={statAmount(a.maxTx)} currency={base} />
+                  <span className="reports-max-tx-note">（{a.maxTx.note || cats.map.get(a.maxTx.categoryId)?.name}）</span>
+                </button>
+              ) : <span />}
+              <span className="reports-summary-count">{a.count} 筆</span>
             </div>
           </section>
 

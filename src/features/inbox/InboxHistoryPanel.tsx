@@ -50,26 +50,26 @@ export function InboxHistoryPanel({ history, accounts, categories, today }: {
                 </div>
                 <Amount className="num inbox-row-amt" minor={amount} currency={currency} />
               </div>
-              <div className="inbox-row-actions">
-                <button type="button" className="btn-secondary" onClick={() => {
+              <div className="inbox-history-footer">
+                {item.details.length > 0 ? (
+                  <details className="inbox-history-details">
+                    <summary>判斷細節</summary>
+                    {item.details.map(({ outcome, decision, appliedRules }) => (
+                      <div key={decision.id} className="inbox-history-decision">
+                        <strong>{LABEL[outcome]}</strong> · {hideAmounts
+                          ? redactNoticeAmounts(decision.inboxDisposition?.reason ?? DEFAULT_REASON[outcome])
+                          : decision.inboxDisposition?.reason ?? DEFAULT_REASON[outcome]}
+                        {!hideAmounts && decision.snippet && <div className="muted">{decision.snippet}</div>}
+                        <AppliedRuleList fields={appliedRules} />
+                      </div>
+                    ))}
+                  </details>
+                ) : <span />}
+                <button type="button" className="btn-secondary inbox-history-edit-btn" onClick={() => {
                   if (isTransfer) useUI.getState().editTransfer(item.row.id);
                   else useUI.getState().editTx(item.row.id);
                 }}>編輯</button>
               </div>
-              {item.details.length > 0 && (
-                <details className="inbox-history-details">
-                  <summary>判斷細節</summary>
-                  {item.details.map(({ outcome, decision, appliedRules }) => (
-                    <div key={decision.id} className="inbox-history-decision">
-                      <strong>{LABEL[outcome]}</strong> · {hideAmounts
-                        ? redactNoticeAmounts(decision.inboxDisposition?.reason ?? DEFAULT_REASON[outcome])
-                        : decision.inboxDisposition?.reason ?? DEFAULT_REASON[outcome]}
-                      {!hideAmounts && decision.snippet && <div className="muted">{decision.snippet}</div>}
-                      <AppliedRuleList fields={appliedRules} />
-                    </div>
-                  ))}
-                </details>
-              )}
             </div>
           );
         })}

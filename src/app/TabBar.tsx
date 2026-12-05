@@ -62,9 +62,20 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
   const tabEls = useRef(new Map<string, HTMLElement>());
   const activeTo = [...LEFT, ...RIGHT].find((t) => pathname === t.to || pathname.startsWith(`${t.to}/`))?.to ?? null;
   const [scrubTo, setScrubTo] = useState<string | null>(null);
+  const [pendingTo, setPendingTo] = useState<string | null>(null);
+  const pendingTimer = useRef(0);
   const [lensShown, setLensShown] = useState(false);
   const [resumeKey, setResumeKey] = useState(0);
-  const shownTo = scrubTo === HOME ? null : (scrubTo ?? activeTo); // 滑到中間首頁時透鏡淡出，由圓珠自己發光
+  const effectiveActiveTo = pendingTo ? (pendingTo === HOME ? null : pendingTo) : activeTo;
+  const shownTo = scrubTo === HOME ? null : (scrubTo ?? effectiveActiveTo); // 滑到中間首頁時透鏡淡出，由圓珠自己發光
+
+  useEffect(() => {
+    if (!pendingTo) return;
+    if ((pendingTo === HOME && isLedgerPath(pathname)) || activeTo === pendingTo) {
+      window.clearTimeout(pendingTimer.current);
+      setPendingTo(null);
+    }
+  }, [pathname, activeTo, pendingTo]);
   const phys = useRef({
     x: makeSpring(), raf: 0, last: 0, dragging: false, placed: false,
     anim: null as Animation | null, track: null as SpringTrack | null, t0: 0,
@@ -163,8 +174,8 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
     freeze(); stopRaf();
     P.x.t = x;
     if (!el || typeof el.animate !== 'function') { kick(); return; }
-    // 60fps 俐落彈簧（關鍵影格減半，off-main-thread WAAPI 純 transform 合成）
-    const track = sampleSpring(P.x.p, x, P.x.v, 22, 0.86, 0.55, 60);
+    // 60fps 俐落彈簧（off-main-thread WAAPI 純 transform 合成）
+    const track = sampleSpring(P.x.p, x, P.x.v, 24, 0.88, 0.48, 60);
     if (track.pos.length < 3) { P.x.p = x; P.x.t = x; P.x.v = 0; paint(); return; }
     const frames = track.pos.map((p, i) => ({ transform: lensTransform(p, track.vel[i]) }));
     P.track = track; P.t0 = performance.now();
@@ -193,11 +204,15 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
   useLayoutEffect(() => {
     if (scrubTo) return;
     const P = phys.current;
-    const r = activeTo ? rectOf(activeTo) : null;
+    const r = effectiveActiveTo ? rectOf(effectiveActiveTo) : null;
     if (!r) {
       if (P.placed && lensShown) {
         const hx = homeLensX();
         if (hx !== null) aim(hx, false);
+      } else if (!P.placed) {
+        sizeLens();
+        const hx = homeLensX();
+        if (hx !== null) aim(hx, true);
       }
       setLensShown(false);
       return;
@@ -214,7 +229,7 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
     }
     setLensShown(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTo, scrubTo, resumeKey]);
+  }, [effectiveActiveTo, scrubTo, resumeKey]);
   // 視窗或膠囊大小改變（旋轉、字級、背景喚醒重建）時重新對位
   useLayoutEffect(() => {
     const cap = capRef.current;
@@ -235,6 +250,7 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
   }, [shownTo, resumeKey]);
   // 卸載（含開發模式 StrictMode 的模擬卸載）時停掉動畫迴圈，並把 raf 歸零，否則之後 kick() 會以為迴圈還在跑而永遠不再啟動
   useEffect(() => () => {
+    window.clearTimeout(pendingTimer.current);
     const P = phys.current;
     cancelAnimationFrame(P.raf); P.raf = 0;
     if (P.anim) { P.anim.onfinish = null; P.anim.cancel(); P.anim = null; P.track = null; }
@@ -398,6 +414,11 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
     const to = cancelled ? activeTo : st.moved ? nearestTo(projectEnd(e.clientX, st.v)) : st.to;
     swallowClick.current = !cancelled;
     window.setTimeout(() => { swallowClick.current = false; }, 80);
+    if (!cancelled && to && (to === HOME ? (pathname !== HOME || Boolean(search)) : (pathname !== to || Boolean(search)))) {
+      window.clearTimeout(pendingTimer.current);
+      setPendingTo(to);
+      pendingTimer.current = window.setTimeout(() => setPendingTo(null), 450);
+    }
     setScrubTo(null);
     const r = to && to !== HOME ? rectOf(to) : null;
     if (r) {
