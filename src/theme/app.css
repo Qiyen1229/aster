@@ -4835,14 +4835,12 @@ button.accent, button.muted { min-height: 44px; }
   flex: none; padding: 4px 10px; border-radius: 999px;
   font-size: 0.78rem; font-weight: 600; font-variant-numeric: tabular-nums;
   background: var(--surface); color: var(--accent-text);
-  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
 }
 .quick-secondary-actions { display: flex; gap: 8px; }
 .quick-sub-act {
   flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   padding: 9px 12px; border-radius: 12px; font-size: 0.84rem; font-weight: 600;
   background: var(--surface-2); color: var(--text);
-  border: 1px solid var(--sep);
 }
 .quick-sub-act:active { transform: scale(0.98); background: var(--surface-3); }
 
@@ -4857,17 +4855,16 @@ button.accent, button.muted { min-height: 44px; }
 }
 .quick-empty-pin {
   padding: 11px 14px; border-radius: 14px; font-size: 0.82rem; color: var(--text-2);
-  background: var(--surface); border: 1px dashed var(--sep); text-align: center;
+  background: var(--surface); text-align: center;
 }
 .quick-list { display: flex; flex-direction: column; gap: 6px; }
 .quick-item {
   display: flex; align-items: center; border-radius: 14px;
-  background: var(--surface); border: 1px solid var(--sep); overflow: hidden;
-  transition: background 120ms ease, border-color 120ms ease;
+  background: var(--surface); overflow: hidden;
+  transition: background 120ms ease;
 }
 .quick-item.is-pinned {
-  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
-  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
 }
 .quick-item-tap {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
