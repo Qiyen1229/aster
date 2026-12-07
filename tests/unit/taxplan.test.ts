@@ -129,13 +129,24 @@ describe('資料層：即將除息事件', () => {
   });
 
   it('今年已除息、還沒發放的股利也算進同年基準（不會高估剩餘的 8.5% 抵減額度）', async () => {
+    // 固定同年基準日（避免 12 月底 addDays(+25) 跨入隔年而歸入不同課稅年度）
+    const refToday = '2026-06-15';
     // 已除息（exDate 在過去）但發放日在未來、狀態仍是 announced：不在「未來事件」裡，但同年度已確定會領到
-    await db.dividends.add({ id: 'dx', stockId: 's1', accountId: 'a', kind: 'cash', status: 'announced', exDate: addDays(today, -3), payDate: addDays(today, 10), perShareDec: '2', sharesHeldDec: '15000', grossMinor: 0, withholdingTaxMinor: 0, nhiSupplementMinor: 0, feeMinor: 0, netMinor: 0, currency: 'TWD', createdAt: 1, updatedAt: 1 } as never);
-    await db.dividends.add({ id: 'dn', stockId: 's1', accountId: 'a', kind: 'cash', status: 'announced', exDate: addDays(today, 5), payDate: addDays(today, 25), perShareDec: '1.4', sharesHeldDec: '15000', grossMinor: 0, withholdingTaxMinor: 0, nhiSupplementMinor: 0, feeMinor: 0, netMinor: 0, currency: 'TWD', createdAt: 1, updatedAt: 1 } as never);
-    const plan = await loadTaxPlan(today);
+    await db.dividends.add({ id: 'dx', stockId: 's1', accountId: 'a', kind: 'cash', status: 'announced', exDate: addDays(refToday, -3), payDate: addDays(refToday, 10), perShareDec: '2', sharesHeldDec: '15000', grossMinor: 0, withholdingTaxMinor: 0, nhiSupplementMinor: 0, feeMinor: 0, netMinor: 0, currency: 'TWD', createdAt: 1, updatedAt: 1 } as never);
+    await db.dividends.add({ id: 'dn', stockId: 's1', accountId: 'a', kind: 'cash', status: 'announced', exDate: addDays(refToday, 5), payDate: addDays(refToday, 25), perShareDec: '1.4', sharesHeldDec: '15000', grossMinor: 0, withholdingTaxMinor: 0, nhiSupplementMinor: 0, feeMinor: 0, netMinor: 0, currency: 'TWD', createdAt: 1, updatedAt: 1 } as never);
+    const plan = await loadTaxPlan(refToday);
     expect(plan.events).toHaveLength(1); // 只有未來那筆是事件
     // 基準 ＝ 已除息未發放的 30,000；抵減已用掉 round(30,000 × 8.5%) = 2,550，剩下 80,000 − 2,550
     expect(plan.events[0].creditRemainingBefore).toBe(80_000 - 2_550);
+  });
+
+  it('跨年發放的已除息股利不扣減明年的 8.5% 抵減額度', async () => {
+    const decToday = '2026-12-07';
+    await db.dividends.add({ id: 'dx', stockId: 's1', accountId: 'a', kind: 'cash', status: 'announced', exDate: addDays(decToday, -3), payDate: addDays(decToday, 10), perShareDec: '2', sharesHeldDec: '15000', grossMinor: 0, withholdingTaxMinor: 0, nhiSupplementMinor: 0, feeMinor: 0, netMinor: 0, currency: 'TWD', createdAt: 1, updatedAt: 1 } as never);
+    await db.dividends.add({ id: 'dn', stockId: 's1', accountId: 'a', kind: 'cash', status: 'announced', exDate: addDays(decToday, 5), payDate: addDays(decToday, 25), perShareDec: '1.4', sharesHeldDec: '15000', grossMinor: 0, withholdingTaxMinor: 0, nhiSupplementMinor: 0, feeMinor: 0, netMinor: 0, currency: 'TWD', createdAt: 1, updatedAt: 1 } as never);
+    const plan = await loadTaxPlan(decToday);
+    expect(plan.events).toHaveLength(1);
+    expect(plan.events[0].creditRemainingBefore).toBe(80_000);
   });
 });
 

@@ -62,9 +62,12 @@ jobs:
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
       - uses: actions/setup-python@v5
+        if: always()
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: server/requirements*.txt
       - run: pip install pip-audit
+        if: always()
       - run: pip-audit -r server/requirements.txt
+        if: always()

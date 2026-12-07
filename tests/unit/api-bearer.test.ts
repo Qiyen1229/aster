@@ -257,7 +257,7 @@ describe('跨源 VITE_API_URL 與 Bearer JWT 認證', () => {
 
     const { createElement } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
-    const { StaticRouter } = await import('react-router-dom/server');
+    const { StaticRouter } = await import('react-router-dom');
     const { PrivacyPage } = await import('@/features/legal/LegalPages');
     const html = renderToStaticMarkup(createElement(StaticRouter, { location: '/privacy' }, createElement(PrivacyPage)));
     expect(html).toContain('隱私權政策');

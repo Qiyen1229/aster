@@ -152,11 +152,11 @@ describe('v4.1.22 功能升級與安全性驗證', () => {
   });
 
   describe('版本更新重點標題與結構檢驗', () => {
-    it('v4.1.22 的各項更新重點標題維持在 10 字以內，簡潔俐落', () => {
-      const v4122 = RELEASE_NOTES.find((n) => n.version === '4.1.22');
-      expect(v4122).toBeDefined();
-      expect(v4122!.features.length).toBeGreaterThanOrEqual(3);
-      for (const f of v4122!.features) {
+    it('最新版本的各項更新重點標題維持在 10 字以內，簡潔俐落', () => {
+      const latest = RELEASE_NOTES[0];
+      expect(latest).toBeDefined();
+      expect(latest.features.length).toBeGreaterThanOrEqual(3);
+      for (const f of latest.features) {
         expect(f.title.length).toBeLessThanOrEqual(10);
       }
     });

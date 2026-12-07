@@ -15,10 +15,12 @@ describe('v4.1.20 新功能彈窗與標題精簡', () => {
     }
   });
 
-  it('4.1.19 動效標題已精煉為「優化動態效果」', () => {
-    const n19 = RELEASE_NOTES.find((n) => n.version === '4.1.19');
-    expect(n19).toBeDefined();
-    expect(n19?.features.some((f) => f.title === '優化動態效果')).toBe(true);
+  it('最新版本（v0.1.309 重新起算）更新重點標題皆維持在 10 字以內', () => {
+    const latest = RELEASE_NOTES[0];
+    expect(latest).toBeDefined();
+    for (const f of latest.features) {
+      expect(f.title.length).toBeLessThanOrEqual(10);
+    }
   });
 
   it('getRecentFeatures 能夠取得最新版本的重點功能清單', () => {
