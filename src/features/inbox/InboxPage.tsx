@@ -16,7 +16,7 @@ import { todayKey } from '@/domain/period';
 import { deleteTransactions, deleteTransfers } from '@/db/repo/ledger';
 import { unsettleDebt } from '@/db/repo/plan';
 import {
-  ackInbox, bookInboxEntries, clearInboxBookingReceipt, confirmInboxEntry, effectiveChannelSource, evaluateInboxAutoBook, getChannelHealthAlerts, getInboxSyncState, getPendingInboxPair, inboxExpiresAt, inboxExpiresSoon, inboxSender, itemEventMs, mergeDuplicate, mergePendingInboxPair, loadInbox, markDuplicates, needsInboxAccountConfirmation, offsetInboxEntryAsRefund, settleInboxEntryWithDebt, skipInboxEntry, SOURCE_LABEL, useInboxCount,
+  ackInbox, bookInboxEntries, clearInboxBookingReceipt, confirmInboxEntry, effectiveChannelSource, evaluateInboxAutoBook, getChannelHealthAlerts, getInboxSyncState, getPendingInboxPair, inboxExpiresAt, inboxExpiresSoon, inboxSender, itemEventMs, mergeDuplicate, mergePendingInboxPair, loadInbox, markDuplicates, needsInboxAccountConfirmation, offsetInboxEntryAsRefund, settleInboxEntryWithDebt, skipInboxEntry, SOURCE_LABEL, syncInboxBlockRulesToServer, useInboxCount,
   type ChannelHealthAlert,
   type InboxEntry,
   type MatchedRefundCandidate,
@@ -379,6 +379,7 @@ export default function InboxPage() {
         ? current : { ...current, blockRules: [...rules, rule] };
       await saveSetting('inbox', next);
       useSettings.setState({ inbox: next });
+      void syncInboxBlockRulesToServer(next, true);
       setBlockEntry(null);
       await reload(true);
       snack('已儲存封鎖條件');

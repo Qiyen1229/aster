@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.security import utcnow
@@ -100,4 +100,15 @@ class EmailForwardBinding(Base):
     last_received_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
     received_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class InboxBlockConfig(Base):
+    """使用者收件匣封鎖規則（黑名單關鍵字與發送者／商家／關鍵字規則），供後端收件端直接擋掉通知與推播。"""
+
+    __tablename__ = "inbox_block_configs"
+
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    blacklist_json: Mapped[str] = mapped_column(Text, default="[]")
+    block_rules_json: Mapped[str] = mapped_column(Text, default="[]")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)

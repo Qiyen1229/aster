@@ -27,6 +27,9 @@ from app.schema.inbox import (
     EmailForwardSetup,
     HookItem,
     HookResult,
+    InboxBlockConfigIn,
+    InboxBlockConfigOut,
+    InboxBlockRuleIn,
     InboxItemOut,
     PairBookingRequest,
     TokenCreate,
@@ -93,6 +96,18 @@ def ack(body: AckRequest, user: User = Depends(get_current_user), db: Session = 
     return AckResult(ids=InboxService(db).ack(user, body.ids))
 
 
+@router.get("/block-rules", response_model=InboxBlockConfigOut, summary="取得收件匣封鎖規則")
+def get_block_rules(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> InboxBlockConfigOut:
+    blacklist, rules = InboxService(db).get_block_config(user.id)
+    return InboxBlockConfigOut(blacklist=blacklist, block_rules=[InboxBlockRuleIn.model_validate(r) for r in rules])
+
+
+@router.put("/block-rules", response_model=InboxBlockConfigOut, summary="同步收件匣封鎖規則至後端")
+def put_block_rules(body: InboxBlockConfigIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> InboxBlockConfigOut:
+    blacklist, rules = InboxService(db).set_block_config(user, body)
+    return InboxBlockConfigOut(blacklist=blacklist, block_rules=rules)
+
+
 def _dispatch_inbox_push(user_id: int, item_id: int) -> None:
     """在背景發送收件匣推播，避免 WebPush 外部連線延遲導致 iPhone 捷徑要求逾時。"""
     try:
@@ -123,6 +138,8 @@ def hook(body: HookItem, background_tasks: BackgroundTasks, client: ClientInfo =
     item, status = svc.receive_with_status(user, row, body)
     if status == "noise":
         return HookResult(message="已略過非消費通知")
+    if status == "blocked":
+        return HookResult(message="已依封鎖規則略過")
     if status == "duplicate" or item is None:
         return HookResult(message="已收到（重複通知略過）")
     # 先提交交易再排程背景推播，避免背景工作早於 request commit 讀取或出現失敗交易的幽靈推播
@@ -190,6 +207,8 @@ def hook_email(
         return HookResult(message="已收到 Gmail 轉寄驗證信")
     if status == "noise":
         return HookResult(message="已略過非消費通知")
+    if status == "blocked":
+        return HookResult(message="已依封鎖規則略過")
     if status == "duplicate" or item is None:
         return HookResult(message="已收到（重複通知略過）")
 

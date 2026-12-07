@@ -1502,14 +1502,36 @@ async function checkInboxReviewContext(entries: InboxEntry[], today: string): Pr
 }
 
 let inflightLoad: Promise<InboxEntry[]> | null = null;
+let lastSyncedBlockFingerprint = '';
+
+/** 將使用者的封鎖規則（blacklist + blockRules）同步至後端，讓捷徑／Email 收件端直接擋掉推播。 */
+export async function syncInboxBlockRulesToServer(
+  config: Pick<InboxSettings, 'blacklist' | 'blockRules'> = useSettings.getState().inbox,
+  force = false,
+): Promise<void> {
+  if (!AUTH_ENABLED || !useAuth.getState().user) return;
+  const payload = {
+    blacklist: config.blacklist ?? [],
+    block_rules: (config.blockRules ?? []).map((r) => ({ field: r.field, value: r.value })),
+  };
+  const fp = JSON.stringify(payload);
+  if (!force && fp === lastSyncedBlockFingerprint) return;
+  try {
+    await api('/api/inbox/block-rules', { method: 'PUT', body: JSON.stringify(payload) });
+    lastSyncedBlockFingerprint = fp;
+  } catch {
+    // 離線或未連線時靜默略過，下次載入收件匣再補同步
+  }
+}
 
 export async function loadInbox(): Promise<InboxEntry[]> {
   if (inflightLoad) return inflightLoad;
   inflightLoad = (async () => {
+    const config = useSettings.getState().inbox;
+    void syncInboxBlockRulesToServer(config);
     const [items, ctx, fallback] = await Promise.all([fetchInbox(), parseContext(), fallbackAccount()]);
     const out: InboxEntry[] = [];
     const dropped: InboxEntry[] = [];
-    const config = useSettings.getState().inbox;
     for (const entry of await prepareInboxEntries(items, ctx, fallback, true)) {
       const decision = evaluateInboxAutoBook(entry, config);
       if (decision.action !== 'skip') {

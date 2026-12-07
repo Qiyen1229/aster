@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 import secrets
+import unicodedata
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import delete, func, select
@@ -19,9 +20,9 @@ from sqlalchemy.orm import Session, aliased
 
 from app.core.request_info import ClientInfo
 from app.core.security import utcnow
-from app.model import InboxBooking, InboxDedupeKey, InboxExpiry, InboxItem, InboxToken, User
+from app.model import InboxBlockConfig, InboxBooking, InboxDedupeKey, InboxExpiry, InboxItem, InboxToken, User
 from app.repository.sync_repository import SyncRepository
-from app.schema.inbox import BookingRequest, HookItem
+from app.schema.inbox import BookingRequest, HookItem, InboxBlockConfigIn, InboxBlockRuleIn
 from app.service.audit_service import AuditService
 from app.service.errors import ServiceError
 
@@ -105,6 +106,86 @@ def is_noise_notification(body: HookItem) -> bool:
         if _DIGIT_RE.search(combined) or _OFFICIAL_ACTION_SENDER_RE.search(f"{body.card} {combined}"):
             return False
     return True
+
+
+_GENERIC_APP_RE = re.compile(
+    r"^(?:訊息|簡訊|messages?|sms|mail|gmail|outlook|whatsapp|telegram|messenger|wechat|微信)$",
+    re.IGNORECASE,
+)
+_BLACKLIST_NOISE_RE = re.compile(r"^(?:您於\d+|[\d/:-]{2,}|【|\+886)$")
+_COLON_PREFIX_RE = re.compile(r"^([^:：]{1,30})[:：]\s*(.+)$")
+_BRACKET_PREFIX_RE = re.compile(r"^[【\[]([^】\]]{2,24})[】\]]")
+_NON_SENDER_PREFIX_RE = re.compile(r"^(?:\d|NT\$|\$|通知|明細|帳號|卡號|末四碼|後四碼|時間|金額|消費|刷卡|付款|您)", re.IGNORECASE)
+
+
+def _norm_block_value(s: str) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", s or "").strip()).lower()
+
+
+def _is_line_chat_card(card: str) -> bool:
+    lines = [ln.strip() for ln in (card or "").splitlines() if ln.strip()]
+    app = lines[-1] if lines else ""
+    return bool(re.match(r"^line$", app, re.IGNORECASE) or (re.search(r"\bLINE\b", app, re.IGNORECASE) and not re.search(r"pay|bank|錢包|購物", app, re.IGNORECASE)))
+
+
+def _extract_inbox_sender(text: str, card: str) -> str:
+    norm_text = unicodedata.normalize("NFKC", text or "").strip()
+    text_lines = [ln.strip() for ln in norm_text.splitlines() if ln.strip()]
+    if _is_line_chat_card(card):
+        if not text_lines:
+            return ""
+        m = _COLON_PREFIX_RE.match(text_lines[0])
+        if m:
+            return m.group(1).strip()
+        return text_lines[0] if len(text_lines) >= 2 else ""
+
+    card_lines = [ln.strip() for ln in (card or "").splitlines() if ln.strip()]
+    app = card_lines[-1] if card_lines else ""
+    if not app or _GENERIC_APP_RE.match(app):
+        if text_lines:
+            first = text_lines[0]
+            bm = _BRACKET_PREFIX_RE.match(first)
+            if bm:
+                return bm.group(1).strip()
+            cm = _COLON_PREFIX_RE.match(first)
+            if cm and len(cm.group(1).strip()) >= 2 and not _NON_SENDER_PREFIX_RE.match(cm.group(1).strip()):
+                return cm.group(1).strip()
+            om = _OFFICIAL_ACTION_SENDER_RE.search(first)
+            if om:
+                return om.group(0).strip()
+            if len(text_lines) >= 2 and len(first) <= 30 and not _NON_SENDER_PREFIX_RE.match(first):
+                return first
+        return app
+    return app
+
+
+def is_blocked_by_user_rules(body: HookItem, blacklist: list[str], block_rules: list[dict[str, str]]) -> bool:
+    """比對使用者自訂黑名單與封鎖規則（與前端 isBlockedInboxNotice 對齊），命中則在收件端直接略過並不推播。"""
+    if blacklist:
+        hay = unicodedata.normalize("NFKC", f"{body.card}\n{body.merchant}\n{body.text}").lower()
+        for raw in blacklist:
+            t = unicodedata.normalize("NFKC", raw or "").strip()
+            if len(t) < 2 or _BLACKLIST_NOISE_RE.match(t):
+                continue
+            if t.lower() in hay:
+                return True
+
+    if block_rules:
+        sender_norm = _norm_block_value(_extract_inbox_sender(body.text, body.card))
+        merchant_norm = _norm_block_value(body.merchant)
+        text_norm = _norm_block_value(body.text)
+        for rule in block_rules:
+            field = rule.get("field")
+            value = _norm_block_value(rule.get("value") or "")
+            if not value:
+                continue
+            if field == "sender" and sender_norm == value:
+                return True
+            if field == "merchant" and merchant_norm == value:
+                return True
+            if field == "keyword" and len(value) >= 2 and value in text_norm:
+                return True
+    return False
 
 
 def hash_token(token: str) -> str:
@@ -201,9 +282,58 @@ class InboxService:
         except IntegrityError:
             return False
 
+    def get_block_config(self, user_id: int) -> tuple[list[str], list[dict[str, str]]]:
+        row = self.db.get(InboxBlockConfig, user_id)
+        if not row:
+            return [], []
+        try:
+            blacklist = [str(x) for x in json.loads(row.blacklist_json or "[]") if isinstance(x, str) and x.strip()]
+        except Exception:  # noqa: BLE001
+            blacklist = []
+        try:
+            raw_rules = json.loads(row.block_rules_json or "[]")
+            block_rules = [
+                {"field": r["field"], "value": r["value"]}
+                for r in raw_rules
+                if isinstance(r, dict) and r.get("field") in ("sender", "merchant", "keyword") and isinstance(r.get("value"), str) and r["value"].strip()
+            ]
+        except Exception:  # noqa: BLE001
+            block_rules = []
+        return blacklist, block_rules
+
+    def set_block_config(self, user: User, body: InboxBlockConfigIn) -> tuple[list[str], list[InboxBlockRuleIn]]:
+        blacklist = [s for s in dict.fromkeys(x.strip() for x in body.blacklist) if s]
+        seen_rules: set[tuple[str, str]] = set()
+        rules: list[InboxBlockRuleIn] = []
+        for r in body.block_rules:
+            val = r.value.strip()
+            if not val:
+                continue
+            key = (r.field, _norm_block_value(val))
+            if key in seen_rules:
+                continue
+            seen_rules.add(key)
+            rules.append(InboxBlockRuleIn(field=r.field, value=val))
+        row = self.db.get(InboxBlockConfig, user.id)
+        bl_json = json.dumps(blacklist, ensure_ascii=False, separators=(",", ":"))
+        br_json = json.dumps([r.model_dump() for r in rules], ensure_ascii=False, separators=(",", ":"))
+        if row:
+            row.blacklist_json = bl_json
+            row.block_rules_json = br_json
+        else:
+            self.db.add(InboxBlockConfig(user_id=user.id, blacklist_json=bl_json, block_rules_json=br_json))
+        self.db.flush()
+        return blacklist, rules
+
+    def is_blocked_for_user(self, user_id: int, body: HookItem) -> bool:
+        blacklist, block_rules = self.get_block_config(user_id)
+        return is_blocked_by_user_rules(body, blacklist, block_rules)
+
     def receive_with_status(self, user: User, token: InboxToken, body: HookItem) -> tuple[InboxItem | None, str]:
         if is_noise_notification(body):
             return None, "noise"
+        if self.is_blocked_for_user(user.id, body):
+            return None, "blocked"
         now = utcnow()
         self.purge_expired(user.id, now)
 

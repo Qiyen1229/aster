@@ -195,6 +195,9 @@ class EmailForwardService:
         if is_noise_notification(hook):
             self.db.flush()
             return "noise", None, user
+        if InboxService(self.db).is_blocked_for_user(user.id, hook):
+            self.db.flush()
+            return "blocked", None, user
 
         if binding.status == "pending_verify":
             binding.status = "verified"

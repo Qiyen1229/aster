@@ -11,6 +11,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAccounts, useCategories } from '@/app/hooks';
 import { db } from '@/db/schema';
 import { deleteRule } from '@/services/autocat';
+import { syncInboxBlockRulesToServer } from '@/services/inbox';
 import { useSettings } from '@/stores/settings';
 import { ask, askInput, useUI } from '@/stores/ui';
 import { EmptyState, Segmented } from '@/ui/controls';
@@ -25,7 +26,13 @@ export default function InboxWhitelistPage() {
   const cfg = useSettings((s) => s.inbox);
   const aiEnabled = useSettings((s) => s.ai.enabled);
   const set = useSettings((s) => s.set);
-  const update = (patch: Partial<typeof cfg>) => set('inbox', { ...cfg, ...patch });
+  const update = (patch: Partial<typeof cfg>) => {
+    const next = { ...cfg, ...patch };
+    set('inbox', next);
+    if ('blacklist' in patch || 'blockRules' in patch) {
+      void syncInboxBlockRulesToServer(next, true);
+    }
+  };
   const { list: accounts, map: accMap } = useAccounts();
   const { map: catMap } = useCategories();
   const rules = useLiveQuery(() => db.rules.orderBy('priority').toArray(), []) ?? [];

@@ -224,3 +224,34 @@ class EmailForwardHookIn(BaseModel):
     @classmethod
     def _coerce_msg_id(cls, v: object) -> str | None:
         return _clip_opt(v, 300)
+
+
+class InboxBlockRuleIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    field: Literal["sender", "merchant", "keyword"]
+    value: str = Field(min_length=1, max_length=120)
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def _value(cls, v: object) -> str:
+        return _clip(v, 120)
+
+
+class InboxBlockConfigIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    blacklist: list[str] = Field(default_factory=list, max_length=200)
+    block_rules: list[InboxBlockRuleIn] = Field(default_factory=list, max_length=200)
+
+    @field_validator("blacklist", mode="before")
+    @classmethod
+    def _blacklist(cls, v: object) -> list[str]:
+        if not isinstance(v, list):
+            return []
+        return [s for item in v[:200] if (s := _clip(item, 80))]
+
+
+class InboxBlockConfigOut(BaseModel):
+    blacklist: list[str]
+    block_rules: list[InboxBlockRuleIn]

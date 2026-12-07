@@ -171,6 +171,9 @@ def poll_imap_once(db: Session) -> int:
                 if is_noise_notification(hook):
                     uids_to_mark_seen.append(uid)
                     continue
+                if InboxService(db).is_blocked_for_user(user.id, hook):
+                    uids_to_mark_seen.append(uid)
+                    continue
 
                 dedupe_key = _email_dedupe_key(parsed, folder, uidvalidity, uid, sender, subject, body)
                 seen_item = db.scalar(
