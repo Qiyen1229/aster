@@ -73,16 +73,16 @@ describe('planWhatsNew：什麼時候跳視窗', () => {
     expect(planWhatsNew({ current: pkg.version, onboarded: false, read: s.read, write: s.write })).toBeNull();
     expect(s.m.get('k')).toBe(pkg.version);
   });
-  it('★ 已在用的使用者、有舊版紀錄 → 列出舊版到現在的精華（最多 10 項）；還沒按「知道了」前不改紀錄', () => {
-    const s = store(); s.m.set('k', '4.1.8');
+  it('★ 已在用的使用者、有舊版（含 4.x 重整前）紀錄 → 自動重設基準並列出更新重點；還沒按「知道了」前不改紀錄', () => {
+    const s = store(); s.m.set('k', '4.1.64');
     const p = planWhatsNew({ current: pkg.version, onboarded: true, read: s.read, write: s.write })!;
-    expect(p.seen).toBe('4.1.8');
+    expect(p.seen).toBe(LEGACY_BASELINE);
     expect(p.items.length).toBeGreaterThan(0);
     expect(p.items.length).toBeLessThanOrEqual(10);
-    expect(p.items.every((i) => cmpVersion(i.version, '4.1.8') > 0)).toBe(true);
-    expect(s.m.get('k')).toBe('4.1.8');
+    expect(p.items.every((i) => cmpVersion(i.version, LEGACY_BASELINE) > 0)).toBe(true);
+    expect(s.m.get('k')).toBe('4.1.64');
   });
-  it('沒有任何紀錄的既有使用者，視為從機制上線前的最後一版更新上來，且最多濃縮為 10 個精華', () => {
+  it('沒有任何紀錄的既有使用者，視為從起算基準更新上來，且最多濃縮為 10 個精華', () => {
     const s = store();
     const p = planWhatsNew({ current: pkg.version, onboarded: true, read: s.read, write: s.write })!;
     expect(p.seen).toBe(LEGACY_BASELINE);
@@ -92,11 +92,12 @@ describe('planWhatsNew：什麼時候跳視窗', () => {
   it('已經是最新、或這段更新只有小修正（沒有新功能）→ 不跳；小修正會靜默記下版本', () => {
     const a = store(); a.m.set('k', pkg.version);
     expect(planWhatsNew({ current: pkg.version, onboarded: true, read: a.read, write: a.write })).toBeNull();
-    const b = store(); b.m.set('k', '4.1.13'); // 4.1.13 沒有新功能，但到 4.1.14 有；改用「已在 4.1.14、目前也 4.1.14」之外的情境：目前版本為 4.1.13
-    expect(planWhatsNew({ current: '4.1.13', onboarded: true, read: b.read, write: b.write })).toBeNull();
-    const c = store(); c.m.set('k', '4.1.12');
-    expect(planWhatsNew({ current: '4.1.13', onboarded: true, read: c.read, write: c.write })).toBeNull();
-    expect(c.m.get('k')).toBe('4.1.13');
+    const b = store(); b.m.set('k', '0.1.308');
+    expect(planWhatsNew({ current: '0.1.308', onboarded: true, read: b.read, write: b.write })).toBeNull();
+    expect(b.m.get('k')).toBe('0.1.308');
+    const c = store(); c.m.set('k', '0.1.307');
+    expect(planWhatsNew({ current: '0.1.308', onboarded: true, read: c.read, write: c.write })).toBeNull();
+    expect(c.m.get('k')).toBe('0.1.308');
   });
 });
 

@@ -11,11 +11,11 @@ import { useSettings } from '@/stores/settings';
 import { haptic } from '@/services/haptics';
 import { Icon } from '@/ui/Icon';
 import { activateModalFocus } from '@/ui/focusTrap';
-import { RELEASE_NOTES, condenseHighlights, featuresBetween, type ReleaseNote, type WhatsNewItem } from './releaseNotes';
+import { RELEASE_NOTES, cmpVersion, condenseHighlights, featuresBetween, type ReleaseNote, type WhatsNewItem } from './releaseNotes';
 
 const KEY = 'aster.seenVersion';
-/** 這個機制上線前的最後一版：已經在用、但還沒有紀錄的使用者，視為從這一版更新上來 */
-export const LEGACY_BASELINE = '4.1.13';
+/** 這個機制重整後的起算基準：尚未有紀錄、或從舊 4.x 升級上來的使用者，視為從這一版更新上來 */
+export const LEGACY_BASELINE = '0.0.0';
 
 interface WhatsNewStore {
   manualSeq: number;
@@ -55,7 +55,11 @@ export function getRecentFeatures(notes: readonly ReleaseNote[] = RELEASE_NOTES)
 export function planWhatsNew(opts: { current: string; onboarded: boolean; read: () => string | null; write: (v: string) => void }): { seen: string; items: WhatsNewItem[] } | null {
   const { current, onboarded, read, write } = opts;
   if (!onboarded) { write(current); return null; } // 全新安裝：引導裡已經介紹過，不跳
-  const seen = read() ?? LEGACY_BASELINE;
+  const stored = read();
+  // 版本號重整（例如從 4.x 切換至 0.1.309）：舊裝置紀錄 >= 1.0.0 而目前版本 < 1.0.0 時，重設為起算基準以展示新版更新重點
+  const seen = stored && !(cmpVersion(stored, current) > 0 && cmpVersion(stored, '1.0.0') >= 0 && cmpVersion(current, '1.0.0') < 0)
+    ? stored
+    : LEGACY_BASELINE;
   if (seen === current) return null;
   const raw = featuresBetween(seen, current);
   if (!raw.length) { write(current); return null; } // 只有小修正：靜默記下
