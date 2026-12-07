@@ -88,8 +88,9 @@ export function parseEinvoiceCsv(text: string): Invoice[] {
   const rows = parseCSV(clean, detectDelimiter(clean));
   const head = rows[0]?.map((h) => h.trim()) ?? [];
   const col = (...names: string[]) => head.findIndex((h) => names.some((n) => h.includes(n)));
-  const iNo = col('發票號碼'), iDate = col('發票日期', '日期'), iAmt = col('總金額', '金額'), iSeller = col('商店店名', '賣方名稱', '店名'),
-    iSellerId = col('商店統編', '賣方統編'), iStatus = col('發票狀態', '狀態'), iItem = col('品項名稱', '品名');
+  const iNo = col('發票號碼'), iDate = col('發票日期', '消費時間', '日期', '時間'), iAmt = col('總金額', '總計', '金額'),
+    iSubAmt = col('小計'), iSeller = col('商店店名', '賣方名稱', '店家名稱', '店名'),
+    iSellerId = col('商店統編', '賣方統編'), iStatus = col('發票狀態', '狀態'), iItem = col('品項名稱', '消費品項', '品名');
   if (iNo < 0 || iDate < 0 || iAmt < 0) return [];
   const map = new Map<string, Invoice>();
   for (const r of rows.slice(1)) {
@@ -97,15 +98,38 @@ export function parseEinvoiceCsv(text: string): Invoice[] {
     const date = rocToIso(r[iDate] ?? '');
     if (!/^[A-Z]{2}-?\d{8}$/.test(no) || !date) continue;
     const key = no.replace('-', '');
+    const rawAmt = (r[iAmt] ?? '').trim().replace(/,/g, '');
+    const parsedAmt = rawAmt !== '' ? Number(rawAmt) : Number.NaN;
     let inv = map.get(key);
     if (!inv) {
-      inv = { number: key, date, amount: Number((r[iAmt] ?? '').replace(/,/g, '')), sellerId: iSellerId >= 0 ? r[iSellerId] ?? '' : '',
-        sellerName: iSeller >= 0 ? r[iSeller] ?? '' : '', status: iStatus >= 0 ? r[iStatus] || '開立' : '開立', items: [] };
+      inv = {
+        number: key,
+        date,
+        amount: parsedAmt,
+        sellerId: iSellerId >= 0 ? r[iSellerId] ?? '' : '',
+        sellerName: iSeller >= 0 ? r[iSeller] ?? '' : '',
+        status: iStatus >= 0 ? r[iStatus] || '開立' : '開立',
+        items: [],
+      };
       map.set(key, inv);
+    } else if (Number.isNaN(inv.amount) && Number.isFinite(parsedAmt)) {
+      inv.amount = parsedAmt;
     }
-    if (iItem >= 0 && r[iItem]) inv.items.push({ name: r[iItem] });
+    if (iItem >= 0 && r[iItem]) {
+      const rawSub = iSubAmt >= 0 ? (r[iSubAmt] ?? '').trim().replace(/,/g, '') : '';
+      const subAmt = rawSub !== '' ? Number(rawSub) : Number.NaN;
+      inv.items.push(Number.isFinite(subAmt) ? { name: r[iItem], amount: subAmt } : { name: r[iItem] });
+    }
   }
-  return [...map.values()].filter((i) => Number.isFinite(i.amount));
+  return [...map.values()]
+    .map((inv) => {
+      if (Number.isNaN(inv.amount) && inv.items.some((it) => typeof it.amount === 'number')) {
+        const sum = inv.items.reduce((acc, it) => acc + (it.amount ?? 0), 0);
+        return { ...inv, amount: sum };
+      }
+      return inv;
+    })
+    .filter((i) => Number.isFinite(i.amount));
 }
 
 /** 發票是否作廢／折讓（不入帳） */
