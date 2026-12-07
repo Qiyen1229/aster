@@ -7,7 +7,8 @@ import { renderToString } from 'react-dom/server';
 
 describe('v4.1.20 新功能彈窗與標題精簡', () => {
   it('近期版本的新功能標題皆維持在 10 字以內，簡潔俐落', () => {
-    const recent = RELEASE_NOTES.filter((n) => ['4.1.20', '4.1.19', '4.1.18', '4.1.17', '4.1.16'].includes(n.version));
+    const recent = RELEASE_NOTES.slice(0, 5);
+    expect(recent.length).toBeGreaterThan(0);
     for (const note of recent) {
       for (const feature of note.features) {
         expect(feature.title.length, `版本 ${note.version} 的標題「${feature.title}」超過 10 字`).toBeLessThanOrEqual(10);

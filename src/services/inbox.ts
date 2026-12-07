@@ -270,7 +270,7 @@ function extractTextSender(text: string): string {
   const norm = (text ?? '').normalize('NFKC').trim();
   if (!norm) return '';
   const firstLine = norm.split('\n').map((s) => s.trim()).find(Boolean) ?? '';
-  const bracket = firstLine.match(/^[【\[]([^】\]]{2,24})[】\]]/);
+  const bracket = firstLine.match(/^[【[]([^】\]]{2,24})[】\]]/);
   if (bracket) return bracket[1].trim();
   const colon = firstLine.match(/^([^:：]{2,30})[:：]\s*\S/);
   if (colon) {
