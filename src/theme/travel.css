@@ -1,0 +1,613 @@
+/* ---------- 旅遊模式「島嶼假期」：登機證看板＋島嶼天空背景＋明信片卡片 ---------- */
+.travel-mode-badge-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.travel-mode-chip {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--tv-mango, #ffb020);
+  color: #4a2b00;
+  letter-spacing: 0.04em;
+}
+.travel-hero-day-sub {
+  font-size: 0.78rem;
+  color: var(--text-2);
+}
+.travel-switch-btn {
+  font-size: 0.75rem;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--sep);
+  padding: 3px 10px;
+  border-radius: var(--radius-s);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.travel-switch-btn:hover {
+  color: var(--text);
+  border-color: var(--text-3);
+}
+.travel-scope-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+.travel-scope-text {
+  font-size: 0.8rem;
+  color: var(--text-2);
+}
+.travel-hero-equiv {
+  font-size: 0.85rem;
+  color: var(--text-2);
+  margin-top: 2px;
+}
+.travel-budget-block {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.travel-budget-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 0.8rem;
+}
+.travel-budget-label { color: var(--text-2); }
+.travel-budget-val { color: var(--text); font-weight: 600; }
+.travel-budget-block .bar > i {
+  background: linear-gradient(90deg, var(--tv-mango), var(--tv-coral));
+}
+.travel-hero-actions {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px 0;
+}
+.travel-hero-actions .btn { flex: 1; }
+
+/* 登機證看板 */
+.travel-pass {
+  position: relative;
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--tv-paper-edge);
+  box-shadow: 0 10px 24px -12px rgba(23, 59, 74, 0.35), 0 2px 0 var(--tv-paper-edge);
+}
+.travel-pass-head {
+  padding: 14px 16px 12px;
+  border-radius: 19px 19px 0 0;
+  background: linear-gradient(120deg, #085a66, #0a6470 55%, #0c7683);
+  color: #ffffff;
+}
+:root[data-theme='dark'] .travel-pass-head {
+  background: linear-gradient(120deg, #123c46, #14454f 55%, #0e6a74);
+}
+.travel-pass-titles {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.travel-pass-titles .travel-switch-btn {
+  margin-left: auto;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.38);
+}
+.travel-pass-titles .travel-switch-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.6);
+}
+.travel-pass-head .travel-hero-day-sub { color: rgba(255, 255, 255, 0.92); }
+.travel-pass-name {
+  margin: 8px 0 10px;
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.travel-pass-route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+}
+.travel-pass-endpoint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.travel-pass-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--tv-mango);
+  box-shadow: 0 0 0 3px rgba(255, 176, 32, 0.25);
+}
+.travel-pass-dot.to {
+  background: var(--tv-coral);
+  box-shadow: 0 0 0 3px rgba(255, 107, 87, 0.25);
+}
+.travel-pass-route-line {
+  position: relative;
+  flex: 1;
+  height: 0;
+  border-top: 2px dashed rgba(255, 255, 255, 0.5);
+}
+.travel-pass-route-line svg {
+  position: absolute;
+  left: 50%; top: -9px;
+  width: 15px; height: 15px;
+  transform: translateX(-50%);
+  fill: #ffffff;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
+}
+/* 撕線＋兩側截角（背景色與天空層頂部同色，形成打洞效果） */
+.travel-pass-tear {
+  position: relative;
+  margin: 0 14px;
+  border-top: 2px dashed var(--sep);
+}
+.travel-pass-tear::before,
+.travel-pass-tear::after {
+  content: '';
+  position: absolute;
+  top: -9px;
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: var(--bg);
+}
+.travel-pass-tear::before { left: -23px; }
+.travel-pass-tear::after { right: -23px; }
+.travel-pass-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px 4px;
+}
+.travel-pass-main { flex: 1; min-width: 0; }
+.travel-pass .hero-amount { font-size: clamp(1.9rem, 9vw, 2.6rem); }
+.travel-pass-name,
+:root[data-mode='travel'] .hero-amount {
+  font-family: -apple-system, 'SF Pro', 'PingFang TC', 'Noto Sans TC', sans-serif;
+}
+
+/* 島嶼天空背景層：固定、純裝飾、不攔截任何操作；頂部 40% 與 --bg 同色供撕線截角無縫接合 */
+.travel-scenery {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(180deg, #7ed0e8 0%, #7ed0e8 40%, #a8e4ec 56%, #ffe9c7 76%, #ffd9a8 100%);
+}
+:root[data-theme='dark'] .travel-scenery {
+  background: linear-gradient(180deg, #131b36 0%, #131b36 40%, #2a2c5e 58%, #6a3d7a 78%, #c96a4f 100%);
+}
+:root[data-mode='travel'] .app { z-index: 0; }
+.ts-sun {
+  position: absolute;
+  top: calc(var(--safe-t) + 30px);
+  right: 26px;
+  width: 74px; height: 74px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 35%, #ffe9a8, #ffb020 62%, #ff9d3d);
+  box-shadow: 0 0 44px 10px rgba(255, 176, 32, 0.45);
+}
+.ts-sun::after {
+  content: '';
+  position: absolute;
+  inset: -12px;
+  border-radius: 50%;
+  border: 2px dashed rgba(255, 255, 255, 0.55);
+  animation: ts-spin 48s linear infinite;
+}
+:root[data-theme='dark'] .ts-sun {
+  width: 64px; height: 64px;
+  background: radial-gradient(circle at 38% 35%, #fff8ec, #e8dcc8 60%, #c9bed9);
+  box-shadow: 0 0 40px 8px rgba(255, 243, 226, 0.28);
+}
+:root[data-theme='dark'] .ts-sun::after { border-color: rgba(255, 243, 226, 0.35); }
+/* 手機直式：頂部空間被功能列佔滿，硬邊圓盤會被裁成色帶；改以柔光暈從右上角灑下，
+   完整圓盤＋光環保留給有開放天空的寬螢幕 */
+@media (max-width: 719px) {
+  .ts-sun {
+    top: calc(var(--safe-t) - 34px);
+    right: -34px;
+    width: 150px; height: 150px;
+    background: radial-gradient(circle, rgba(255, 233, 168, 0.95), rgba(255, 176, 32, 0.4) 42%, transparent 70%);
+    box-shadow: none;
+  }
+  .ts-sun::after { display: none; }
+  :root[data-theme='dark'] .ts-sun {
+    background: radial-gradient(circle, rgba(255, 248, 236, 0.75), rgba(201, 190, 217, 0.28) 42%, transparent 70%);
+    box-shadow: none;
+  }
+}
+.ts-cloud {
+  position: absolute;
+  left: 0;
+  width: 120px; height: 34px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+  filter: blur(1px);
+}
+.ts-cloud::before {
+  content: '';
+  position: absolute;
+  left: 22px; top: -16px;
+  width: 46px; height: 30px;
+  border-radius: 50%;
+  background: inherit;
+}
+.ts-cloud.c1 { top: calc(var(--safe-t) + 14px); animation: ts-drift 75s linear infinite; animation-delay: -20s; }
+.ts-cloud.c2 { top: calc(var(--safe-t) + 40px); width: 84px; height: 24px; opacity: 0.75; animation: ts-drift 100s linear infinite; animation-delay: -55s; }
+.ts-cloud.c2::before { left: 15px; top: -11px; width: 32px; height: 21px; }
+:root[data-theme='dark'] .ts-cloud { background: rgba(255, 255, 255, 0.14); }
+.ts-plane {
+  position: absolute;
+  top: 0; left: 0;
+  width: 26px; height: 26px;
+  fill: #ffffff;
+  opacity: 0;
+  filter: drop-shadow(0 2px 3px rgba(23, 59, 74, 0.3));
+  animation: ts-fly 30s linear infinite;
+  animation-delay: -6s;
+}
+:root[data-theme='dark'] .ts-plane { fill: rgba(255, 243, 226, 0.8); }
+.ts-sea {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 15vh;
+  background: linear-gradient(180deg, rgba(14, 154, 167, 0.55), rgba(8, 90, 102, 0.75));
+}
+:root[data-theme='dark'] .ts-sea {
+  background: linear-gradient(180deg, rgba(20, 69, 79, 0.8), rgba(10, 16, 38, 0.95));
+}
+.ts-wave {
+  position: absolute;
+  left: 0;
+  width: 200%;
+  height: 22px;
+  animation: ts-wave 11s linear infinite;
+}
+.ts-wave path { fill: rgba(255, 249, 240, 0.5); }
+.ts-wave.w1 { bottom: calc(15vh - 10px); }
+.ts-wave.w2 { bottom: calc(15vh - 16px); opacity: 0.5; animation-duration: 17s; animation-direction: reverse; }
+:root[data-theme='dark'] .ts-wave path { fill: rgba(53, 196, 201, 0.3); }
+@keyframes ts-spin { to { transform: rotate(360deg); } }
+@keyframes ts-drift {
+  from { transform: translateX(-160px); }
+  to { transform: translateX(105vw); }
+}
+@keyframes ts-fly {
+  0% { transform: translate(-12vw, 42vh) rotate(-6deg); opacity: 0; }
+  6% { opacity: 0.9; }
+  90% { opacity: 0.9; }
+  100% { transform: translate(112vw, 26vh) rotate(-6deg); opacity: 0; }
+}
+@keyframes ts-wave { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .ts-sun::after, .ts-cloud.c1, .ts-cloud.c2, .ts-wave.w1, .ts-wave.w2 { animation: none; }
+  .ts-plane { display: none; }
+  .ts-cloud.c1 { left: 16%; }
+  .ts-cloud.c2 { left: 58%; }
+}
+
+/* 旅遊模式：卡片變明信片（暖紙＋硬邊陰影），登機證主按鈕換珊瑚色 */
+:root[data-mode='travel'] .card,
+:root[data-mode='travel'] .list {
+  border: 1px solid var(--sep);
+  box-shadow: 0 2px 0 var(--tv-paper-edge);
+}
+:root[data-mode='travel'] .travel-pass .btn.tinted {
+  background: var(--tv-coral);
+  color: #33150e;
+}
+:root[data-mode='travel'] .travel-pass .btn.secondary {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+/* 登機證「每日額度」：預算÷天數的日均，與今日已花對比 */
+.travel-allowance {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--sep);
+}
+.travel-allowance-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: var(--text-2);
+}
+.travel-allowance-val {
+  font-weight: 700;
+  color: var(--text);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.travel-allowance .bar {
+  margin-top: 6px;
+}
+.travel-allowance .bar > i {
+  background: linear-gradient(90deg, var(--tv-palm), var(--tv-mango));
+}
+.travel-allowance.over .bar > i {
+  background: var(--danger);
+}
+.travel-allowance-sub {
+  margin-top: 4px;
+  font-size: 0.7rem;
+  color: var(--text-2);
+}
+.travel-allowance-sub.over {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+/* 旅程時間軸：逐日明信片＋虛線航線rail；今天珊瑚框、未來日虛線淡色 */
+.travel-topbar-range {
+  font-weight: 700;
+  color: var(--text);
+  padding: 6px 2px;
+}
+.travel-timeline {
+  margin-top: 14px;
+}
+.travel-timeline-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px;
+  margin-bottom: 10px;
+}
+.travel-timeline-head h3 {
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: var(--text);
+  letter-spacing: 0.02em;
+}
+.travel-timeline-sub {
+  font-size: 0.74rem;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.tt-recap {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.tt-recap-cell {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--sep);
+  box-shadow: 0 2px 0 var(--tv-paper-edge);
+  border-radius: 14px;
+  padding: 10px 8px;
+  text-align: center;
+}
+.tt-recap-val {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--accent-text);
+}
+.tt-recap-label {
+  font-size: 0.72rem;
+  color: var(--text-2);
+  margin-top: 2px;
+}
+.tt-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tt-day {
+  position: relative;
+  padding-left: 26px;
+  margin-bottom: 10px;
+}
+.tt-rail {
+  position: absolute;
+  left: 8px;
+  top: 0;
+  bottom: -10px;
+  width: 2px;
+}
+.tt-day:last-child .tt-rail {
+  bottom: auto;
+  height: 30px;
+}
+.tt-rail::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-left: 2px dashed var(--tv-lagoon);
+  opacity: 0.5;
+}
+.tt-dot {
+  position: absolute;
+  left: -4px;
+  top: 24px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--tv-mango);
+  box-shadow: 0 0 0 2px var(--tv-mango);
+}
+.tt-day.today .tt-dot {
+  background: var(--tv-coral);
+  box-shadow: 0 0 0 2px var(--tv-coral);
+}
+.tt-day.future .tt-dot {
+  background: var(--surface-3);
+  box-shadow: 0 0 0 2px var(--sep);
+}
+.tt-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--sep);
+  border-radius: 16px;
+  box-shadow: 0 2px 0 var(--tv-paper-edge);
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.tt-day.today .tt-card {
+  border-color: var(--tv-coral);
+  box-shadow: 0 2px 0 var(--tv-paper-edge), 0 0 0 2px rgba(255, 107, 87, 0.25);
+}
+.tt-day.future .tt-card {
+  background: var(--glass);
+  border-style: dashed;
+  box-shadow: none;
+}
+.tt-stamp {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 2px solid var(--tv-hibiscus);
+  color: var(--tv-hibiscus);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 0.95rem;
+  transform: rotate(-6deg);
+  position: relative;
+}
+.tt-stamp::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border: 1px dashed currentColor;
+  border-radius: 50%;
+  opacity: 0.6;
+}
+.tt-day.today .tt-stamp {
+  background: var(--tv-coral);
+  border-color: var(--tv-coral);
+  color: #2d0d06;
+}
+.tt-day.future .tt-stamp {
+  border-color: var(--text-3);
+  color: var(--text-3);
+}
+.tt-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.tt-date {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tt-week {
+  color: var(--text-2);
+  font-weight: 500;
+  font-size: 0.74rem;
+}
+.tt-tag {
+  font-style: normal;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--tv-coral);
+  color: #fff;
+}
+.tt-tag.pre {
+  background: var(--tv-mango);
+  color: #4a2b00;
+}
+.tt-cats {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.9rem;
+  min-height: 1.2em;
+}
+.tt-cat {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  border: 1px solid var(--sep);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+}
+.tt-note {
+  font-size: 0.72rem;
+  color: var(--text-3);
+}
+.tt-amt {
+  flex: none;
+  font-weight: 800;
+  font-size: 0.95rem;
+  color: var(--text);
+}
+.tt-day.future .tt-amt {
+  color: var(--text-3);
+  font-weight: 600;
+}
+.tt-chev {
+  flex: none;
+  color: var(--text-3);
+  transition: transform 0.18s ease;
+}
+.tt-day.open .tt-chev {
+  transform: rotate(180deg);
+}
+.tt-detail {
+  margin-top: 8px;
+  background: var(--surface);
+  border: 1px solid var(--sep);
+  border-radius: 14px;
+  box-shadow: 0 2px 0 var(--tv-paper-edge);
+  padding: 6px 10px 10px;
+}
+.tt-detail-list {
+  display: flex;
+  flex-direction: column;
+}
+.tt-empty {
+  font-size: 0.78rem;
+  color: var(--text-2);
+  padding: 8px 4px;
+}
+.tt-detail .btn {
+  margin-top: 6px;
+}
+
+/* 單一品牌藍，不再提供多主題調色盤覆寫 */
+
+/* 旅遊模式專屬主題「島嶼假期」：海空漸層背景＋暖紙明信片卡片＋珊瑚／芒果點綴。
+   放在所有主題色之後確保覆蓋生效；夜間自動切換為黃昏夜航版本。 */

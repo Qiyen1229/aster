@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 // Vitest 預設把 CSS import 換成空字串，改讀原始檔檢查 token 架構。
-const css = readFileSync(new URL('../../src/theme/app.css', import.meta.url), 'utf8');
+const css = [
+  readFileSync(new URL('../../src/theme/app.css', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../src/theme/travel.css', import.meta.url), 'utf8'),
+].join('\n');
 
 function ruleBody(selector: RegExp): string {
   const m = css.match(selector);
