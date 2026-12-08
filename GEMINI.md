@@ -24,5 +24,5 @@
 - 仍須持續產出覆蓋用部署壓縮檔（`npm run pack:nas` / `aster-nas.zip`），但**絕不可包含 `data/`（含 `server/data/`）與 `.env`**，避免解壓覆蓋 VM 106 現有資料庫、設定與金鑰。打包後須確認排除規則生效，不可手動把 `data/` 加進壓縮檔。
 
 ## 版本更新與發佈重點規範
-- 每次執行版本升級（修改 `package.json`、`server/app/main.py`、`src/release.json` 與 `src/features/whatsnew/releaseNotes.ts`）前，**必須先提出預計寫入的「版本更新重點」範例**（含每個項目的 `title`（不超過 10 字）、`intro`、`howto` 以及 `release.json` 的 `headline`），讓使用者審閱與修改。
-- **未經使用者明確確認文案前，不得擅自寫入更新重點並提交發佈**。
+- **預設採用「靜默升版」**：執行版本升級（修改 `package.json`、`server/app/main.py`、`src/release.json` 與 `src/features/whatsnew/releaseNotes.ts`）時，預設於 `RELEASE_NOTES` 最前方新增該版本且設為 `features: []`（不跳出新功能介紹彈窗），不需事先提案或詢問更新重點文案。
+- **例外（明確要求功能介紹時）**：僅當使用者明確表示本次需要「版本更新重點 / 新功能介紹」時，才先提出預計寫入的範例（含每個項目的 `title`（不超過 10 字）、`intro`、`howto` 以及 `release.json` 的 `headline`），經使用者確認後再寫入並提交發佈。
