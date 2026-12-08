@@ -212,21 +212,9 @@ function AppearanceSheet({ open, onClose }: { open: boolean; onClose: () => void
             <span>午餐・便當</span><span className="num">$120</span>
           </div>
         </div>
-        <div className="row set-stack">
-          <div className="row-main">
-            <div className="row-title">收支顏色</div>
-            <div className="row-sub row-sub-wrap">套用於帳目、報表、專案與預算，不影響股票漲跌</div>
-          </div>
-          <Segmented value={s.cashflowColor} onChange={(v) => s.set('cashflowColor', v)} ariaLabel="收支顏色"
-            options={[
-              { value: 'neutral', label: <><span style={{ color: 'var(--cf-in)' }}>金</span>/<span style={{ color: 'var(--cf-out)' }}>藍</span></> },
-              { value: 'green-red', label: <span style={{ color: 'var(--down-green)' }}>收綠支紅</span> },
-              { value: 'red-green', label: <span style={{ color: 'var(--up-red)' }}>收紅支綠</span> },
-            ]} />
-        </div>
-        <Row label="股票漲跌顏色">
+        <Row label="收支與漲跌顏色" sub="套用於帳目、報表、專案、預算與股票漲跌">
           <div className="settings-seg-sm">
-            <Segmented value={s.upColor} onChange={(v) => s.set('upColor', v)} ariaLabel="股票漲跌顏色"
+            <Segmented value={s.upColor} onChange={(v) => s.set('upColor', v)} ariaLabel="收支與漲跌顏色"
               options={[
                 { value: 'red', label: <span style={{ color: 'var(--up-red)' }}>紅漲綠跌</span> },
                 { value: 'green', label: <span style={{ color: 'var(--down-green)' }}>綠漲紅跌</span> },

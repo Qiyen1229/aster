@@ -1211,10 +1211,10 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
                   <Icon name="clock" size={16} /> {time}
                 </button>
                 {mode === 'transfer' && (
-                  <span className="pill">
+                  <span className="pill fee-pill">
                     手續費
                     <input inputMode="decimal" autoComplete="off" value={fee} onChange={(e) => setFee(e.target.value.replace(/[^0-9.]/g, ''))}
-                      placeholder="0" aria-label="轉帳手續費" style={{ width: 56, border: 0, background: 'transparent', outline: 'none' }} />
+                      placeholder="0" aria-label="轉帳手續費" />
                   </span>
                 )}
                 {(mode === 'expense' || mode === 'income') && (

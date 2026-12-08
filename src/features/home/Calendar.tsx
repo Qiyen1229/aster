@@ -127,7 +127,10 @@ export function Calendar({
     const targetLeft = Math.max(0, pill.offsetLeft - (el.clientWidth - pill.offsetWidth) / 2);
     if (!didInitialCenter.current) {
       didInitialCenter.current = true;
+      el.style.scrollSnapType = 'none';
       el.scrollLeft = targetLeft;
+      void el.offsetWidth;
+      requestAnimationFrame(() => { el.style.scrollSnapType = ''; });
       return;
     }
     const pillLeft = pill.offsetLeft;
@@ -302,7 +305,12 @@ export function Calendar({
       const ws = weekScrollRef.current;
       if (!ws) return;
       const p = ws.querySelector(`[data-date="${selected}"]`) as HTMLElement | null;
-      if (p) ws.scrollLeft = Math.max(0, p.offsetLeft - (ws.clientWidth - p.offsetWidth) / 2);
+      if (!p) return;
+      const targetLeft = Math.max(0, p.offsetLeft - (ws.clientWidth - p.offsetWidth) / 2);
+      ws.style.scrollSnapType = 'none';
+      ws.scrollLeft = targetLeft;
+      void ws.offsetWidth;
+      requestAnimationFrame(() => { ws.style.scrollSnapType = ''; });
     };
     const clean = () => {
       c.style.overflow = '';
@@ -322,7 +330,6 @@ export function Calendar({
       const vpFrom = dTop - row * rowH;
       vp.animate([{ transform: `translateY(${vpFrom}px)`, opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }], { duration: D, easing: EASE });
     } else {
-      vp.animate([{ opacity: 0 }, { opacity: 1 }], { duration: D, easing: EASE });
       requestAnimationFrame(centerWeekPill);
     }
     c.querySelector('.cal-week-header')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: D, easing: EASE });
