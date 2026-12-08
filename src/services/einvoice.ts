@@ -8,6 +8,9 @@
  */
 import { normDate } from './importer';
 import { parseCSV, detectDelimiter } from './csv';
+import { drawSchedule, invoicePeriod } from '@/domain/invoice-prize';
+import { todayKey } from '@/domain/period';
+import type { CarrierInvoiceRow } from '@/db/types';
 
 export interface InvoiceItem { name: string; qty?: number; price?: number; amount?: number }
 export interface Invoice {
@@ -133,7 +136,7 @@ export function parseEinvoiceCsv(text: string): Invoice[] {
 }
 
 /** 發票是否作廢／折讓（不入帳） */
-export const isVoided = (inv: Invoice) => /作廢|註銷|退回|折讓/.test(inv.status);
+export const isVoided = (inv: Invoice | CarrierInvoiceRow | { status: string }) => /作廢|註銷|退回|折讓/.test(inv.status);
 
 /** 給記帳用的簡短備註：前 3 個品名 */
 export function invoiceNote(inv: Invoice): string {
@@ -342,4 +345,154 @@ export async function importInvoices(list: Invoice[], opts: { defaultAccountId: 
       .catch(() => undefined);
   }
   return res;
+}
+
+export interface CarrierSaveResult {
+  saved: number;
+  updated: number;
+  matched: number;
+  unbooked: number;
+  voided: number;
+  pruned: number;
+}
+
+/** 清理已超過該期領獎截止日的載具發票紀錄 */
+export async function pruneExpiredCarrierInvoices(today = todayKey()): Promise<number> {
+  const { db } = await import('@/db/schema');
+  const expired = await db.carrier_invoices.where('claimTo').below(today).primaryKeys();
+  if (!expired.length) return 0;
+  await db.carrier_invoices.bulkDelete(expired);
+  return expired.length;
+}
+
+/** 保存載具發票明細至本機倉儲，並自動與帳本交易對帳（僅補發票號碼，不覆寫既有備註） */
+export async function saveCarrierInvoices(list: Invoice[]): Promise<CarrierSaveResult> {
+  const [{ db }, { toMinor, convertMinor }, { getRate }, { getSetting }, { shopSimilar }] = await Promise.all([
+    import('@/db/schema'),
+    import('@/domain/money'),
+    import('./fx'),
+    import('@/db/repo/settings'),
+    import('@/domain/dedupe'),
+  ]);
+  const pruned = await pruneExpiredCarrierInvoices();
+  const base = (await getSetting('baseCurrency')) || 'TWD';
+  const shift = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+  const res: CarrierSaveResult = { saved: 0, updated: 0, matched: 0, unbooked: 0, voided: 0, pruned };
+  if (!list.length) return res;
+
+  // 先預查外幣換算基準（若主幣別非 TWD）
+  let rateTwdToBase: Awaited<ReturnType<typeof getRate>> = null;
+  if (base !== 'TWD') {
+    rateTwdToBase = await getRate('TWD', base);
+  }
+
+  const now = Date.now();
+  const seen = new Set<string>();
+  await db.transaction('rw', [db.carrier_invoices, db.transactions], async () => {
+    const usedTx = new Set<string>();
+    for (const inv of [...list].sort((a, b) => a.date.localeCompare(b.date))) {
+      const normNo = normInvoiceNo(inv.number);
+      if (!normNo || seen.has(normNo)) continue;
+      seen.add(normNo);
+
+      const period = invoicePeriod(inv.date);
+      if (!period) continue;
+      const claimTo = drawSchedule(period).claimTo;
+      if (claimTo < todayKey()) continue;
+
+      const existingRow = await db.carrier_invoices.get(normNo);
+      const voided = isVoided(inv);
+      let matchedTxId: string | undefined;
+
+      if (!voided && inv.amount > 0) {
+        const byNo = (await db.transactions.where('invoiceNo').equals(normNo).toArray()).find(
+          (t) => !t.deletedAt && t.type === 'expense',
+        );
+        if (byNo) {
+          matchedTxId = byNo.id;
+          usedTx.add(byNo.id);
+        } else {
+          const invTwdMinor = toMinor(inv.amount, 'TWD');
+          const invBaseMinor = base === 'TWD'
+            ? invTwdMinor
+            : (rateTwdToBase ? convertMinor(invTwdMinor, 'TWD', base, rateTwdToBase) : null);
+          const invShop = (inv.sellerName || invoiceNote(inv) || '').trim();
+          const candidates = (await db.transactions.where('date').between(shift(inv.date, -1), shift(inv.date, 1), true, true).toArray())
+            .filter((t) => !t.deletedAt && t.type === 'expense' && !t.invoiceNo && !usedTx.has(t.id));
+          const hits = candidates.filter((t) => {
+            if (Math.abs(Date.parse(t.date) - Date.parse(inv.date)) > 86400000) return false;
+            const amtOk = t.currency === 'TWD'
+              ? t.amountMinor === invTwdMinor
+              : (invBaseMinor !== null && t.baseAmountMinor === invBaseMinor);
+            if (!amtOk) return false;
+            const tShop = (t.merchant || t.note || '').trim();
+            if (tShop && invShop && !shopSimilar(tShop, invShop)) return false;
+            return true;
+          });
+          if (hits.length === 1) {
+            const hit = hits[0];
+            usedTx.add(hit.id);
+            matchedTxId = hit.id;
+            await db.transactions.update(hit.id, {
+              invoiceNo: normNo,
+              merchant: hit.merchant || inv.sellerName || undefined,
+              updatedAt: now,
+            });
+          }
+        }
+      }
+
+      const items = inv.items.length
+        ? inv.items.map((it) => ({
+            name: it.name,
+            qty: Number(it.qty ?? 1) || 1,
+            price: Number(it.price ?? it.amount ?? 0) || 0,
+          }))
+        : (existingRow?.items ?? []);
+
+      const row: CarrierInvoiceRow = {
+        number: normNo,
+        date: inv.date,
+        time: inv.time || existingRow?.time,
+        amount: inv.amount,
+        sellerId: inv.sellerId || existingRow?.sellerId,
+        sellerName: inv.sellerName || existingRow?.sellerName || '',
+        status: inv.status || existingRow?.status || '正常',
+        items,
+        period,
+        claimTo,
+        matchedTxId,
+        importedAt: existingRow?.importedAt ?? now,
+        updatedAt: now,
+      };
+      await db.carrier_invoices.put(row);
+
+      if (existingRow) res.updated++;
+      else res.saved++;
+
+      if (voided) res.voided++;
+      else if (matchedTxId) res.matched++;
+      else res.unbooked++;
+    }
+  });
+  return res;
+}
+
+/** 取得目前有效的載具發票清單（自動清理過期並同步最新對帳狀態） */
+export async function listCarrierInvoices(): Promise<CarrierInvoiceRow[]> {
+  const { db } = await import('@/db/schema');
+  await pruneExpiredCarrierInvoices();
+  const rows = await db.carrier_invoices.toArray();
+  if (!rows.length) return [];
+
+  const nos = rows.map((r) => r.number);
+  const txs = (await db.transactions.where('invoiceNo').anyOf(nos).toArray())
+    .filter((t) => !t.deletedAt && t.type === 'expense');
+  const txByNo = new Map(txs.map((t) => [normInvoiceNo(t.invoiceNo!), t.id]));
+
+  const synced = rows.map((r) => {
+    const freshMatched = isVoided(r) ? undefined : txByNo.get(r.number);
+    return freshMatched === r.matchedTxId ? r : { ...r, matchedTxId: freshMatched };
+  });
+  return synced.sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number));
 }

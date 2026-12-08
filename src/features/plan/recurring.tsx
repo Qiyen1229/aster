@@ -65,7 +65,7 @@ export default function RecurringSection() {
           <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
             <div><div className="muted" style={{ fontSize: '0.75rem' }}>訂閱數</div><div className="num" style={{ fontWeight: 700 }}>{subs.length}</div></div>
             <div><div className="muted" style={{ fontSize: '0.75rem' }}>每月約</div><div className="num" style={{ fontWeight: 700 }}><Amount minor={Math.round(yearly / 12)} currency={base} tone="none" /></div></div>
-            <div><div className="muted" style={{ fontSize: '0.75rem' }}>年度總花費</div><div className="num" style={{ fontWeight: 700 }}><Amount minor={yearly} currency={base} tone="neg" /></div></div>
+            <div><div className="muted" style={{ fontSize: '0.75rem' }}>年度總花費</div><div className="num" style={{ fontWeight: 700 }}><Amount minor={yearly} currency={base} tone="cf-out" /></div></div>
           </div>
         </div>
       )}
@@ -104,7 +104,7 @@ export default function RecurringSection() {
                     <div className="row-sub">{describeRule(r.rule)} · {r.mode === 'auto' ? '自動入帳' : '需確認'} · {accounts.map.get(r.template.accountId ?? '')?.name ?? '帳戶已刪除'}</div>
                   </div>
                   <div className="row-end">
-                    <Amount minor={r.template.type === 'income' ? r.template.amountMinor ?? 0 : -(r.template.amountMinor ?? 0)} currency={r.template.currency ?? base} tone="auto" className="num" />
+                    <Amount minor={r.template.type === 'income' ? r.template.amountMinor ?? 0 : -(r.template.amountMinor ?? 0)} currency={r.template.currency ?? base} tone={r.template.type === 'income' ? 'cf-in' : 'cf-out'} className="num" />
                     <div className="row-sub" style={{ color: soon ? 'var(--warning)' : undefined }}>{r.active ? `下次 ${r.nextDue.slice(5).replace('-', '/')}` : '已結束'}</div>
                   </div>
                 </div>

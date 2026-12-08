@@ -7,9 +7,10 @@
  */
 import { db } from '@/db/schema';
 import { addTransaction } from '@/db/repo/ledger';
-import type { Transaction } from '@/db/types';
+import type { CarrierInvoiceRow, Transaction } from '@/db/types';
 import { todayKey } from '@/domain/period';
 import { drawSchedule, matchInvoice, parsePrizeRss, periodRange, type PrizeDraw, type PrizeHit } from '@/domain/invoice-prize';
+import { isVoided, normInvoiceNo } from './einvoice';
 import { notify } from './notifications';
 import { getText } from './quotes/http';
 import { useSettings } from '@/stores/settings';
@@ -49,7 +50,10 @@ async function withExtras(draws: PrizeDraw[]): Promise<PrizeDraw[]> {
 
 export interface PrizeEntry {
   number: string;
-  tx: Transaction;
+  date: string;
+  merchant?: string;
+  tx?: Transaction;
+  carrierInvoice?: CarrierInvoiceRow;
   hit: PrizeHit | null;
   /** 已經記過這張發票的中獎收入 */
   claimed: boolean;
@@ -67,21 +71,56 @@ export interface PeriodResult {
   claimState: 'before' | 'open' | 'over';
 }
 
-/** 用某一期的中獎號碼，對該期所有帶發票號碼的支出 */
+/** 用某一期的中獎號碼，合併比對該期帳本支出與載具倉儲發票 */
 export async function checkPeriod(draw: PrizeDraw): Promise<PeriodResult> {
   const { start, end } = periodRange(draw.period);
-  const rows = (await db.transactions.where('date').between(start, end, true, true).toArray()).filter((t) => !t.deletedAt && !!t.invoiceNo);
+  const [txRows, carrierRows] = await Promise.all([
+    db.transactions.where('date').between(start, end, true, true).toArray(),
+    db.carrier_invoices.where('period').equals(draw.period).toArray(),
+  ]);
+  const rows = txRows.filter((t) => !t.deletedAt && !!t.invoiceNo);
+  const activeCarrier = carrierRows.filter((c) => !isVoided(c) && c.amount > 0);
+  const allNos = [
+    ...new Set([
+      ...rows.filter((t) => t.type === 'expense').map((t) => normInvoiceNo(t.invoiceNo!)),
+      ...activeCarrier.map((c) => normInvoiceNo(c.number)),
+    ]),
+  ];
   // 中獎收入記在「領獎當天」，不在該期的日期範圍內，所以用發票號碼另外查
   const claimedNos = new Set(
-    (await db.transactions.where('invoiceNo').anyOf(rows.filter((t) => t.type === 'expense').map((t) => t.invoiceNo!)).toArray())
-      .filter((t) => !t.deletedAt && t.type === 'income').map((t) => t.invoiceNo!),
+    allNos.length
+      ? (await db.transactions.where('invoiceNo').anyOf(allNos).toArray())
+          .filter((t) => !t.deletedAt && t.type === 'income')
+          .map((t) => normInvoiceNo(t.invoiceNo!))
+      : [],
   );
   const seen = new Set<string>();
   const entries: PrizeEntry[] = [];
   for (const tx of rows) {
-    if (tx.type !== 'expense' || seen.has(tx.invoiceNo!)) continue;
-    seen.add(tx.invoiceNo!);
-    entries.push({ number: tx.invoiceNo!, tx, hit: matchInvoice(tx.invoiceNo!, draw), claimed: claimedNos.has(tx.invoiceNo!) });
+    const no = normInvoiceNo(tx.invoiceNo!);
+    if (tx.type !== 'expense' || !no || seen.has(no)) continue;
+    seen.add(no);
+    entries.push({
+      number: no,
+      date: tx.date,
+      merchant: tx.merchant || tx.note || undefined,
+      tx,
+      hit: matchInvoice(no, draw),
+      claimed: claimedNos.has(no),
+    });
+  }
+  for (const c of activeCarrier) {
+    const no = normInvoiceNo(c.number);
+    if (!no || seen.has(no)) continue;
+    seen.add(no);
+    entries.push({
+      number: no,
+      date: c.date,
+      merchant: c.sellerName || undefined,
+      carrierInvoice: c,
+      hit: matchInvoice(no, draw),
+      claimed: claimedNos.has(no),
+    });
   }
   const winners = entries.filter((e) => e.hit).sort((a, b) => b.hit!.amount - a.hit!.amount);
   const sum = (list: PrizeEntry[]) => list.reduce((s, e) => s + e.hit!.amount, 0) * 100;
@@ -105,8 +144,13 @@ export async function claimPrize(entry: PrizeEntry): Promise<Transaction> {
   if (!entry.hit) throw new Error('這張發票沒有中獎');
   const hit = entry.hit;
   if (entry.claimed) throw new Error('這張發票已經記過中獎收入');
-  const accId = useSettings.getState().einvoice.defaultAccountId || entry.tx.accountId;
-  const acc = (await db.accounts.get(accId)) ?? (await db.accounts.get(entry.tx.accountId));
+  const accId = useSettings.getState().einvoice.defaultAccountId || entry.tx?.accountId || '';
+  const allAccounts = await db.accounts.toArray();
+  const activeAccounts = allAccounts.filter((a) => !a.archived && !a.deletedAt);
+  const acc = (accId ? activeAccounts.find((a) => a.id === accId) : undefined)
+    ?? (entry.tx?.accountId ? activeAccounts.find((a) => a.id === entry.tx!.accountId) : undefined)
+    ?? activeAccounts.find((a) => !a.isLiability && a.type !== 'loan' && a.type !== 'brokerage')
+    ?? activeAccounts[0];
   if (!acc) throw new Error('找不到可以入帳的帳戶，請先在電子發票設定預設帳戶');
   const categoryId = await prizeCategoryId();
   if (!categoryId) throw new Error('找不到收入分類');

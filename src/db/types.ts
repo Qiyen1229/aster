@@ -662,3 +662,27 @@ export interface MerchantAlias {
   updatedAt: number;
 }
 
+/** 載具／電子發票消費明細品項 */
+export interface CarrierInvoiceItem {
+  name: string;
+  qty: number;
+  price: number;
+}
+
+/** 載具消費明細倉儲紀錄（保存至該期領獎截止日後自動清理） */
+export interface CarrierInvoiceRow {
+  number: string;
+  date: string;
+  time?: string;
+  amount: number;
+  sellerId?: string;
+  sellerName: string;
+  status: string;
+  items: CarrierInvoiceItem[];
+  period: string;
+  claimTo: string;
+  matchedTxId?: string;
+  importedAt: number;
+  updatedAt: number;
+}
+

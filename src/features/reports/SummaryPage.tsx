@@ -144,7 +144,7 @@ export default function SummaryPage() {
                 <button className="row with-icon" onClick={() => useUI.getState().editTx(sum.biggest!.id)}>
                   <span className="cat-icon sm" style={{ ['--c' as string]: cats.get(sum.biggest.categoryId)?.color }} aria-hidden="true"><CatIcon icon={cats.get(sum.biggest.categoryId)?.icon ?? 'sparkles'} size={16} /></span>
                   <span className="row-main"><span className="row-title">{sum.biggest.note || cats.get(sum.biggest.categoryId)?.name}</span><span className="row-sub">{sum.biggest.date}</span></span>
-                  <span className="num neg">{formatMoney(sum.biggest.amountMinor, sum.biggest.currency)}</span>
+                  <span className="num cf-out">{formatMoney(sum.biggest.amountMinor, sum.biggest.currency)}</span>
                 </button>
               </div>
             </>

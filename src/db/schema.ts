@@ -4,7 +4,7 @@
  */
 import Dexie, { type Table } from 'dexie';
 import type {
-  Account, AppErrorLog, Attachment, AutoDecision, Budget, CategoryRule, Category, Debt, Dividend, Durable, ExchangeRate, FeedbackSignal, Goal,
+  Account, AppErrorLog, Attachment, AutoDecision, Budget, CarrierInvoiceRow, CategoryRule, Category, Debt, Dividend, Durable, ExchangeRate, FeedbackSignal, Goal,
   Installment, MerchantAlias, Person, PortfolioSnapshot, PriceCache, PriceHistory, Project, RecurringRule,
   Reminder, SavedFilter, SettingRow, Stock, StockTrade, Tag, Template, Transaction, Transfer, WatchItem, Wish,
 } from './types';
@@ -45,6 +45,7 @@ export class AsterDB extends Dexie {
   auto_decisions!: Table<AutoDecision, string>;
   feedback_signals!: Table<FeedbackSignal, string>;
   merchant_aliases!: Table<MerchantAlias, string>;
+  carrier_invoices!: Table<CarrierInvoiceRow, string>;
 
   constructor(name = 'clure') {
     super(name);
@@ -122,6 +123,10 @@ export class AsterDB extends Dexie {
     // v9：移除已改為即時計算的廢棄 budget_periods 資料表
     this.version(9).stores({
       budget_periods: null,
+    });
+    // v10：載具消費明細倉儲（保留完整商品明細供對帳與合併對獎，過期自動清理）
+    this.version(10).stores({
+      carrier_invoices: 'number, date, period, claimTo, matchedTxId, importedAt',
     });
     this.use(syncTracking);
   }

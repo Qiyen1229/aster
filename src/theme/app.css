@@ -778,18 +778,27 @@
 /* 記帳／報表收支顏色（獨立於股票漲跌） */
 :root,
 :root[data-cashflow='neutral'] {
-  --cf-in: var(--accent-text);
-  --cf-out: var(--text);
-  --cf-net-pos: var(--success);
+  --cf-in: #8a5f14;
+  --cf-out: #1d5fa7;
+  --cf-net-pos: #8a5f14;
   --cf-net-neg: var(--danger);
 }
-:root[data-cashflow='green-red'] {
+:root[data-theme='dark'],
+:root[data-theme='dark'][data-cashflow='neutral'] {
+  --cf-in: #f0ca7d;
+  --cf-out: #64b5f6;
+  --cf-net-pos: #f0ca7d;
+  --cf-net-neg: var(--danger);
+}
+:root[data-cashflow='green-red'],
+:root[data-theme='dark'][data-cashflow='green-red'] {
   --cf-in: var(--down-green);
   --cf-out: var(--up-red);
   --cf-net-pos: var(--down-green);
   --cf-net-neg: var(--up-red);
 }
-:root[data-cashflow='red-green'] {
+:root[data-cashflow='red-green'],
+:root[data-theme='dark'][data-cashflow='red-green'] {
   --cf-in: var(--up-red);
   --cf-out: var(--down-green);
   --cf-net-pos: var(--up-red);

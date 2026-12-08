@@ -179,9 +179,9 @@ export default function LedgerPage() {
 
       <div className="card glass">
         <div className="stat-grid">
-          <div><div className="muted" style={{ fontSize: '0.75rem' }}>支出</div><div className="num" style={{ fontWeight: 700 }}><Amount minor={sum.expense} currency={settings.baseCurrency} tone="neg" animate /></div></div>
-          <div><div className="muted" style={{ fontSize: '0.75rem' }}>收入</div><div className="num" style={{ fontWeight: 700 }}><Amount minor={sum.income} currency={settings.baseCurrency} tone="pos" animate /></div></div>
-          <div><div className="muted" style={{ fontSize: '0.75rem' }}>結餘</div><div className="num" style={{ fontWeight: 700 }}><Amount minor={sum.net} currency={settings.baseCurrency} tone="auto" animate /></div></div>
+          <div><div className="muted" style={{ fontSize: '0.75rem' }}>支出</div><div className="num" style={{ fontWeight: 700 }}><Amount minor={sum.expense} currency={settings.baseCurrency} tone="cf-out" animate /></div></div>
+          <div><div className="muted" style={{ fontSize: '0.75rem' }}>收入</div><div className="num" style={{ fontWeight: 700 }}><Amount minor={sum.income} currency={settings.baseCurrency} tone="cf-in" animate /></div></div>
+          <div><div className="muted" style={{ fontSize: '0.75rem' }}>結餘</div><div className="num" style={{ fontWeight: 700 }}><Amount minor={sum.net} currency={settings.baseCurrency} tone="cf-net" animate /></div></div>
         </div>
       </div>
 
@@ -208,7 +208,7 @@ export default function LedgerPage() {
                   <div className="group-header">
                     <span><b className="num">{r.date.slice(5).replace('-', '/')}</b>週{WEEKDAY[new Date(r.date + 'T00:00').getDay()]}</span>
                     <span className="num">
-                      {r.income > 0 && <><Amount minor={r.income} currency={settings.baseCurrency} tone="pos" /> · </>}
+                      {r.income > 0 && <><Amount minor={r.income} currency={settings.baseCurrency} tone="cf-in" /> · </>}
                       <Amount minor={-r.expense} currency={settings.baseCurrency} tone="none" />
                     </span>
                   </div>

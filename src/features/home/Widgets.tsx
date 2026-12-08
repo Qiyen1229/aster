@@ -95,7 +95,7 @@ export function Widgets() {
         return <Card key={k} title="今日可用" onClick={() => navigate('/plan?tab=budget')}>
           {b ? <>
             <div className="widget-value num" style={{ fontSize: 'min(1.45rem, 16cqi)' }}>
-              <Amount minor={b.status.todayLeft} currency={b.budget.currency} tone="auto" opts={{ decimals: 0 }} />
+              <Amount minor={b.status.todayLeft} currency={b.budget.currency} tone="cf-net" opts={{ decimals: 0 }} />
             </div>
             <div className="bar" style={{ margin: '4px 0' }}><i style={{ width: `${Math.min(100, b.status.pct)}%`, ['--c' as string]: b.status.level === 'over' ? 'var(--danger)' : b.status.level === 'warn' ? 'var(--warning)' : 'var(--accent)' }} /></div>
             <div className="widget-sub num">本月剩 <Amount minor={b.status.remaining} currency={b.budget.currency} tone="none" opts={{ decimals: 0 }} /></div>
@@ -131,8 +131,8 @@ export function Widgets() {
       case 'debts': {
         const d = data.debts as { owed: number; owe: number } | undefined;
         return <Card key={k} title="分帳" onClick={() => navigate('/plan?tab=debt')}>
-          <div className="widget-sub">別人欠我 <Amount minor={d?.owed ?? 0} currency={base} tone="pos" /></div>
-          <div className="widget-sub">我欠別人 <Amount minor={d?.owe ?? 0} currency={base} tone="neg" /></div>
+          <div className="widget-sub">別人欠我 <Amount minor={d?.owed ?? 0} currency={base} tone="cf-in" /></div>
+          <div className="widget-sub">我欠別人 <Amount minor={d?.owe ?? 0} currency={base} tone="cf-out" /></div>
         </Card>;
       }
       case 'wishlist': {

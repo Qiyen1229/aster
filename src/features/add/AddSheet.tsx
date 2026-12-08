@@ -1000,7 +1000,7 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
               {adjustDiff !== null && (
                 <p className="muted" style={{ margin: '-6px 4px 8px', fontSize: '0.8rem', textAlign: 'right' }}>
                   {editTxId ? '調整前餘額' : '目前餘額'} {formatMoney(adjustBaseline(account!), account!.currency)} → 差額{' '}
-                  <b className={adjustDiff >= 0 ? 'pos' : 'neg'}>{formatMoney(adjustDiff, account!.currency, { sign: 'always' })}</b>
+                  <b className={adjustDiff >= 0 ? 'cf-in' : 'cf-out'}>{formatMoney(adjustDiff, account!.currency, { sign: 'always' })}</b>
                 </p>
               )}
 
@@ -1128,7 +1128,7 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
                                 }
                               }}
                             >
-                              <span className={`loan-dir-tag ${theyOwe ? 'pos' : 'neg'}`}>
+                              <span className={`loan-dir-tag ${theyOwe ? 'cf-in' : 'cf-out'}`}>
                                 {theyOwe ? `${who} 欠我` : `我欠 ${who}`}
                               </span>
                               <span className="loan-debt-meta">

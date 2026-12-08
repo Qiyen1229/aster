@@ -51,6 +51,15 @@ export function periodLabel(period: string): string {
   return `${y - 1911} 年 ${pad(m)}～${pad(m + 1)} 月`;
 }
 
+/** 依發票日期（YYYY-MM-DD）計算所屬開獎期別（奇數月：YYYY-MM） */
+export function invoicePeriod(date: string): string {
+  const y = date.slice(0, 4);
+  const m = Number(date.slice(5, 7));
+  if (!/^\d{4}$/.test(y) || !Number.isFinite(m) || m < 1 || m > 12) return '';
+  const oddMonth = m % 2 === 1 ? m : m - 1;
+  return `${y}-${pad(oddMonth)}`;
+}
+
 /** 該期的發票日期範圍（含） */
 export function periodRange(period: string): { start: string; end: string } {
   const y = Number(period.slice(0, 4));

@@ -277,7 +277,7 @@ export default function ReportsPage() {
               </div>
               <div className="muted num" style={{ fontSize: '0.8rem', marginTop: 6 }}>
                 預算 <Amount minor={travelProject.budgetMinor} currency={travelProject.currency} tone="none" />・剩餘{' '}
-                <Amount minor={travelProject.budgetMinor - (travelProjectStats?.expense ?? 0)} currency={travelProject.currency} tone="auto" />
+                <Amount minor={travelProject.budgetMinor - (travelProjectStats?.expense ?? 0)} currency={travelProject.currency} tone="cf-net" />
               </div>
             </>
           ) : null}

@@ -116,7 +116,7 @@ function BudgetCard({ v }: { v: BudgetView }) {
           <div className="row-sub">{v.period.start.slice(5).replace('-', '/')} – {v.period.end.slice(5).replace('-', '/')} · 剩 {s.daysLeft} 天{b.rollover && v.carryIn ? ` · 結轉 ${v.carryIn > 0 ? '+' : ''}${fromMinor(v.carryIn, b.currency).toFixed(0)}` : ''}</div>
         </div>
         <div style={{ textAlign: 'right' }}>
-          <Amount minor={s.remaining} currency={b.currency} tone={s.remaining < 0 ? 'neg' : 'none'} className="num" />
+          <Amount minor={s.remaining} currency={b.currency} tone={s.remaining < 0 ? 'cf-out' : 'none'} className="num" />
           <div className="row-sub">{s.remaining < 0 ? '已超支' : '剩餘'}</div>
         </div>
       </div>
@@ -149,7 +149,7 @@ function BudgetCard({ v }: { v: BudgetView }) {
           <div>
             <div className="muted" style={{ fontSize: '0.75rem' }}>今日還可花</div>
             <div className="num" style={{ fontSize: '1.5rem', fontWeight: 800 }}>
-              <Amount minor={s.todayLeft} currency={b.currency} tone="auto" opts={{ decimals: 0 }} />
+              <Amount minor={s.todayLeft} currency={b.currency} tone="cf-net" opts={{ decimals: 0 }} />
             </div>
           </div>
           <div className="muted num" style={{ fontSize: '0.75rem', textAlign: 'right' }}>

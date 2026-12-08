@@ -99,9 +99,9 @@ export default function AccountsPage() {
             <div className="hero-num num"><Amount minor={worth.net} currency={base} tone="none" animate /></div>
             <div className="wallet-breakdown" aria-label="淨資產組成">
               <button type="button" className="touch-shortcut" aria-pressed={worthFilter === 'assets'} disabled={sorting}
-                onClick={() => setWorthFilter((filter) => filter === 'assets' ? null : 'assets')}>資產 <Amount minor={worth.assets} currency={base} tone="pos" /></button>
+                onClick={() => setWorthFilter((filter) => filter === 'assets' ? null : 'assets')}>資產 <Amount minor={worth.assets} currency={base} tone="cf-in" /></button>
               <button type="button" className="touch-shortcut" aria-pressed={worthFilter === 'liabilities'} disabled={sorting}
-                onClick={() => setWorthFilter((filter) => filter === 'liabilities' ? null : 'liabilities')}>負債 <Amount minor={worth.liabilities} currency={base} tone="neg" /></button>
+                onClick={() => setWorthFilter((filter) => filter === 'liabilities' ? null : 'liabilities')}>負債 <Amount minor={worth.liabilities} currency={base} tone="cf-out" /></button>
               {worth.invest > 0 && <button type="button" className="touch-shortcut" onClick={() => {
                 const next = new URLSearchParams(params);
                 next.set('tab', 'invest');
@@ -137,7 +137,7 @@ export default function AccountsPage() {
                           <div className="row-title">{a.name}{a.archived ? '（已封存）' : ''}</div>
                           <div className="row-sub">{a.currency}{!a.includeInNetWorth ? ' · 不計入淨資產' : ''}{a.type === 'credit' && a.credit ? <CreditSub account={a} /> : null}</div>
                         </div>
-                        <Amount minor={a.balanceMinor} currency={a.currency} tone={a.balanceMinor < 0 ? 'neg' : 'none'} className="num" />
+                        <Amount minor={a.balanceMinor} currency={a.currency} tone={a.balanceMinor < 0 ? 'cf-out' : 'none'} className="num" />
                       </div>
                     )}
                   />
@@ -150,7 +150,7 @@ export default function AccountsPage() {
                           <div className="row-title">{a.name}{a.archived ? '（已封存）' : ''}</div>
                           <div className="row-sub">{a.currency}{!a.includeInNetWorth ? ' · 不計入淨資產' : ''}{a.type === 'credit' && a.credit ? <CreditSub account={a} /> : null}</div>
                         </div>
-                        <Amount minor={a.balanceMinor} currency={a.currency} tone={a.balanceMinor < 0 ? 'neg' : 'none'} className="num" />
+                        <Amount minor={a.balanceMinor} currency={a.currency} tone={a.balanceMinor < 0 ? 'cf-out' : 'none'} className="num" />
                         <Icon name="chevronR" className="row-chev" />
                       </button>
                     ))}

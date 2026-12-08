@@ -217,7 +217,7 @@ export function ProjectDetailPage() {
         {project.budgetMinor ? (
           <>
             <div className="bar" style={{ marginTop: 10 }}><i style={{ width: `${Math.min(100, pct)}%`, ['--c' as string]: pct > 100 ? 'var(--danger)' : project.color }} /></div>
-            <div className="muted num" style={{ fontSize: '0.8rem', marginTop: 6 }}>預算 <Amount minor={project.budgetMinor} currency={project.currency} tone="none" />・剩餘 <Amount minor={project.budgetMinor - (stats?.expense ?? 0)} currency={project.currency} tone="auto" /></div>
+            <div className="muted num" style={{ fontSize: '0.8rem', marginTop: 6 }}>預算 <Amount minor={project.budgetMinor} currency={project.currency} tone="none" />・剩餘 <Amount minor={project.budgetMinor - (stats?.expense ?? 0)} currency={project.currency} tone="cf-net" /></div>
           </>
         ) : null}
         <div className="stat-grid" style={{ marginTop: 12 }}>

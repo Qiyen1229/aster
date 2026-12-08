@@ -7,9 +7,12 @@
  */
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useAccounts } from '@/app/hooks';
+import { db } from '@/db/schema';
+import type { CarrierInvoiceRow } from '@/db/types';
 import {
-  existingInvoiceNos, importInvoices, invoiceNote, isVoided, parseEinvoiceCsv, scanInvoiceImage, type Invoice, type InvoiceImportResult,
+  importInvoices, invoiceNote, isVoided, listCarrierInvoices, parseEinvoiceCsv, saveCarrierInvoices, scanInvoiceImage, type Invoice, type InvoiceImportResult,
 } from '@/services/einvoice';
 import { CARD_NO_RE, carrierServerStatus, syncCarrier } from '@/services/carrier';
 import { suggestAccount, suggestCategory } from '@/services/autocat';
@@ -28,18 +31,26 @@ export default function InvoicePage() {
   const set = useSettings((s) => s.set);
   const { list: accounts } = useAccounts();
   const [busy, setBusy] = useState('');
-  const [list, setList] = useState<Invoice[]>([]);
-  const [done, setDone] = useState<Set<string>>(new Set());
+  const [filter, setFilter] = useState<'all' | 'unbooked' | 'matched' | 'voided'>('all');
+  const [expandedNo, setExpandedNo] = useState<string | null>(null);
   const [server, setServer] = useState<{ configured: boolean; message: string } | null>(null);
   const [cardNo, setCardNo] = useState(cfg.cardNo);
   const [code, setCode] = useState(cfg.verifyCode);
   const [lastResult, setLastResult] = useState('');
+  const savedInvoices = useLiveQuery(
+    async () => listCarrierInvoices(),
+    [],
+  ) ?? [];
+  const txVer = useLiveQuery(() => db.transactions.count(), []);
+  const vaultVer = useLiveQuery(() => db.carrier_invoices.count(), []);
   const payable = accounts.filter((a) => a.type !== 'loan' && a.type !== 'brokerage');
   const defaultAcc = payable.find((a) => a.id === cfg.defaultAccountId) ?? payable.find((a) => !a.isLiability) ?? payable[0];
   const snack = (text: string, duration?: number) => useUI.getState().showSnack({ text, duration });
   const update = (patch: Partial<typeof cfg>) => set('einvoice', { ...cfg, ...patch });
 
   useEffect(() => { void carrierServerStatus().then(setServer); }, []);
+  void txVer;
+  void vaultVer;
 
   const cardValid = CARD_NO_RE.test(cardNo);
   const saveCarrier = () => {
@@ -68,7 +79,7 @@ export default function InvoicePage() {
         snack(raw?.startsWith('**') ? '讀到的是右側 QR Code，請拍左側（或兩個一起入鏡）' : '找不到發票 QR Code，請拍清楚一點、避免反光');
         return;
       }
-      if ((await existingInvoiceNos([invoice.number])).has(invoice.number)) {
+      if (existingRowCheck(invoice.number)) {
         if (!await ask(`發票 ${invoice.number} 已經記過帳，仍要再記一筆？`)) return;
       }
       const note = invoiceNote(invoice);
@@ -82,17 +93,58 @@ export default function InvoicePage() {
     } finally { setBusy(''); }
   };
 
+  const existingRowCheck = (no: string) => savedInvoices.some((x) => x.number === no && !!x.matchedTxId);
+
   const onCsv = async (f: File) => {
-    const buf = await f.arrayBuffer();
-    let text = new TextDecoder('utf-8').decode(buf);
+    setBusy('csv');
+    try {
+      const buf = await f.arrayBuffer();
+      let text = new TextDecoder('utf-8').decode(buf);
     if ((text.match(/�/g)?.length ?? 0) > 5) { try { text = new TextDecoder('big5').decode(buf); } catch { /* 不支援 */ } }
-    const inv = parseEinvoiceCsv(text);
-    if (!inv.length) { snack('檔案中找不到發票資料，請確認是財政部載具的消費明細匯出檔'); return; }
-    setList(inv.sort((a, b) => b.date.localeCompare(a.date)));
-    setDone(await existingInvoiceNos(inv.map((i) => i.number)));
+      const inv = parseEinvoiceCsv(text);
+      if (!inv.length) { snack('檔案中找不到發票資料，請確認是財政部載具的消費明細匯出檔'); return; }
+      const r = await saveCarrierInvoices(inv);
+      const total = r.saved + r.updated;
+      snack(`已保存 ${total} 張發票（已對帳 ${r.matched} 張、未記帳 ${r.unbooked} 張${r.voided ? `、作廢 ${r.voided} 張` : ''}），不記帳也會自動納入對獎`, 7000);
+    } catch (e) {
+      snack(`匯入失敗：${(e as Error).message}`, 7000);
+    } finally {
+      setBusy('');
+    }
   };
 
-  const todo = list.filter((i) => !done.has(i.number) && !isVoided(i) && i.amount > 0);
+  const toInvoice = (row: CarrierInvoiceRow): Invoice => ({
+    number: row.number,
+    date: row.date,
+    time: row.time,
+    amount: row.amount,
+    sellerId: row.sellerId ?? '',
+    sellerName: row.sellerName,
+    status: row.status,
+    items: row.items.map((it) => ({ name: it.name, qty: it.qty, price: it.price })),
+  });
+
+  const bookRows = async (rows: CarrierInvoiceRow[]) => {
+    if (!rows.length || !defaultAcc) return;
+    setBusy('import');
+    try {
+      const r = await importInvoices(rows.map(toInvoice), { defaultAccountId: defaultAcc.id, source: 'carrier' });
+      snack(summary(r), 7000);
+      await saveCarrierInvoices(rows.map(toInvoice));
+    } catch (e) {
+      snack(`補記帳失敗：${(e as Error).message}`);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const unbookedRows = savedInvoices.filter((r) => !isVoided(r) && r.amount > 0 && !r.matchedTxId);
+  const matchedRows = savedInvoices.filter((r) => !isVoided(r) && !!r.matchedTxId);
+  const voidedRows = savedInvoices.filter((r) => isVoided(r));
+  const shownRows = filter === 'unbooked' ? unbookedRows
+    : filter === 'matched' ? matchedRows
+      : filter === 'voided' ? voidedRows
+        : savedInvoices;
 
   return (
     <main className="page">
@@ -179,35 +231,79 @@ export default function InvoicePage() {
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void onCsv(f); }} />
         </label>
         <div className="row"><span className="row-main row-sub" style={{ whiteSpace: 'normal' }}>
-          到財政部電子發票整合服務平台，用手機條碼登入 →「消費明細查詢」→ 匯出 CSV。已記過與作廢的發票會略過；手動記過的同一筆只補發票號碼，不重複記帳。
+          到財政部電子發票整合服務平台，用手機條碼登入 →「消費明細查詢」→ 匯出 CSV。匯入後會自動保存完整商品明細至該期領獎截止（約 6 個月）、自動對帳已記項目，並納入統一發票對獎。
         </span></div>
       </div>
 
-      {list.length > 0 && (
+      {savedInvoices.length > 0 && (
         <>
-          <div className="section-title">共 {list.length} 張・待記帳 {todo.length} 張</div>
-          <div className="list">
-            {list.slice(0, 100).map((i) => {
-              const skip = done.has(i.number) ? '已記帳' : isVoided(i) ? i.status : '';
-              return (
-                <div key={i.number} className="row" style={skip ? { opacity: 0.5 } : undefined}>
-                  <div className="row-main">
-                    <div className="row-title">{i.sellerName || i.sellerId || i.number}</div>
-                    <div className="row-sub">{i.date} · {i.number}{invoiceNote(i) ? ` · ${invoiceNote(i)}` : ''}{skip ? ` · ${skip}` : ''}</div>
-                  </div>
-                  <span className="num">{i.amount.toLocaleString()}</span>
-                </div>
-              );
-            })}
+          <div className="section-title">已保存的載具發票（{savedInvoices.length} 張・保留至領獎截止）</div>
+          <div className="wrap-chips" style={{ marginBottom: 10 }}>
+            <button type="button" className="pill" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>全部（{savedInvoices.length}）</button>
+            <button type="button" className="pill" aria-pressed={filter === 'unbooked'} onClick={() => setFilter('unbooked')}>未記帳（{unbookedRows.length}）</button>
+            <button type="button" className="pill" aria-pressed={filter === 'matched'} onClick={() => setFilter('matched')}>已對帳（{matchedRows.length}）</button>
+            {voidedRows.length > 0 && (
+              <button type="button" className="pill" aria-pressed={filter === 'voided'} onClick={() => setFilter('voided')}>作廢（{voidedRows.length}）</button>
+            )}
           </div>
-          <button className="btn" disabled={!todo.length || !defaultAcc || !!busy} onClick={async () => {
-            setBusy('import');
-            try {
-              const r = await importInvoices(todo, { defaultAccountId: defaultAcc!.id });
-              snack(summary(r), 7000);
-              setDone(await existingInvoiceNos(list.map((x) => x.number)));
-            } catch (e) { snack(`匯入失敗：${(e as Error).message}`); } finally { setBusy(''); }
-          }}>{busy === 'import' ? '匯入中…' : `記帳 ${todo.length} 張`}</button>
+          {shownRows.length === 0 ? (
+            <div className="card muted">這個分類目前沒有發票。</div>
+          ) : (
+            <div className="list">
+              {shownRows.slice(0, 100).map((i) => {
+                const voided = isVoided(i);
+                const statusLabel = voided ? i.status : i.matchedTxId ? '已對帳' : '未記帳';
+                const expanded = expandedNo === i.number;
+                return (
+                  <div key={i.number} className="row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6, opacity: voided ? 0.5 : 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="row-main"
+                        style={{ textAlign: 'left' }}
+                        aria-expanded={expanded}
+                        onClick={() => setExpandedNo(expanded ? null : i.number)}
+                      >
+                        <div className="row-title">{i.sellerName || i.sellerId || i.number}</div>
+                        <div className="row-sub row-sub-wrap">
+                          {i.date} · {i.number} · {statusLabel}{i.items.length > 0 ? ` · ${i.items.length} 項明細` : ''}
+                        </div>
+                      </button>
+                      <span className="num">{i.amount.toLocaleString()}</span>
+                      {!voided && !i.matchedTxId && i.amount > 0 && (
+                        <button
+                          type="button"
+                          className="pill accent-pill"
+                          disabled={!!busy || !defaultAcc}
+                          onClick={() => void bookRows([i])}
+                        >
+                          補記帳
+                        </button>
+                      )}
+                    </div>
+                    {expanded && (
+                      <div className="inbox-note-bar" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 4 }}>
+                        <div className="muted" style={{ fontSize: '0.76rem' }}>
+                          {invoiceNote(toInvoice(i)) || '無商品明細'} · 領獎至 {i.claimTo}
+                        </div>
+                        {i.items.map((it, idx) => (
+                          <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem' }}>
+                            <span>{it.name} × {it.qty}</span>
+                            <span className="num">${it.price.toLocaleString()}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {unbookedRows.length > 0 && (
+            <button className="btn" disabled={!defaultAcc || !!busy} onClick={() => void bookRows(unbookedRows)}>
+              {busy === 'import' ? '補記帳中…' : `補記帳全部未記帳發票（${unbookedRows.length} 張）`}
+            </button>
+          )}
         </>
       )}
     </main>

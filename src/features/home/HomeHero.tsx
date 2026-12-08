@@ -119,7 +119,7 @@ export function HomeHero({ selected, mode = 'ledger', pnlSummary }: Props) {
       </div>
       <div className="hero-sub num">
         {data?.left !== null && data?.left !== undefined ? (
-          <span>今日還可花 <Amount minor={data.left} currency={base} tone="auto" opts={{ decimals: 0 }} animate /></span>
+          <span>今日還可花 <Amount minor={data.left} currency={base} tone="cf-net" opts={{ decimals: 0 }} animate /></span>
         ) : (t?.expense ?? 0) > 0 ? (
           <span>日均 <Amount minor={Math.round((t?.expense ?? 0) / days)} currency={base} tone="none" opts={{ decimals: 0 }} animate /></span>
         ) : (

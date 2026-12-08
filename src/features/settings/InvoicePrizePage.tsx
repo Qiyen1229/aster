@@ -39,8 +39,8 @@ export default function InvoicePrizePage() {
   useEffect(() => { void refresh(); }, []);
 
   const draw = draws?.find((d) => d.period === period);
-  // 帳目有變動（記入中獎收入、新增發票）就重新對
-  const txVersion = useLiveQuery(() => db.transactions.count(), []);
+  // 帳目或載具倉儲有變動（記入中獎收入、匯入／新增發票）就重新對
+  const txVersion = useLiveQuery(async () => `${await db.transactions.count()}-${await db.carrier_invoices.count()}`, []);
   const result = useLiveQuery<PeriodResult | null>(() => (draw ? checkPeriod(draw) : Promise.resolve(null)), [draw, txVersion]);
 
   useEffect(() => { setExtra(draw?.extraSixth.join('、') ?? ''); }, [draw?.period]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -93,8 +93,8 @@ export default function InvoicePrizePage() {
                 ) : (
                   <>
                     <div className="prize-emoji" aria-hidden="true">{result.checked ? '🍀' : '🧾'}</div>
-                    <div className="row-title">{result.checked ? `這一期對了 ${result.checked} 張發票，沒有中獎` : '這一期沒有帶發票號碼的帳目'}</div>
-                    {!result.checked && <div className="muted">記帳時填入發票號碼即可自動對獎</div>}
+                    <div className="row-title">{result.checked ? `這一期對了 ${result.checked} 張發票，沒有中獎` : '這一期沒有發票資料'}</div>
+                    {!result.checked && <div className="muted">匯入載具消費明細或記帳時填入發票號碼即可自動對獎</div>}
                   </>
                 )}
                 {result && <div className="muted prize-sub">開獎 {result.schedule.drawDate}・領獎 {result.schedule.claimFrom} ～ {result.schedule.claimTo}（{CLAIM_STATE[result.claimState]}）</div>}
@@ -108,7 +108,7 @@ export default function InvoicePrizePage() {
                       <div key={w.number} className="row">
                         <div className="row-main">
                           <div className="row-title">{w.hit!.name}　<span className="num">${w.hit!.amount.toLocaleString()}</span></div>
-                          <div className="row-sub">{w.number}・{w.tx.date}{w.tx.merchant ? `・${w.tx.merchant}` : ''}</div>
+                          <div className="row-sub">{w.number}・{w.date}{w.merchant ? `・${w.merchant}` : ''}</div>
                         </div>
                         {w.claimed ? <span className="muted">已記入</span> : (
                           <button className="btn small" disabled={busy} onClick={() => void claim(w)}>記入中獎收入</button>

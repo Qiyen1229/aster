@@ -51,8 +51,8 @@ export default function DebtSection() {
       <SectionHead title="應收／應付帳款" onAdd={() => setAdding(true)} />
       <div className="card glass">
         <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-          <div><div className="muted" style={{ fontSize: '0.75rem' }}>應收（別人欠我）</div><div className="num" style={{ fontWeight: 700 }}><Amount minor={owedToMe} currency={base} tone="pos" /></div></div>
-          <div><div className="muted" style={{ fontSize: '0.75rem' }}>應付（我欠別人）</div><div className="num" style={{ fontWeight: 700 }}><Amount minor={iOwe} currency={base} tone="neg" /></div></div>
+          <div><div className="muted" style={{ fontSize: '0.75rem' }}>應收（別人欠我）</div><div className="num" style={{ fontWeight: 700 }}><Amount minor={owedToMe} currency={base} tone="cf-in" /></div></div>
+          <div><div className="muted" style={{ fontSize: '0.75rem' }}>應付（我欠別人）</div><div className="num" style={{ fontWeight: 700 }}><Amount minor={iOwe} currency={base} tone="cf-out" /></div></div>
         </div>
       </div>
       {!debts ? <SkeletonRows /> : rows.length === 0 ? (
@@ -74,7 +74,7 @@ export default function DebtSection() {
                 </span>
                 <div className="row-end">
                   {[...byCur].filter(([, v]) => v).map(([cur, v]) => (
-                    <div key={cur}><span className="row-sub">{v > 0 ? '欠我' : '我欠'}</span> <Amount minor={v} currency={cur} tone={v > 0 ? 'pos' : 'neg'} className="num" /></div>
+                    <div key={cur}><span className="row-sub">{v > 0 ? '欠我' : '我欠'}</span> <Amount minor={v} currency={cur} tone={v > 0 ? 'cf-in' : 'cf-out'} className="num" /></div>
                   ))}
                 </div>
               </button>
@@ -129,7 +129,7 @@ function PersonDebts({ personId, debts }: { personId: string; debts: Debt[] }) {
           {[...netByCur].map(([cur, v]) => (
             <div key={cur} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
               <span>{v === 0 ? '互相抵銷，剛好打平' : v > 0 ? '淨額：對方還我' : '淨額：我還對方'}</span>
-              {v !== 0 && <Amount minor={Math.abs(v)} currency={cur} tone={v > 0 ? 'pos' : 'neg'} className="num" />}
+              {v !== 0 && <Amount minor={Math.abs(v)} currency={cur} tone={v > 0 ? 'cf-in' : 'cf-out'} className="num" />}
             </div>
           ))}
           {both && <p className="muted" style={{ fontSize: '0.78rem', margin: '6px 0 0' }}>應收與應付可以一起結清，只需要轉淨額那一筆。</p>}
@@ -158,7 +158,7 @@ function PersonDebts({ personId, debts }: { personId: string; debts: Debt[] }) {
               <div className="row-title">{d.note || (d.loanTxId ? (d.direction === 'they_owe_me' ? '借出' : '借入') : d.direction === 'they_owe_me' ? '代墊' : '借款')}</div>
               <div className="row-sub">{d.date} · {d.direction === 'they_owe_me' ? '應收' : '應付'}{d.loanTxId ? '（已動帳戶）' : ''}{d.settled ? ' · 已結清' : ''}</div>
             </div>
-            <Amount minor={d.direction === 'they_owe_me' ? d.amountMinor : -d.amountMinor} currency={d.currency} tone="auto" className="num" />
+            <Amount minor={d.direction === 'they_owe_me' ? d.amountMinor : -d.amountMinor} currency={d.currency} tone="cf-net" className="num" />
             {d.settled ? (
               <button className="btn small secondary" disabled={busy} onClick={() => void unsettleDebt(d.id)}>取消</button>
             ) : (

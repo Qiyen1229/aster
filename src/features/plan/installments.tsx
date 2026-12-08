@@ -45,7 +45,7 @@ export default function InstallmentSection() {
       {(list?.length ?? 0) > 0 && (
         <div className="card glass">
           <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-            <div><div className="muted" style={{ fontSize: '0.75rem' }}>未來總負擔</div><div className="num" style={{ fontWeight: 700 }}><Amount minor={futureMinor} currency={base} tone="neg" /></div></div>
+            <div><div className="muted" style={{ fontSize: '0.75rem' }}>未來總負擔</div><div className="num" style={{ fontWeight: 700 }}><Amount minor={futureMinor} currency={base} tone="cf-out" /></div></div>
             <div><div className="muted" style={{ fontSize: '0.75rem' }}>下個月應繳</div><div className="num" style={{ fontWeight: 700 }}><Amount minor={nextMonthDueMinor} currency={base} tone="none" /></div></div>
           </div>
           {missingRates && (
