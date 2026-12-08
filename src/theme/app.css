@@ -547,6 +547,76 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
   pointer-events: none; z-index: 0;
 }
 .report-cat-row > * { position: relative; z-index: 1; }
+
+/* CardLens 風格信用卡卡片圖 */
+.cc-art-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; }
+.cc-art {
+  position: relative; display: block; width: 100%; aspect-ratio: 1.586 / 1; padding: 0;
+  border-radius: 16px; overflow: hidden; text-align: left; color: #fff; cursor: pointer;
+  user-select: none; -webkit-user-select: none;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cc, var(--accent)) 52%, #0e1116) 0%,
+    color-mix(in srgb, var(--cc, var(--accent)) 34%, #0b0d12) 52%,
+    color-mix(in srgb, var(--cc, var(--accent)) 18%, #07080b) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 22px rgba(0, 0, 0, 0.30);
+  transition: transform 140ms ease;
+  --up-red: #ff6961;
+  --down-green: #4cd964;
+}
+:root:not([data-theme='dark']) .cc-art {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 20px rgba(15, 23, 42, 0.18);
+}
+.cc-art:active { transform: scale(0.985); }
+.cc-art.archived { opacity: 0.62; filter: grayscale(0.35); }
+.cc-art-brush {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0.18;
+  background-image: repeating-linear-gradient(125deg, rgba(255, 255, 255, 0.06) 0px, rgba(255, 255, 255, 0.06) 1px, transparent 1px, transparent 4px);
+}
+.cc-art-pattern { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.cc-art-body {
+  position: relative; z-index: 1; height: 100%; padding: clamp(14px, 4.2vw, 18px);
+  display: flex; flex-direction: column; justify-content: space-between; gap: 6px; box-sizing: border-box;
+}
+.cc-art-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
+.cc-art-head { min-width: 0; flex: 1; }
+.cc-art-kicker {
+  font-size: 0.68rem; font-weight: 500; letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cc-art-name {
+  font-size: clamp(1rem, 4.5vw, 1.18rem); font-weight: 750; letter-spacing: 0.01em; color: #fff;
+  line-height: 1.2; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cc-art-badge {
+  flex: none; max-width: 45%; padding: 4px 10px; border-radius: 999px; font-size: 0.7rem; font-weight: 650;
+  line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: rgba(255, 255, 255, 0.92); background: rgba(255, 255, 255, 0.14); border: 0.5px solid rgba(255, 255, 255, 0.22);
+}
+.cc-art-mid { display: flex; align-items: center; gap: 10px; }
+.cc-art-chip { width: 38px; height: 28px; display: block; flex: none; }
+.cc-art-nfc { width: 18px; height: 18px; color: rgba(255, 255, 255, 0.68); flex: none; }
+.cc-art-number {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: clamp(0.76rem, 3.2vw, 0.88rem);
+  letter-spacing: 0.18em; color: rgba(255, 255, 255, 0.66); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cc-art-bottom {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; min-width: 0;
+  padding-top: 4px; border-top: 0.5px solid rgba(255, 255, 255, 0.14);
+}
+.cc-art-bal { font-size: clamp(0.95rem, 4vw, 1.12rem); font-weight: 750; white-space: nowrap; flex: none; color: #fff; }
+.cc-art-meta { display: flex; align-items: center; gap: 4px; min-width: 0; justify-content: flex-end; flex: 1; }
+.cc-art-sub {
+  font-size: 0.72rem; color: rgba(255, 255, 255, 0.80);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right;
+}
+.cc-art-chev { color: rgba(255, 255, 255, 0.65); flex: none; }
+@media (prefers-reduced-motion: reduce) {
+  .cc-art { transition: none; }
+  .cc-art:active { transform: none; }
+}
 .section-title { font-size: var(--fs-caption); font-weight: 600; color: var(--text-2); margin: 14px 12px 6px; text-transform: uppercase; letter-spacing: 0.02em; }
 .list { background: var(--surface); border-radius: var(--radius); border: 0; overflow: hidden; margin-bottom: 8px; box-shadow: none; }
 .sheet .list { border: 0; box-shadow: none; }

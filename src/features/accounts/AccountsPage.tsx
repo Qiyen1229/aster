@@ -24,6 +24,7 @@ import { CustomSelect } from '@/ui/form';
 import { CatIcon, Icon, iconEmoji } from '@/ui/Icon';
 import { DragHandle, SortableList } from '@/ui/SortableList';
 import { AccountSheet } from './AccountSheet';
+import { CreditCardArt } from './CreditCardArt';
 import { lazy, Suspense } from 'react';
 import { usePortfolio } from '@/services/portfolio';
 
@@ -141,6 +142,12 @@ export default function AccountsPage() {
                       </div>
                     )}
                   />
+                ) : g.type === 'credit' ? (
+                  <div className="cc-art-list">
+                    {g.items.map((a) => (
+                      <CreditCardArt key={a.id} account={a} onClick={() => navigate(`/accounts/${a.id}`)} />
+                    ))}
+                  </div>
                 ) : (
                   <div className="list">
                     {g.items.map((a) => (
