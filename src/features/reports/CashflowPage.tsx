@@ -127,7 +127,7 @@ export default function CashflowPage() {
                       <span className="row-title">{e.label}</span>
                       <span className="row-sub" style={{ display: 'block' }}>{shortDate(e.date, today)} · {a?.name}{e.assumed ? '（假設）' : ''}</span>
                     </span>
-                    <span className={`num ${e.amountMinor > 0 ? 'pos' : 'neg'}`}>{formatMoney(e.amountMinor, a?.currency ?? base, { sign: 'always' })}</span>
+                    <span className={`num ${e.amountMinor > 0 ? 'cf-in' : 'cf-out'}`}>{formatMoney(e.amountMinor, a?.currency ?? base, { sign: 'always' })}</span>
                   </div>
                 );
               })}

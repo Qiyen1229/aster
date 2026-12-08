@@ -123,7 +123,7 @@ export function HomeHero({ selected, mode = 'ledger', pnlSummary }: Props) {
         ) : (t?.expense ?? 0) > 0 ? (
           <span>日均 <Amount minor={Math.round((t?.expense ?? 0) / days)} currency={base} tone="none" opts={{ decimals: 0 }} animate /></span>
         ) : (
-          <span>結餘 <Amount minor={t?.net ?? 0} currency={base} tone={(t?.net ?? 0) >= 0 ? 'pos' : 'neg'} opts={{ decimals: 0, sign: (t?.net ?? 0) > 0 ? 'always' : undefined }} animate /></span>
+          <span>結餘 <Amount minor={t?.net ?? 0} currency={base} tone="cf-net" opts={{ decimals: 0, sign: (t?.net ?? 0) > 0 ? 'always' : undefined }} animate /></span>
         )}
       </div>
       {data?.left !== null && data?.left !== undefined && data?.todayBudget && data.todayBudget > 0 && (

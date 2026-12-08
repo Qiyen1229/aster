@@ -16,6 +16,8 @@ export function chartTheme() {
     accent: cssVar('--accent'),
     pos: cssVar('--c-pos'),
     neg: cssVar('--c-neg'),
+    cfIn: cssVar('--cf-in'),
+    cfOut: cssVar('--cf-out'),
     surface: cssVar('--surface'),
     font: getComputedStyle(document.body).fontFamily,
   };
@@ -23,7 +25,7 @@ export function chartTheme() {
 
 /** 追蹤影響圖表配色的全部設定與系統深淺色狀態 */
 export function useChartTheme(): string {
-  const pref = useSettings((s) => `${s.theme}-${s.themePalette}-${s.accent}-${s.upColor}-${s.travelModeProjectId ?? ''}`);
+  const pref = useSettings((s) => `${s.theme}-${s.themePalette}-${s.accent}-${s.upColor}-${s.cashflowColor}-${s.travelModeProjectId ?? ''}`);
   const [sysDark, setSysDark] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(prefers-color-scheme: dark)').matches

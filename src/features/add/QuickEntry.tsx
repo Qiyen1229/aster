@@ -153,7 +153,7 @@ export function QuickEntry({ initialText, sourceId, accMap, catMap, onApply, onB
                     <span className="row-title">{d.note || c?.name || (d.kind === 'transfer' ? '轉帳' : '未命名')}</span>
                     <span className="row-sub">{shortDate(d.date, today)} · {d.kind === 'transfer' ? `${acc?.name ?? '?'} → ${to?.name ?? '?'}` : `${c?.name ?? ''} · ${acc?.name ?? ''}`}</span>
                   </span>
-                  <span className={`num ${d.kind === 'income' ? 'pos' : d.kind === 'expense' ? 'neg' : ''}`}>{formatMoney(toMinor(d.amount, cur), cur)}</span>
+                  <span className={`num ${d.kind === 'income' ? 'cf-in' : d.kind === 'expense' ? 'cf-out' : ''}`}>{formatMoney(toMinor(d.amount, cur), cur)}</span>
                   <button className="icon-btn plain" aria-label="不要這筆" onClick={() => setDrafts((l) => l.filter((_, j) => j !== i))}><Icon name="close" size={18} /></button>
                 </div>
               );

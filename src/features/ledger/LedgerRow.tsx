@@ -8,6 +8,7 @@ import type { Account, Category, Tag } from '@/db/types';
 import type { LedgerItem } from '@/db/repo/ledger';
 import { deleteTransactions, deleteTransfers, restoreTransactions, restoreTransfers, addTransaction } from '@/db/repo/ledger';
 import { SwipeRow } from '@/ui/SwipeRow';
+import { cleanDisplayNote } from '@/domain/displayNote';
 import { Amount } from '@/ui/controls';
 import { snackUndo, useUI } from '@/stores/ui';
 import { useSettings } from '@/stores/settings';
@@ -43,7 +44,7 @@ function LedgerRowImpl({ item, cats, accounts, tags, showDate, selectMode, selec
   const edit = () => (item.kind === 'tx' ? editTx(item.id) : editTransfer(item.id));
   const split = item.kind === 'tx' && item.tx.type === 'expense' ? item.tx.split : undefined;
 
-  let icon: string, color: string, title: string, sub: string, amount: number, currency: string, tone: 'pos' | 'neg' | 'none', ariaLabel: string;
+  let icon: string, color: string, title: string, sub: string, amount: number, currency: string, tone: 'cf-in' | 'cf-out' | 'none', ariaLabel: string;
   let tagIds: string[] = [];
   if (item.kind === 'tx') {
     const t = item.tx;
@@ -51,11 +52,13 @@ function LedgerRowImpl({ item, cats, accounts, tags, showDate, selectMode, selec
     const acc = accounts.get(t.accountId);
     icon = c?.icon ?? '❔';
     color = c?.color ?? '#8E8E93';
-    title = t.note || (c ? c.name : '未分類');
-    sub = [t.splitReceipt ? '分帳收款' : t.note ? categoryLabel(cats, t.categoryId) : null, acc?.name].filter(Boolean).join(' / ');
+    const cleaned = t.note ? cleanDisplayNote(t.note, c ? c.name : '未分類') : null;
+    title = cleaned ? cleaned.title : (c ? c.name : '未分類');
+    const noteMeta = cleaned?.meta && (!acc?.name || !acc.name.includes(cleaned.meta)) ? cleaned.meta : null;
+    sub = [t.splitReceipt ? '分帳收款' : t.note ? categoryLabel(cats, t.categoryId) : null, noteMeta, acc?.name].filter(Boolean).join(' / ');
     amount = t.type === 'income' || t.type === 'adjust' ? t.amountMinor : -(split?.myShareMinor ?? t.amountMinor);
     currency = t.currency;
-    tone = t.type === 'income' ? 'pos' : t.type === 'adjust' ? 'none' : 'neg';
+    tone = t.type === 'income' ? 'cf-in' : t.type === 'adjust' ? 'none' : 'cf-out';
     tagIds = t.tagIds;
     const parentCat = c?.parentId ? cats.get(c.parentId)?.name : undefined;
     const catPart = c ? (parentCat && title === c.name ? parentCat : title === c.name ? '' : c.name) : '';

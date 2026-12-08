@@ -348,8 +348,8 @@ export default function HomePage() {
         </div>
         {effectiveCalendarMode === 'ledger' ? (
           <div className="day-head-sum num">
-            <span>支出 <Amount minor={expenseTotal} currency={baseCurrency} tone="none" opts={{ decimals: 0 }} /></span>
-            {incomeTotal > 0 && <span>收入 <Amount minor={incomeTotal} currency={baseCurrency} tone="pos" opts={{ decimals: 0 }} /></span>}
+            <span>支出 <Amount minor={expenseTotal} currency={baseCurrency} tone="cf-out" opts={{ decimals: 0 }} /></span>
+            {incomeTotal > 0 && <span>收入 <Amount minor={incomeTotal} currency={baseCurrency} tone="cf-in" opts={{ decimals: 0 }} /></span>}
           </div>
         ) : (
           <div className="day-head-sum num pnl-head-sum">

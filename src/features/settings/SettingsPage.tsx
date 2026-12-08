@@ -212,10 +212,25 @@ function AppearanceSheet({ open, onClose }: { open: boolean; onClose: () => void
             <span>午餐・便當</span><span className="num">$120</span>
           </div>
         </div>
-        <Row label="收支／漲跌顏色">
-          <div style={{ width: 128, flex: 'none' }}>
-            <Segmented value={s.upColor} onChange={(v) => s.set('upColor', v)} ariaLabel="收支顏色"
-              options={[{ value: 'green', label: <span style={{ color: 'var(--up-red)' }}>支紅</span> }, { value: 'red', label: <span style={{ color: 'var(--down-green)' }}>支綠</span> }]} />
+        <div className="row set-stack">
+          <div className="row-main">
+            <div className="row-title">收支顏色</div>
+            <div className="row-sub row-sub-wrap">只影響記帳與報表的收支顯示，不影響股票漲跌</div>
+          </div>
+          <Segmented value={s.cashflowColor} onChange={(v) => s.set('cashflowColor', v)} ariaLabel="收支顏色"
+            options={[
+              { value: 'neutral', label: '中性' },
+              { value: 'green-red', label: <span style={{ color: 'var(--down-green)' }}>收綠支紅</span> },
+              { value: 'red-green', label: <span style={{ color: 'var(--up-red)' }}>收紅支綠</span> },
+            ]} />
+        </div>
+        <Row label="股票漲跌顏色">
+          <div className="settings-seg-sm">
+            <Segmented value={s.upColor} onChange={(v) => s.set('upColor', v)} ariaLabel="股票漲跌顏色"
+              options={[
+                { value: 'red', label: <span style={{ color: 'var(--up-red)' }}>紅漲綠跌</span> },
+                { value: 'green', label: <span style={{ color: 'var(--down-green)' }}>綠漲紅跌</span> },
+              ]} />
           </div>
         </Row>
         <Row icon="grip" tint="#FF9F0A" label="首頁快覽配置" onClick={() => navTo('/settings/widgets')} />
@@ -499,67 +514,61 @@ export default function SettingsPage() {
         </>
       )}
 
-      {/* 運作模式切換（跨裝置同步正下方）：一般模式 vs 旅遊模式 */}
-      <div className="section-title">運作模式</div>
-      {travelProjects.length === 0 ? (
-        <div className="list">
-          <div className="row set-stack">
-            <div className="row-sub" style={{ whiteSpace: 'normal' }}>
-              目前無進行中的旅遊專案。至「專案」新增旅遊專案即可開啟專屬旅遊模式。
-            </div>
+      {/* 運作模式切換（僅在有進行中的旅遊專案時顯示） */}
+      {travelProjects.length > 0 && (
+        <>
+          <div className="section-title">運作模式</div>
+          <div style={{ marginBottom: 12 }}>
+            <Segmented
+              value={s.travelModeProjectId ? 'travel' : 'normal'}
+              onChange={(v) => {
+                haptic('selection');
+                if (v === 'normal') {
+                  s.set('travelModeProjectId', null);
+                } else {
+                  const target = travelProjects.find((p) => p.id === s.travelModeProjectId) ?? travelProjects[0];
+                  s.set('travelModeProjectId', target.id);
+                }
+              }}
+              ariaLabel="運作模式"
+              options={[
+                { value: 'normal', label: '一般模式' },
+                {
+                  value: 'travel',
+                  label: travelProjects.length === 1
+                    ? `旅遊模式（${travelProjects[0].name}）`
+                    : '旅遊模式',
+                },
+              ]}
+            />
+            {travelProjects.length > 1 && s.travelModeProjectId && (
+              <div style={{ marginTop: 8 }}>
+                <CustomSelect
+                  className="input"
+                  title="旅遊專案"
+                  value={s.travelModeProjectId}
+                  onChange={(val) => {
+                    haptic('selection');
+                    s.set('travelModeProjectId', val);
+                  }}
+                  options={travelProjects.map((p) => ({ value: p.id, label: p.name }))}
+                />
+              </div>
+            )}
+            {s.travelModeProjectId && (
+              <div className="row-sub row-sub-wrap" style={{ marginTop: 6, paddingLeft: 4 }}>
+                目前處於「{travelProjects.find((p) => p.id === s.travelModeProjectId)?.name ?? ''}」旅遊模式，首頁與報表已切換為旅行專屬版面。
+              </div>
+            )}
           </div>
-        </div>
-      ) : (
-        <div style={{ marginBottom: 12 }}>
-          <Segmented
-            value={s.travelModeProjectId ? 'travel' : 'normal'}
-            onChange={(v) => {
-              haptic('selection');
-              if (v === 'normal') {
-                s.set('travelModeProjectId', null);
-              } else {
-                const target = travelProjects.find((p) => p.id === s.travelModeProjectId) ?? travelProjects[0];
-                s.set('travelModeProjectId', target.id);
-              }
-            }}
-            ariaLabel="運作模式"
-            options={[
-              { value: 'normal', label: '一般模式' },
-              {
-                value: 'travel',
-                label: travelProjects.length === 1
-                  ? `旅遊模式（${travelProjects[0].name}）`
-                  : '旅遊模式',
-              },
-            ]}
-          />
-          {travelProjects.length > 1 && s.travelModeProjectId && (
-            <div style={{ marginTop: 8 }}>
-              <CustomSelect
-                className="input"
-                title="旅遊專案"
-                value={s.travelModeProjectId}
-                onChange={(val) => {
-                  haptic('selection');
-                  s.set('travelModeProjectId', val);
-                }}
-                options={travelProjects.map((p) => ({ value: p.id, label: p.name }))}
-              />
-            </div>
-          )}
-          {s.travelModeProjectId && (
-            <div className="row-sub" style={{ whiteSpace: 'normal', marginTop: 6, paddingLeft: 4 }}>
-              目前處於「{travelProjects.find((p) => p.id === s.travelModeProjectId)?.name ?? ''}」旅遊模式，首頁與報表已切換為旅行專屬版面。
-            </div>
-          )}
-        </div>
+        </>
       )}
 
       {/* 1. 記帳核心 */}
       <Group title="記帳與分類">
         <Row icon="tags" tint="#FF375F" label="分類規則" onClick={() => setCatOpen(true)} />
         <Row icon="slidersHorizontal" tint="#8E8E93" label="記帳格式與幣別" onClick={() => setPrefsOpen(true)}>
-          <span className="row-value muted" style={{ fontSize: '0.85rem' }}>{s.baseCurrency} · 每月 {s.monthStartDay === 31 ? '月底' : `${s.monthStartDay}日`}</span>
+          <span className="row-value row-value-muted">{s.baseCurrency} · 每月 {s.monthStartDay === 31 ? '月底' : `${s.monthStartDay}日`}</span>
         </Row>
       </Group>
 
@@ -572,7 +581,7 @@ export default function SettingsPage() {
       {/* 3. 介面與通知 */}
       <Group title="介面與通知">
         <Row icon="palette" tint="#C89B3C" label="主題" onClick={() => setLookOpen(true)}>
-          <span className="row-value muted" style={{ fontSize: '0.85rem' }}>{s.theme === 'system' ? '跟隨系統' : s.theme === 'dark' ? '深色' : '淺色'}</span>
+          <span className="row-value row-value-muted">{s.theme === 'system' ? '跟隨系統' : s.theme === 'dark' ? '深色' : '淺色'}</span>
         </Row>
         <Row icon="bell" tint="#FF3B30" label="通知與提醒" onClick={() => navigate('/settings/notifications')} />
       </Group>
@@ -584,7 +593,7 @@ export default function SettingsPage() {
         )}
         <Row icon="database" tint="#0A84FF" label="資料備份" onClick={() => setDataOpen(true)} />
         <Row icon="info" tint="#8E8E93" label="關於 Aster" onClick={() => setAboutOpen(true)}>
-          <span className="row-value muted" style={{ fontSize: '0.85rem' }}>v{__APP_VERSION__}</span>
+          <span className="row-value row-value-muted">v{__APP_VERSION__}</span>
         </Row>
       </Group>
 
@@ -611,12 +620,15 @@ export default function SettingsPage() {
             }}
           />
         )}
-        {account && <Row danger label="刪除帳號" sub="刪除伺服器上的帳號與全部資料" onClick={() => void deleteAccount()} />}
-        <Row danger label="清除所有資料" sub="刪除此裝置上的全部資料，無法復原" onClick={async () => {
-          if (!await ask('確定要刪除所有資料？此動作無法復原。')) return;
-          if (await askInput({ title: '輸入「刪除」確認', placeholder: '刪除', confirmText: '清除', danger: true }) !== '刪除') return;
-          await wipeLocalData({ logout: !!account, redirect: AUTH_ENABLED ? '/login' : '/' });
-        }} />
+        <details className="settings-danger-fold">
+          <summary>進階危險操作</summary>
+          {account && <Row danger label="刪除帳號" sub="刪除伺服器上的帳號與全部資料" onClick={() => void deleteAccount()} />}
+          <Row danger label="清除所有資料" sub="刪除此裝置上的全部資料，無法復原" onClick={async () => {
+            if (!await ask('確定要刪除所有資料？此動作無法復原。')) return;
+            if (await askInput({ title: '輸入「刪除」確認', placeholder: '刪除', confirmText: '清除', danger: true }) !== '刪除') return;
+            await wipeLocalData({ logout: !!account, redirect: AUTH_ENABLED ? '/login' : '/' });
+          }} />
+        </details>
       </Group>
 
       <p className="disclaimer">2026.02.03 · Qiyen 著</p>

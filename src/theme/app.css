@@ -775,6 +775,27 @@
 :root[data-updown='red']   { --c-pos: var(--up-red); --c-neg: var(--down-green); }
 :root[data-updown='green'] { --c-pos: var(--down-green); --c-neg: var(--up-red); }
 
+/* 記帳／報表收支顏色（獨立於股票漲跌） */
+:root,
+:root[data-cashflow='neutral'] {
+  --cf-in: var(--accent-text);
+  --cf-out: var(--text);
+  --cf-net-pos: var(--success);
+  --cf-net-neg: var(--danger);
+}
+:root[data-cashflow='green-red'] {
+  --cf-in: var(--down-green);
+  --cf-out: var(--up-red);
+  --cf-net-pos: var(--down-green);
+  --cf-net-neg: var(--up-red);
+}
+:root[data-cashflow='red-green'] {
+  --cf-in: var(--up-red);
+  --cf-out: var(--down-green);
+  --cf-net-pos: var(--up-red);
+  --cf-net-neg: var(--down-green);
+}
+
 /* ---------- 基礎 ---------- */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 /* 全 App 不顯示捲軸（頁面、抽屜、清單、橫向列都一樣），捲動功能不變 */
@@ -801,8 +822,58 @@ img { display: block; max-width: 100%; }
 .faint { color: var(--text-3); }
 .pos { color: var(--c-pos); }
 .neg { color: var(--c-neg); }
+.cf-in { color: var(--cf-in); }
+.cf-out { color: var(--cf-out); }
+.cf-net-pos { color: var(--cf-net-pos); }
+.cf-net-neg { color: var(--cf-net-neg); }
 .accent { color: var(--accent-text); }
 .danger { color: var(--danger); }
+
+/* 共用排版與報表／設定收斂樣式 */
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-weight: 600; }
+.period-bar { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; }
+.period-label { font-weight: 600; min-height: 44px; }
+.list.list-flat { box-shadow: none; border: none; background: transparent; margin: 0; }
+.row.row-compact { padding: 8px 0; }
+.stat-head { display: flex; align-items: center; justify-content: space-between; }
+.report-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.report-delta.good {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+}
+.report-delta.bad {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.row-value-muted { font-size: var(--fs-sub); color: var(--text-2); }
+.row-sub-wrap { white-space: normal; }
+.settings-seg-sm { width: 156px; flex: none; }
+.wrap-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.settings-danger-fold {
+  border-top: 0.5px solid var(--sep);
+}
+.settings-danger-fold > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 12px 16px;
+  font-size: var(--fs-sub);
+  color: var(--text-3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.settings-danger-fold > summary::-webkit-details-marker { display: none; }
+.settings-danger-fold > summary::after { content: '展開'; font-size: var(--fs-caption); }
+.settings-danger-fold[open] > summary::after { content: '收合'; }
 
 /* ---------- iPhone／主畫面 App ---------- */
 /* 控制項：點了立即反應（不等雙擊縮放判斷）、長按不會選取文字或跳出拷貝／分享選單。內容文字仍可選取複製 */

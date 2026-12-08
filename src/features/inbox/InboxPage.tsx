@@ -11,6 +11,7 @@ import { categoryLabel, useAccounts, useCategories } from '@/app/hooks';
 import { db } from '@/db/schema';
 import type { FeedbackField } from '@/db/types';
 import { formatMoney, fromMinor, toMinor } from '@/domain/money';
+import { cleanDisplayNote } from '@/domain/displayNote';
 import { shortDate } from '@/domain/nlp';
 import { todayKey } from '@/domain/period';
 import { deleteTransactions, deleteTransfers } from '@/db/repo/ledger';
@@ -477,11 +478,10 @@ export default function InboxPage() {
         <div key={e.item.id} className="row inbox-card-row">
           <div className="inbox-row-top">
             <button type="button" className="inbox-row-main inbox-row-trigger touch-action-row" data-notice-id={e.item.id} aria-expanded={isExpanded} aria-controls={detailsId} onClick={() => toggleExpand(e.item.id)}>
-              <span className="inbox-row-title">{chosen.note || '可能是同一筆交易'}</span>
-              <span className="inbox-row-meta">{reserved ? '已登記合併' : '疑似同一筆交易'} · {accMap.get(accountId)?.name ?? '未選帳戶'}</span>
-              <span className="inbox-detail-link">{isExpanded ? '收合判斷細節' : '判斷細節'}</span>
+              <span className="inbox-row-title">{cleanDisplayNote(chosen.note, '可能是同一筆交易').title}</span>
+              <span className="inbox-row-meta">{reserved ? '已登記合併' : '疑似同一筆交易'} · {accMap.get(accountId)?.name ?? '未選帳戶'} · <span className="inbox-detail-link">{isExpanded ? '收合判斷細節' : '判斷細節'}</span></span>
             </button>
-            <span className={`num inbox-row-amt ${chosen.kind === 'income' ? 'pos' : 'neg'}`}>{inboxMoney(toMinor(chosen.amount, currency), currency)}</span>
+            <span className={`num inbox-row-amt ${chosen.kind === 'income' ? 'cf-in' : 'cf-out'}`}>{inboxMoney(toMinor(chosen.amount, currency), currency)}</span>
           </div>
           {[first, second].map(({ item, drafts: [draft] }) => {
             const stamp = itemEventMs(item);
@@ -557,9 +557,8 @@ export default function InboxPage() {
             <div className="inbox-row-top">
               <span className="cat-icon sm" aria-hidden="true"><CatIcon icon="inbox" size={16} /></span>
               <button type="button" className="inbox-row-main inbox-row-trigger touch-action-row" data-swipe-handle data-notice-id={e.item.id} aria-expanded={isExpanded} aria-controls={detailsId} onClick={() => toggleExpand(e.item.id)}>
-                <span className="inbox-row-title">{e.item.merchant || e.item.text.slice(0, 40) || '（沒有內容）'}</span>
-                <span className="inbox-row-meta">{shortDate(e.item.occurred || today, today)} · {src.label}</span>
-                <span className="inbox-row-meta"><span className="inbox-detail-link">{isExpanded ? '收合判斷細節' : '判斷細節'}</span>{expiryLabel(e.item)}</span>
+                <span className="inbox-row-title">{cleanDisplayNote(e.item.merchant || e.item.text.slice(0, 40), '（沒有內容）').title}</span>
+                <span className="inbox-row-meta">{shortDate(e.item.occurred || today, today)} · {src.label} · <span className="inbox-detail-link">{isExpanded ? '收合判斷細節' : '判斷細節'}</span>{expiryLabel(e.item)}</span>
               </button>
             </div>
             {(e.review || !e.drafts.length) && (
@@ -628,14 +627,13 @@ export default function InboxPage() {
                   <CatIcon icon={d.kind === 'transfer' ? 'repeat' : c?.icon ?? 'sparkles'} size={16} />
                 </span>
                 <button type="button" className="inbox-row-main inbox-row-trigger touch-action-row" data-swipe-handle data-notice-id={e.item.id} aria-expanded={isExpanded} aria-controls={`${detailsId}-${i}`} onClick={() => toggleExpand(e.item.id)}>
-                  <span className="inbox-row-title">{d.note || c?.name || src.label}</span>
+                  <span className="inbox-row-title">{cleanDisplayNote(d.note, c?.name || src.label).title}</span>
                   <span className="inbox-row-meta">
-                    {shortDate(d.date, today)} · {acc?.name ?? '未選帳戶'} · {src.label}
+                    {shortDate(d.date, today)} · {acc?.name ?? '未選帳戶'} · {src.label} · <span className="inbox-detail-link">{isExpanded ? '收合判斷細節' : '判斷細節'}</span>{expiryLabel(e.item)}
                   </span>
-                  <span className="inbox-row-meta"><span className="inbox-detail-link">{isExpanded ? '收合判斷細節' : '判斷細節'}</span>{expiryLabel(e.item)}</span>
                 </button>
                 <div className="inbox-row-right">
-                  <span className={`num inbox-row-amt ${d.kind === 'income' ? 'pos' : 'neg'}`}>
+                  <span className={`num inbox-row-amt ${d.kind === 'income' ? 'cf-in' : 'cf-out'}`}>
                     {inboxMoney(toMinor(d.amount, cur), cur)}
                   </span>
                 </div>
@@ -903,7 +901,7 @@ export default function InboxPage() {
                               <span className="inbox-row-title">{it.rule.name}</span>
                               <span className="inbox-row-meta">{shortDate(it.date, today)} · {accMap.get(t.accountId ?? '')?.name ?? '?'} · 週期帳目</span>
                             </div>
-                            <span className="num inbox-row-amt neg">{inboxMoney(t.amountMinor ?? 0, cur)}</span>
+                            <span className="num inbox-row-amt cf-out">{inboxMoney(t.amountMinor ?? 0, cur)}</span>
                           </div>
                           <div className="inbox-row-actions">
                             <button type="button" className="btn-primary" disabled={busy} onClick={() => void fcRun(() => confirmRulePending(it))}>入帳</button>

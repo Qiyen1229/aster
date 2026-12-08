@@ -26,6 +26,7 @@ import { CustomDateInput } from '@/ui/form';
 import { CatIcon, Icon, iconEmoji } from '@/ui/Icon';
 import { Sheet } from '@/ui/Sheet';
 import { LedgerRow } from '../ledger/LedgerRow';
+import { cleanDisplayNote } from '@/domain/displayNote';
 import { chartTheme, useChartTheme } from './chart-theme';
 import { SankeyCard } from './SankeyCard';
 
@@ -183,8 +184,8 @@ export default function ReportsPage() {
         xAxis: { type: 'category', data: keys.map((k) => (unit === 'month' ? String(Number(k.slice(8))) : `${Number(k.slice(5, 7))}月`)), axisLine: { lineStyle: { color: t.sep } }, axisLabel: { color: t.text3 } },
         yAxis: { type: 'value', splitLine: { lineStyle: { color: t.sep, type: 'dashed' } }, axisLabel: { color: t.text3, formatter: (v: number) => fmt(v).replace('$', '') } },
         series: [
-          { name: '支出', type: 'bar', data: keys.map((k) => src.get(k)?.expense ?? 0), itemStyle: { color: t.neg, borderRadius: [4, 4, 0, 0] }, barMaxWidth: 18 },
-          { name: '收入', type: 'bar', data: keys.map((k) => src.get(k)?.income ?? 0), itemStyle: { color: t.pos, borderRadius: [4, 4, 0, 0] }, barMaxWidth: 18 },
+          { name: '支出', type: 'bar', data: keys.map((k) => src.get(k)?.expense ?? 0), itemStyle: { color: t.cfOut, borderRadius: [4, 4, 0, 0] }, barMaxWidth: 18 },
+          { name: '收入', type: 'bar', data: keys.map((k) => src.get(k)?.income ?? 0), itemStyle: { color: t.cfIn, borderRadius: [4, 4, 0, 0] }, barMaxWidth: 18 },
         ],
       },
     };
@@ -203,8 +204,8 @@ export default function ReportsPage() {
         xAxis: { type: 'category', data: keys.map((k) => `${Number(k.slice(5))}月`), axisLabel: { color: t.text3 }, axisLine: { lineStyle: { color: t.sep } } },
         yAxis: { type: 'value', splitLine: { lineStyle: { color: t.sep, type: 'dashed' } }, axisLabel: { color: t.text3, formatter: (v: number) => fmt(v).replace('$', '') } },
         series: [
-          { name: '支出', type: 'bar', data: keys.map((k) => at.byMonth.get(k)?.expense ?? 0), itemStyle: { color: t.neg, borderRadius: [4, 4, 0, 0] }, barMaxWidth: 16 },
-          { name: '收入', type: 'bar', data: keys.map((k) => at.byMonth.get(k)?.income ?? 0), itemStyle: { color: t.pos, borderRadius: [4, 4, 0, 0] }, barMaxWidth: 16 },
+          { name: '支出', type: 'bar', data: keys.map((k) => at.byMonth.get(k)?.expense ?? 0), itemStyle: { color: t.cfOut, borderRadius: [4, 4, 0, 0] }, barMaxWidth: 16 },
+          { name: '收入', type: 'bar', data: keys.map((k) => at.byMonth.get(k)?.income ?? 0), itemStyle: { color: t.cfIn, borderRadius: [4, 4, 0, 0] }, barMaxWidth: 16 },
           { name: '結餘', type: 'line', smooth: true, symbol: 'circle', symbolSize: 5, data: keys.map((k) => (at.byMonth.get(k)?.income ?? 0) - (at.byMonth.get(k)?.expense ?? 0)), itemStyle: { color: t.accent }, lineStyle: { width: 2 } },
         ],
       },
@@ -227,7 +228,7 @@ export default function ReportsPage() {
     if (c === null) return <span className="muted">—</span>;
     if (Math.abs(c) < 0.05) return <span className="muted">持平</span>;
     const good = invert ? c < 0 : c > 0;
-    return <span style={{ color: good ? 'var(--success)' : 'var(--danger)', fontWeight: 600 }}>{c > 0 ? '▲' : '▼'} {Math.abs(c).toFixed(1)}%</span>;
+    return <span className={`report-delta ${good ? 'good' : 'bad'}`}>{c > 0 ? '▲' : '▼'} {Math.abs(c).toFixed(1)}%</span>;
   };
 
   if (travelProject) {
@@ -359,9 +360,9 @@ export default function ReportsPage() {
           <CustomDateInput className="input" style={{ flex: 1, minWidth: 0 }} title="結束日期" aria-label="結束" value={custom.end} min={custom.start} onChange={(v) => setCustom((c) => ({ ...c, end: v }))} />
         </div>
       ) : (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '8px 0' }}>
+        <div className="period-bar">
           <button className="icon-btn plain" aria-label="上一期" onClick={() => { setAnchor(shiftRange(unit, range, -1, monthStartDay).start); setDrill(null); }}><Icon name="chevronL" /></button>
-          <button className="num" style={{ fontWeight: 600, minHeight: 44 }} onClick={() => setAnchor(todayKey())}>{label}</button>
+          <button className="num period-label" onClick={() => setAnchor(todayKey())}>{label}</button>
           <button className="icon-btn plain" aria-label="下一期" onClick={() => { setAnchor(shiftRange(unit, range, 1, monthStartDay).start); setDrill(null); }}><Icon name="chevronR" /></button>
         </div>
       )}
@@ -373,25 +374,25 @@ export default function ReportsPage() {
           <section className="card glass" aria-label="摘要">
             <div className="stat-grid">
               <button type="button" className="stat clickable" onClick={() => openKindDetail('expense')} aria-label="查看支出明細">
-                <div className="k" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div className="k stat-head">
                   <span>支出</span>
                   <Icon name="chevronR" size={12} className="muted" />
                 </div>
-                <div className="v num"><Amount minor={a.expense} currency={base} tone="neg" animate /></div>
+                <div className="v num"><Amount minor={a.expense} currency={base} tone="cf-out" animate /></div>
               </button>
               <button type="button" className="stat clickable" onClick={() => openKindDetail('income')} aria-label="查看收入明細">
-                <div className="k" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div className="k stat-head">
                   <span>收入</span>
                   <Icon name="chevronR" size={12} className="muted" />
                 </div>
-                <div className="v num"><Amount minor={a.income} currency={base} tone="pos" animate /></div>
+                <div className="v num"><Amount minor={a.income} currency={base} tone="cf-in" animate /></div>
               </button>
               <button type="button" className="stat clickable" onClick={() => openKindDetail('all')} aria-label="查看結餘總明細">
-                <div className="k" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div className="k stat-head">
                   <span>結餘</span>
                   <Icon name="chevronR" size={12} className="muted" />
                 </div>
-                <div className="v num"><Amount minor={a.net} currency={base} tone="auto" animate /></div>
+                <div className="v num"><Amount minor={a.net} currency={base} tone="cf-net" animate /></div>
               </button>
               <div className="stat"><div className="k">儲蓄率</div><div className="v num">{a.savingRate === null ? '—' : `${a.savingRate.toFixed(1)}%`}</div></div>
               <div className="stat"><div className="k">收支比</div><div className="v num">{a.ratio === null ? '—' : `${a.ratio.toFixed(0)}%`}</div></div>
@@ -402,7 +403,7 @@ export default function ReportsPage() {
                 <button type="button" className="touch-action-text reports-max-tx-btn" onClick={() => setDetail({ title: '最大單筆', txs: [a.maxTx!] })}>
                   <span className="reports-max-tx-label">最大單筆</span>
                   <Amount minor={statAmount(a.maxTx)} currency={base} />
-                  <span className="reports-max-tx-note">（{a.maxTx.note || cats.map.get(a.maxTx.categoryId)?.name}）</span>
+                  <span className="reports-max-tx-note">（{cleanDisplayNote(a.maxTx.note, cats.map.get(a.maxTx.categoryId)?.name ?? '').title}）</span>
                 </button>
               ) : <span />}
               <span className="reports-summary-count">{a.count} 筆</span>
@@ -411,11 +412,11 @@ export default function ReportsPage() {
 
           {(ap || aly) && (
             <section className="card" aria-label="比較">
-              <div style={{ fontWeight: 600, marginBottom: 8 }}>比較</div>
-              <div className="list" style={{ boxShadow: 'none', margin: 0 }}>
-                {ap && <div className="row" style={{ padding: '8px 0' }}><span className="row-main">{unit === 'year' ? '比去年' : '比上個月'}支出</span><span className="num muted" style={{ marginRight: 8 }}>{fmt(ap.expense)}</span><Change cur={a.expense} prevV={ap.expense} invert /></div>}
-                {ap && <div className="row" style={{ padding: '8px 0' }}><span className="row-main">{unit === 'year' ? '比去年' : '比上個月'}收入</span><span className="num muted" style={{ marginRight: 8 }}>{fmt(ap.income)}</span><Change cur={a.income} prevV={ap.income} /></div>}
-                {aly && <div className="row" style={{ padding: '8px 0' }}><span className="row-main">比去年同月支出</span><span className="num muted" style={{ marginRight: 8 }}>{fmt(aly.expense)}</span><Change cur={a.expense} prevV={aly.expense} invert /></div>}
+              <div className="card-head"><span>比較</span></div>
+              <div className="list list-flat">
+                {ap && <div className="row row-compact"><span className="row-main">{unit === 'year' ? '比去年' : '比上個月'}支出</span><span className="num muted" style={{ marginRight: 8 }}>{fmt(ap.expense)}</span><Change cur={a.expense} prevV={ap.expense} invert /></div>}
+                {ap && <div className="row row-compact"><span className="row-main">{unit === 'year' ? '比去年' : '比上個月'}收入</span><span className="num muted" style={{ marginRight: 8 }}>{fmt(ap.income)}</span><Change cur={a.income} prevV={ap.income} /></div>}
+                {aly && <div className="row row-compact"><span className="row-main">比去年同月支出</span><span className="num muted" style={{ marginRight: 8 }}>{fmt(aly.expense)}</span><Change cur={a.expense} prevV={aly.expense} invert /></div>}
               </div>
             </section>
           )}
@@ -441,13 +442,13 @@ export default function ReportsPage() {
                       <div className="num" style={{ fontWeight: 700 }}>{fmt(pie.items.reduce((s, [, v]) => s + v, 0))}</div></div>
                   </div>
                 </div>}
-                <div className="list" style={{ boxShadow: 'none', margin: '8px 0 0' }}>
+                <div className="list list-flat" style={{ marginTop: 8 }}>
                   {pie.items.map(([id, v]) => {
                     const c = cats.map.get(id);
                     const total = pie.items.reduce((s, [, x]) => s + x, 0);
                     const hasSub = !drill && (a.bySub.get(id)?.size ?? 0) > 1;
                     return (
-                      <button key={id} className="row touch-action-row" style={{ padding: '8px 0' }} onClick={() => (hasSub ? setDrill(id) : openCategory(id, !drill))}>
+                      <button key={id} className="row row-compact touch-action-row" onClick={() => (hasSub ? setDrill(id) : openCategory(id, !drill))}>
                         <span className="cat-icon sm" style={{ ['--c' as string]: c?.color }} aria-hidden="true"><CatIcon icon={c?.icon} size={16} /></span>
                         <span className="row-main">{c?.name ?? '未分類'} <span className="muted num" style={{ fontSize: '0.8rem' }}>{((v / total) * 100).toFixed(1)}%</span></span>
                         <Amount minor={v} currency={base} tone="none" className="num" />
@@ -591,7 +592,7 @@ function ReportFilter({ value, onChange }: { value: RFilter; onChange: (f: RFilt
   const group = (title: string, k: keyof RFilter, items: { id: string; label: string }[]) => items.length > 0 && (
     <>
       <div className="section-title">{title}</div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+      <div className="wrap-chips">
         {items.map((it) => <button key={it.id} className="pill" aria-pressed={value[k].includes(it.id)} onClick={() => toggle(k, it.id)}>{it.label}</button>)}
       </div>
     </>

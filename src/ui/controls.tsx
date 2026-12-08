@@ -73,8 +73,8 @@ function useAnimatedInt(target: number, duration = 420): { value: number; dir: '
 export function Amount({ minor, currency, tone, animate, opts, className = '' }: {
   minor: number;
   currency: string;
-  /** auto：正數 pos、負數 neg；none：不上色 */
-  tone?: 'auto' | 'pos' | 'neg' | 'none';
+  /** auto：正數 pos、負數 neg；cf-net：結餘正負（隨 cashflowColor）；none：不上色 */
+  tone?: 'auto' | 'pos' | 'neg' | 'cf-in' | 'cf-out' | 'cf-net' | 'none';
   animate?: boolean;
   opts?: FormatOptions;
   className?: string;
@@ -82,7 +82,13 @@ export function Amount({ minor, currency, tone, animate, opts, className = '' }:
   const { decimals, thousands, hideAmounts } = useSettings();
   const { value: shown, dir } = useAnimatedInt(minor, animate ? 420 : 0);
   const value = animate ? shown : minor;
-  const t = tone === 'auto' ? (minor > 0 ? 'pos' : minor < 0 ? 'neg' : '') : tone === 'none' || !tone ? '' : tone;
+  const t = tone === 'auto'
+    ? (minor > 0 ? 'pos' : minor < 0 ? 'neg' : '')
+    : tone === 'cf-net'
+      ? (minor > 0 ? 'cf-net-pos' : minor < 0 ? 'cf-net-neg' : '')
+      : tone === 'none' || !tone
+        ? ''
+        : tone;
   const animCls = animate && dir ? ` amount-tick-${dir}` : '';
   const text = hideAmounts ? '••••' : formatMoney(value, currency, { decimals, thousands, ...opts });
   return <span className={`amount ${t}${animCls} ${className}`}>{text}</span>;

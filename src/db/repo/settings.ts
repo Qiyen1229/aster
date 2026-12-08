@@ -6,6 +6,7 @@ import type { DecimalsMode } from '@/domain/money';
 import type { ImportProfile } from '@/services/importer';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
+export type CashflowColorMode = 'neutral' | 'green-red' | 'red-green';
 export type ThemePalette = 'default' | 'graphite' | 'jade' | 'obsidian';
 
 export function normalizeThemePalette(value: unknown): ThemePalette {
@@ -103,6 +104,8 @@ export interface Settings {
   accent: AccentKey;
   /** 'green'（預設）：收入／獲利綠、支出／虧損紅（一般記帳習慣）；'red'：收入／獲利紅、支出／虧損綠（台股習慣） */
   upColor: 'red' | 'green';
+  /** 收支顏色（獨立於股票漲跌）：'neutral'（中性：支出預設字色、收入暖金）、'green-red'（收綠支紅）、'red-green'（收紅支綠） */
+  cashflowColor: CashflowColorMode;
   monthStartDay: number;
   weekStart: 0 | 1;
   decimals: DecimalsMode;
@@ -214,6 +217,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fontSize: 'system',
   accent: 'cyan',
   upColor: 'green',
+  cashflowColor: 'neutral',
   monthStartDay: 1,
   weekStart: 0,
   decimals: 'auto',

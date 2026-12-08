@@ -26,8 +26,9 @@ describe('v4.1.20 新功能彈窗與標題精簡', () => {
 
   it('getRecentFeatures 能夠取得最新版本的重點功能清單', () => {
     const items = getRecentFeatures();
+    const latestWithFeatures = RELEASE_NOTES.find((n) => n.features.length > 0);
     expect(items.length).toBeGreaterThanOrEqual(3);
-    expect(items[items.length - 1].version).toBe(RELEASE_NOTES[0].version);
+    expect(items[items.length - 1].version).toBe(latestWithFeatures?.version);
   });
 
   it('openWhatsNew 能夠主動觸發新功能彈窗狀態', () => {

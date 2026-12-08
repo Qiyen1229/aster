@@ -852,7 +852,7 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
     }
     return v ? addThousands(v.toDecimalPlaces(exp).toFixed()) : '—';
   })();
-  const amountColor = mode === 'income' ? 'var(--c-pos)' : mode === 'expense' ? 'var(--c-neg)' : 'var(--text)';
+  const amountColor = mode === 'income' ? 'var(--cf-in)' : mode === 'expense' ? 'var(--cf-out)' : 'var(--text)';
   const dateLabel = date === todayKey() ? '今天' : `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
   const selCat = catMap.get(categoryId);
   const mainTree = tree.find((t) => t.main.id === mainOpen);

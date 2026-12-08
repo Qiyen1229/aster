@@ -138,7 +138,7 @@ export function VoiceSheet() {
                     <div className="row-title">{d.note || c?.name || (d.kind === 'transfer' ? '轉帳' : '未分類')}</div>
                     <div className="row-sub">{shortDate(d.date, today)} · {d.kind === 'transfer' ? `${acc?.name ?? '?'} → ${accMap.get(d.toAccountId ?? '')?.name ?? '?'}` : `${c?.name ?? ''} · ${acc?.name ?? ''}`}</div>
                   </div>
-                  <span className={`num ${d.kind === 'income' ? 'pos' : d.kind === 'expense' ? 'neg' : ''}`}>{formatMoney(toMinor(d.amount, cur), cur)}</span>
+                  <span className={`num ${d.kind === 'income' ? 'cf-in' : d.kind === 'expense' ? 'cf-out' : ''}`}>{formatMoney(toMinor(d.amount, cur), cur)}</span>
                 </div>
               );
             })}
