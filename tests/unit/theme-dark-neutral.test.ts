@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { desaturateColor } from '@/features/reports/chart-theme';
 
 // Vitest 預設把 CSS import 換成空字串，改讀原始檔檢查 token 架構。
 const css = [
@@ -76,5 +77,34 @@ describe('中央品牌按鈕平面化（與首頁＋同一套霧面語言）', (
     expect(body).not.toMatch(/gradient/);
     expect(css).not.toContain('.dynamic-fab.mode-logo::before');
     expect(css).not.toContain(":root:not([data-theme='dark']) .dynamic-fab.mode-logo");
+  });
+});
+
+describe('簡潔化設計收斂（實色貼底導航列、卡片框線二選一、霧藍支出、降飽和圖表色）', () => {
+  it('導航列改為滿版貼底實色列，無毛玻璃與透鏡泡泡，保留靜態提醒點', () => {
+    const cap = ruleBody(/\.tabbar-capsule\s*\{([^}]*)\}/);
+    expect(cap).toContain('width: 100%');
+    expect(cap).toContain('border-radius: 0');
+    expect(cap).toContain('background: var(--surface)');
+    expect(cap).toContain('border-top: 1px solid var(--sep)');
+    expect(cap).not.toContain('backdrop-filter');
+    expect(css).not.toContain('.dock-lens');
+    const dot = ruleBody(/\.fab-orbit-dot\s*\{([^}]*)\}/);
+    expect(dot).toContain('background: var(--danger)');
+    expect(dot).toContain('animation: none');
+  });
+
+  it('列表型卡片（.list）去外框只留分隔線，--cf-out 採霧藍', () => {
+    const list = ruleBody(/\.list\s*\{([^}]*)\}/);
+    expect(list).toContain('border: 0');
+    expect(css).toContain('--cf-out: #4a6583');
+    expect(css).toContain('--cf-out: #8aa2bd');
+  });
+
+  it('desaturateColor 可將高飽和分類 hex 降飽和，無效色回傳 fallback', () => {
+    expect(desaturateColor('#FF9F0A', '#8a5f14')).not.toBe('#ff9f0a');
+    expect(desaturateColor('#0A84FF', '#8a5f14')).toMatch(/^#[0-9a-f]{6}$/);
+    expect(desaturateColor(undefined, '#8a5f14')).toBe('#8a5f14');
+    expect(desaturateColor('var(--accent)', '#8a5f14')).toBe('#8a5f14');
   });
 });

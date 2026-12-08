@@ -43,7 +43,7 @@
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 10px 12px; margin-bottom: 8px; border-radius: var(--radius);
   background: var(--surface);
-  border: 1px solid var(--card-border); box-shadow: var(--shadow);
+  border: 0; box-shadow: none;
 }
 .inbox-sticky-text { font-size: var(--fs-sub); color: var(--text-2); font-weight: 500; }
 .inbox-group-header {
@@ -160,7 +160,7 @@
 .home-inbox-banner {
   display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
   padding: 11px 14px; margin: 0 0 10px; border-radius: var(--radius);
-  background: var(--surface); border: 1px solid var(--card-border); box-shadow: var(--shadow);
+  background: var(--surface); border: 0; box-shadow: none;
   cursor: pointer; transition: transform 120ms ease, border-color 140ms ease;
 }
 .home-inbox-banner:active { transform: scale(0.985); }

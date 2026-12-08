@@ -21,8 +21,8 @@
 }
 .chip-today-btn {
   font-size: 0.78rem; font-weight: 600; color: var(--accent-text);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  background: var(--accent-soft);
+  border: 0;
   padding: 4px 10px; border-radius: var(--radius-s); cursor: pointer;
   white-space: nowrap; flex-shrink: 0;
   transition: transform 150ms ease, background-color 150ms ease;
@@ -105,12 +105,12 @@
   box-sizing: border-box;
   border-radius: 14px;
   background: var(--surface);
-  border: 0.5px solid var(--glass-border);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  border: 0;
+  box-shadow: none;
   color: var(--text);
   cursor: pointer;
   touch-action: pan-y;
-  transition: transform 140ms ease, background 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+  transition: transform 140ms ease, background 160ms ease;
 }
 .cal-pill:active { transform: scale(0.95); }
 .cal-pill-day {
@@ -130,16 +130,15 @@
   color: var(--text-2);
 }
 .cal-pill.today:not(.selected) {
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft);
 }
 .cal-pill.today:not(.selected) .cal-pill-num {
   color: var(--accent-text);
 }
 .cal-pill.selected {
   background: var(--accent);
-  border-color: var(--accent);
   color: var(--on-accent);
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 35%, transparent);
+  box-shadow: none;
   transform: translateY(-1px);
 }
 .cal-pill.selected .cal-pill-day {
@@ -234,10 +233,10 @@
   box-sizing: border-box;
   border-radius: 10px;
   background: var(--surface);
-  border: 0.5px solid var(--glass-border);
+  border: 0;
   cursor: pointer;
   touch-action: pan-y;
-  transition: transform 140ms ease, background 160ms ease, border-color 160ms ease;
+  transition: transform 140ms ease, background 160ms ease;
 }
 .cal-grid-cell:active { transform: scale(0.94); }
 .cal-grid-cell.out .cal-grid-num {
@@ -249,7 +248,7 @@
   color: var(--text-3);
 }
 .cal-grid-cell.today:not(.selected) {
-  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 .cal-grid-cell.today:not(.selected) .cal-grid-num {
   color: var(--accent-text);
@@ -257,9 +256,8 @@
 }
 .cal-grid-cell.selected {
   background: var(--accent);
-  border-color: var(--accent);
   color: var(--on-accent);
-  box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 30%, transparent);
+  box-shadow: none;
 }
 .cal-grid-cell.selected .cal-grid-num {
   color: var(--on-accent);
@@ -285,7 +283,7 @@
   place-items: center;
   border-radius: 50%;
   background: var(--surface-2);
-  border: 0.5px solid var(--glass-border);
+  border: 0;
   color: var(--text-2);
   cursor: pointer;
   transition: transform 160ms ease, background-color 160ms ease, color 160ms ease;
@@ -307,7 +305,7 @@
   padding: 4px 14px;
   border-radius: 14px;
   background: var(--surface-2);
-  border: 0.5px solid var(--glass-border);
+  border: 0;
   color: var(--text-2);
   font-size: 0.76rem;
   font-weight: 500;

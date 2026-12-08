@@ -233,7 +233,7 @@ function AppearanceSheet({ open, onClose }: { open: boolean; onClose: () => void
               ]} />
           </div>
         </Row>
-        <Row icon="grip" tint="#FF9F0A" label="首頁快覽配置" onClick={() => navTo('/settings/widgets')} />
+        <Row icon="grip" label="首頁快覽配置" onClick={() => navTo('/settings/widgets')} />
       </div>
     </Sheet>
   );
@@ -304,7 +304,7 @@ function PrefsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
           />
         </div>
         <div className="field"><span className="label" style={{ flex: 1 }}>千分位逗號</span><Switch checked={s.thousands} onChange={(v) => s.set('thousands', v)} label="千分位" /></div>
-        <Row icon="globe" tint="#0A84FF" label="幣別與即時匯率" onClick={() => navTo('/settings/fx')}
+        <Row icon="globe" label="幣別與即時匯率" onClick={() => navTo('/settings/fx')}
           sub={fxAt ? `上次更新 ${new Date(fxAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : undefined} />
       </div>
     </Sheet>
@@ -317,10 +317,10 @@ function TaxonomyHubSheet({ open, onClose }: { open: boolean; onClose: () => voi
   return (
     <Sheet open={open} onClose={onClose} title="分類規則">
       <div className="list">
-        <Row icon="tags" tint="#FF375F" label="支出／收入分類" onClick={() => navTo('/settings/categories')} />
-        <Row icon="tag" tint="#BF5AF2" label="標籤管理" onClick={() => navTo('/settings/tags')} />
-        <Row icon="filter" tint="#30B0C7" label="自動分類規則" hint="依消費備註關鍵字或商家名稱，在記帳或匯入時自動帶入指定分類與標籤。" onClick={() => navTo('/settings/rules')} />
-        <Row icon="pin" tint="#FF9F0A" label="常用項目（釘選）" onClick={() => navTo('/settings/pinned')} />
+        <Row icon="tags" label="支出／收入分類" onClick={() => navTo('/settings/categories')} />
+        <Row icon="tag" label="標籤管理" onClick={() => navTo('/settings/tags')} />
+        <Row icon="filter" label="自動分類規則" hint="依消費備註關鍵字或商家名稱，在記帳或匯入時自動帶入指定分類與標籤。" onClick={() => navTo('/settings/rules')} />
+        <Row icon="pin" label="常用項目（釘選）" onClick={() => navTo('/settings/pinned')} />
       </div>
     </Sheet>
   );
@@ -332,9 +332,9 @@ function AutoRecordHubSheet({ open, onClose }: { open: boolean; onClose: () => v
   return (
     <Sheet open={open} onClose={onClose} title="自動記帳">
       <div className="list">
-        <Row icon="zap" tint="#30D158" label="自動記帳捷徑" hint="設定 iPhone 捷徑（銀行 App、LINE Pay、街口、訊息通知與 Apple Pay）與 Email 自動轉寄。" onClick={() => navTo('/settings/shortcuts')} />
-        <Row icon="receipt" tint="#0A84FF" label="電子發票載具" hint="綁定財政部手機條碼載具，自動同步發票明細、自動對獎並一鍵匯入記帳。" onClick={() => navTo('/settings/invoice')} />
-        <Row icon="check" tint="#FF9F0A" label="帳單對帳匯入" onClick={() => navTo('/settings/import?mode=reconcile')} />
+        <Row icon="zap" label="自動記帳捷徑" hint="設定 iPhone 捷徑（銀行 App、LINE Pay、街口、訊息通知與 Apple Pay）與 Email 自動轉寄。" onClick={() => navTo('/settings/shortcuts')} />
+        <Row icon="receipt" label="電子發票載具" hint="綁定財政部手機條碼載具，自動同步發票明細、自動對獎並一鍵匯入記帳。" onClick={() => navTo('/settings/invoice')} />
+        <Row icon="check" label="帳單對帳匯入" onClick={() => navTo('/settings/import?mode=reconcile')} />
       </div>
     </Sheet>
   );
@@ -347,9 +347,9 @@ function AiHubSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
     <Sheet open={open} onClose={onClose} title="Cilo">
       <div className="list">
         {AUTH_ENABLED && (
-          <Row icon="ai" tint="#17181c" label="Cilo設定" onClick={() => navTo('/settings/ai')} />
+          <Row icon="ai" label="Cilo設定" onClick={() => navTo('/settings/ai')} />
         )}
-        <Row icon="slidersHorizontal" tint="#8E8E93" label="異常提醒" onClick={() => navTo('/ai')} />
+        <Row icon="slidersHorizontal" tint="var(--text-2)" label="異常提醒" onClick={() => navTo('/ai')} />
       </div>
     </Sheet>
   );
@@ -365,15 +365,15 @@ function SecurityHubSheet({ open, onClose, onOpenEnc, onOpenPw }: { open: boolea
   return (
     <Sheet open={open} onClose={onClose} title="安全與隱私">
       <div className="list">
-        <Row icon="shieldCheck" tint="#5E5CE6" label="端對端加密" hint="資料在你的裝置加密後才同步至伺服器。即使伺服器或資料庫遭竊，任何人都無法解密你的帳目。" onClick={() => { onClose(); onOpenEnc(); }}>
+        <Row icon="shieldCheck" label="端對端加密" hint="資料在你的裝置加密後才同步至伺服器。即使伺服器或資料庫遭竊，任何人都無法解密你的帳目。" onClick={() => { onClose(); onOpenEnc(); }}>
           <span className="row-value muted" style={{ fontSize: '0.85rem' }}>{syncPhase === 'locked' ? '⚠️ 需要解鎖' : syncE2ee?.enabled ? '已啟用' : '未啟用'}</span>
         </Row>
-        <Row icon="lock" tint="#30B0C7" label="App 鎖與隱私" hint="設定 4 位數 PIN 碼、啟用 Face ID / Touch ID 生物辨識解鎖，以及在多工切換時自動模糊隱藏金額。" onClick={() => navTo('/settings/security')}>
+        <Row icon="lock" label="App 鎖與隱私" hint="設定 4 位數 PIN 碼、啟用 Face ID / Touch ID 生物辨識解鎖，以及在多工切換時自動模糊隱藏金額。" onClick={() => navTo('/settings/security')}>
           <span className="row-value muted" style={{ fontSize: '0.85rem' }}>{s.lock.enabled ? '已啟用' : '未啟用'}</span>
         </Row>
-        <Row icon="edit" tint="#8E8E93" label="變更登入密碼" onClick={() => { onClose(); onOpenPw(); }} />
+        <Row icon="edit" tint="var(--text-2)" label="變更登入密碼" onClick={() => { onClose(); onOpenPw(); }} />
         {auth.user?.role === 'admin' && (
-          <Row icon="users" tint="#FF9F0A" label="資安後台" onClick={() => navTo('/admin')} />
+          <Row icon="users" label="資安後台" onClick={() => navTo('/admin')} />
         )}
       </div>
     </Sheet>
@@ -393,17 +393,17 @@ function DataHubSheet({ open, onClose }: { open: boolean; onClose: () => void })
   return (
     <Sheet open={open} onClose={onClose} title="資料備份">
       <div className="list">
-        <Row icon="database" tint="#0A84FF" label="備份、匯入與匯出" onClick={() => navTo('/settings/backup')} />
-        <Row icon="check" tint="#30D158" label="資料健康檢查" onClick={() => navTo('/settings/health')} />
+        <Row icon="database" label="備份、匯入與匯出" onClick={() => navTo('/settings/backup')} />
+        <Row icon="check" label="資料健康檢查" onClick={() => navTo('/settings/health')} />
         {sample ? (
-          <Row icon="sparkles" tint="#8E8E93" label="清除範例資料">
+          <Row icon="sparkles" tint="var(--text-2)" label="清除範例資料">
             <button className="btn small danger" disabled={busy === 'sample'} onClick={() => run('sample', async () => {
               const n = await clearSampleData();
               snack(`已清除 ${n} 筆範例資料`);
             })}>清除</button>
           </Row>
         ) : (
-          <Row icon="sparkles" tint="#8E8E93" label="載入示範資料">
+          <Row icon="sparkles" tint="var(--text-2)" label="載入示範資料">
             <button className="btn small tinted" disabled={busy === 'sample'} onClick={() => run('sample', async () => {
               await loadSampleData();
               snack('已載入示範資料');
@@ -424,10 +424,10 @@ function AboutHubSheet({ open, onClose }: { open: boolean; onClose: () => void }
   return (
     <Sheet open={open} onClose={onClose} title="關於 Aster">
       <div className="list">
-        <Row icon="info" tint="#8E8E93" label="版本">
+        <Row icon="info" tint="var(--text-2)" label="版本">
           <span className="row-value muted" style={{ fontSize: '0.85rem', marginRight: Capacitor.isNativePlatform() ? 0 : 8 }}>v{__APP_VERSION__}</span>
           {!Capacitor.isNativePlatform() && (
-            <button className="pill" disabled={checking} onClick={async () => {
+            <button className="set-text-btn" disabled={checking} onClick={async () => {
               setChecking(true);
               try {
                 const r = await checkForUpdate();
@@ -438,11 +438,11 @@ function AboutHubSheet({ open, onClose }: { open: boolean; onClose: () => void }
             }}>{checking ? '檢查中…' : '檢查更新'}</button>
           )}
         </Row>
-        <Row icon="sparkles" tint="#0A84FF" label="版本更新重點" onClick={() => { onClose(); openWhatsNew(); }} />
-        <Row icon="compass" tint="#FF9F0A" label="重新執行首次引導" onClick={() => navTo('/onboarding?replay=1')} />
-        <Row icon="sparkles" tint="#5856D6" label="重看手勢教學" onClick={() => { s.set('gestureTourDone', false); navTo('/'); }} />
-        <Row icon="lock" tint="#30B0C7" label="隱私權政策" onClick={() => navTo('/privacy')} />
-        <Row icon="note" tint="#8E8E93" label="服務條款與授權" onClick={() => navTo('/terms')} />
+        <Row icon="sparkles" label="版本更新重點" onClick={() => { onClose(); openWhatsNew(); }} />
+        <Row icon="compass" tint="var(--text-2)" label="重新執行首次引導" onClick={() => navTo('/onboarding?replay=1')} />
+        <Row icon="sparkles" tint="var(--text-2)" label="重看手勢教學" onClick={() => { s.set('gestureTourDone', false); navTo('/'); }} />
+        <Row icon="lock" tint="var(--text-2)" label="隱私權政策" onClick={() => navTo('/privacy')} />
+        <Row icon="note" tint="var(--text-2)" label="服務條款與授權" onClick={() => navTo('/terms')} />
         <details className="set-details" style={{ margin: '8px 4px 4px' }}>
           <summary>資料隱私與開源授權說明</summary>
           <p>記帳資料存在本機，並同步到你的伺服器，各裝置看到同一份；未啟用端對端加密時，伺服器上是明文。收據照片只留在拍照的裝置，App 鎖 PIN 與通知設定不同步。匯率與股價查詢只送出幣別或股票代號。</p>
@@ -566,33 +566,33 @@ export default function SettingsPage() {
 
       {/* 1. 記帳核心 */}
       <Group title="記帳與分類">
-        <Row icon="tags" tint="#FF375F" label="分類規則" onClick={() => setCatOpen(true)} />
-        <Row icon="slidersHorizontal" tint="#8E8E93" label="記帳格式與幣別" onClick={() => setPrefsOpen(true)}>
+        <Row icon="tags" label="分類規則" onClick={() => setCatOpen(true)} />
+        <Row icon="slidersHorizontal" tint="var(--text-2)" label="記帳格式與幣別" onClick={() => setPrefsOpen(true)}>
           <span className="row-value row-value-muted">{s.baseCurrency} · 每月 {s.monthStartDay === 31 ? '月底' : `${s.monthStartDay}日`}</span>
         </Row>
       </Group>
 
       {/* 2. 智慧與自動化 */}
       <Group title="自動化與智慧">
-        <Row icon="receipt" tint="#30D158" label="自動記帳" onClick={() => setAutoOpen(true)} />
-        <Row icon="ai" tint="#17181c" label="Cilo" onClick={() => setAiOpen(true)} />
+        <Row icon="receipt" label="自動記帳" onClick={() => setAutoOpen(true)} />
+        <Row icon="ai" label="Cilo" onClick={() => setAiOpen(true)} />
       </Group>
 
       {/* 3. 介面與通知 */}
       <Group title="介面與通知">
-        <Row icon="palette" tint="#C89B3C" label="主題" onClick={() => setLookOpen(true)}>
+        <Row icon="palette" label="主題" onClick={() => setLookOpen(true)}>
           <span className="row-value row-value-muted">{s.theme === 'system' ? '跟隨系統' : s.theme === 'dark' ? '深色' : '淺色'}</span>
         </Row>
-        <Row icon="bell" tint="#FF3B30" label="通知與提醒" onClick={() => navigate('/settings/notifications')} />
+        <Row icon="bell" tint="var(--text-2)" label="通知與提醒" onClick={() => navigate('/settings/notifications')} />
       </Group>
 
       {/* 4. 系統與資料 */}
       <Group title="系統與資料">
         {account && (
-          <Row icon="shieldCheck" tint="#5E5CE6" label="安全與隱私" onClick={() => setSecOpen(true)} />
+          <Row icon="shieldCheck" tint="var(--text-2)" label="安全與隱私" onClick={() => setSecOpen(true)} />
         )}
-        <Row icon="database" tint="#0A84FF" label="資料備份" onClick={() => setDataOpen(true)} />
-        <Row icon="info" tint="#8E8E93" label="關於 Aster" onClick={() => setAboutOpen(true)}>
+        <Row icon="database" tint="var(--text-2)" label="資料備份" onClick={() => setDataOpen(true)} />
+        <Row icon="info" tint="var(--text-2)" label="關於 Aster" onClick={() => setAboutOpen(true)}>
           <span className="row-value row-value-muted">v{__APP_VERSION__}</span>
         </Row>
       </Group>

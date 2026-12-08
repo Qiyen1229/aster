@@ -27,7 +27,7 @@ import { CatIcon, Icon, iconEmoji } from '@/ui/Icon';
 import { Sheet } from '@/ui/Sheet';
 import { LedgerRow } from '../ledger/LedgerRow';
 import { cleanDisplayNote } from '@/domain/displayNote';
-import { chartTheme, useChartTheme } from './chart-theme';
+import { chartTheme, desaturateColor, useChartTheme } from './chart-theme';
 import { SankeyCard } from './SankeyCard';
 
 import EChart from './LazyEChart';
@@ -142,7 +142,7 @@ export default function ReportsPage() {
         series: [{
           type: 'pie', radius: ['55%', '82%'], avoidLabelOverlap: true, itemStyle: { borderRadius: 6, borderColor: t.surface, borderWidth: 2 },
           label: { show: false }, emphasis: { scale: true, scaleSize: 6 },
-          data: items.map(([id, v]) => ({ name: cats.map.get(id)?.name ?? '未分類', value: v, id, itemStyle: { color: cats.map.get(id)?.color } })),
+          data: items.map(([id, v]) => ({ name: cats.map.get(id)?.name ?? '未分類', value: v, id, itemStyle: { color: desaturateColor(cats.map.get(id)?.color, t.accent) } })),
         }],
       },
     };
@@ -411,7 +411,7 @@ export default function ReportsPage() {
           </section>
 
           {(ap || aly) && (
-            <section className="card" aria-label="比較">
+            <section className="card card-list" aria-label="比較">
               <div className="card-head"><span>比較</span></div>
               <div className="list list-flat">
                 {ap && <div className="row row-compact"><span className="row-main">{unit === 'year' ? '比去年' : '比上個月'}支出</span><span className="num muted" style={{ marginRight: 8 }}>{fmt(ap.expense)}</span><Change cur={a.expense} prevV={ap.expense} invert /></div>}
