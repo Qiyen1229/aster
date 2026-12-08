@@ -2,9 +2,10 @@
  * 共用的「自動改名與分類規則」編輯抽屜：
  * 供「自動分類規則頁」、「自動入帳偏好頁」與「收件匣（一鍵存為規則）」共用，避免重複邏輯。
  */
-import type { Category, CategoryKind, CategoryRule } from '@/db/types';
+import { db } from '@/db/schema';
+import type { Category, CategoryKind, CategoryRule, RuleStatus } from '@/db/types';
 import { categoryLabel, useAccounts, useCategories, useTags } from '@/app/hooks';
-import { deleteRule, saveRule } from '@/services/autocat';
+import { deleteRule, findDuplicateRule, saveRule } from '@/services/autocat';
 import { ask, useUI } from '@/stores/ui';
 import { Segmented } from '@/ui/controls';
 import { AccountField, CategoryField, SelectField, SwitchField, TextField } from '@/ui/form';
@@ -46,20 +47,48 @@ export function RuleEditorSheet({ draft, onChange, onClose, onSaved }: {
 
   const save = async () => {
     if (!draft) return;
-    if (!draft.keyword.trim()) { useUI.getState().showSnack({ text: '請輸入關鍵字' }); return; }
+    const kw = draft.keyword.trim();
+    const source = draft.source?.trim() || undefined;
+    const card = draft.card?.trim() || undefined;
+    const merchantAlias = draft.merchantAlias?.trim() || undefined;
+    const currency = draft.currency?.trim().toUpperCase() || undefined;
+    if (!kw && !merchantAlias && !card && !source) {
+      useUI.getState().showSnack({ text: '請輸入關鍵字或至少一項情境條件' });
+      return;
+    }
     if (!draft.renameNote?.trim() && !draft.categoryId && !draft.accountId && !draft.tagIds?.length) {
       useUI.getState().showSnack({ text: '請至少指定名稱、分類、帳戶或標籤其中一項' });
       return;
     }
-    if (draft.match === 'regex') {
-      try { new RegExp(draft.keyword); } catch { useUI.getState().showSnack({ text: '正規表示式格式錯誤' }); return; }
+    if (draft.match === 'regex' && kw) {
+      try { new RegExp(kw); } catch { useUI.getState().showSnack({ text: '正規表示式格式錯誤' }); return; }
     }
+    let nextStatus: RuleStatus | undefined = draft.status;
+    let statusReason = draft.statusReason;
+    if (draft.enabled && (draft.status === 'paused' || draft.status === 'retired')) {
+      nextStatus = 'active';
+      statusReason = '從規則編輯器恢復啟用';
+    } else if (!draft.enabled && (!draft.status || draft.status === 'active' || draft.status === 'shadow')) {
+      nextStatus = 'paused';
+      statusReason = '從規則編輯器暫停';
+    }
+    const normalizedDraft = {
+      ...draft,
+      keyword: kw,
+      source,
+      card,
+      merchantAlias,
+      currency,
+      status: nextStatus,
+      statusReason,
+      renameNote: draft.renameNote?.trim() || undefined,
+    };
     try {
-      await saveRule({
-        ...draft,
-        keyword: draft.keyword.trim(),
-        renameNote: draft.renameNote?.trim() || undefined,
-      });
+      const existing = await db.rules.toArray();
+      if (findDuplicateRule(existing, normalizedDraft)) {
+        if (!(await ask('已有條件相同的規則，確定仍要儲存嗎？'))) return;
+      }
+      await saveRule(normalizedDraft);
       onClose();
       useUI.getState().showSnack({ text: '已儲存規則' });
       onSaved?.();
@@ -85,6 +114,24 @@ export function RuleEditorSheet({ draft, onChange, onClose, onSaved }: {
               <input inputMode="decimal" placeholder="最高" style={{ width: 84, minWidth: 0, flex: '0 1 84px', textAlign: 'right' }} value={draft.maxAmount ?? ''}
                 onChange={(e) => { const n = Number(e.target.value); onChange({ ...draft, maxAmount: e.target.value.trim() && Number.isFinite(n) ? n : undefined }); }} />
             </div>
+            <details className="settings-danger-fold rule-context-fold" open={Boolean(draft.source || draft.card || draft.merchantAlias || draft.currency)}>
+              <summary>進階情境條件（來源／卡別／商家別名／幣別）</summary>
+              <SelectField
+                label="來源限定"
+                value={draft.source ?? ''}
+                onChange={(v) => onChange({ ...draft, source: v || undefined })}
+                options={[
+                  { value: '', label: '不限' },
+                  { value: 'notify', label: '通知' },
+                  { value: 'email', label: 'Email' },
+                  { value: 'applepay', label: 'Apple Pay' },
+                  { value: 'line', label: 'LINE' },
+                ]}
+              />
+              <TextField label="卡別／末四碼" value={draft.card ?? ''} onChange={(v) => onChange({ ...draft, card: v || undefined })} placeholder="例如：中信LINE Pay 或 8899" maxLength={60} />
+              <TextField label="商家別名" value={draft.merchantAlias ?? ''} onChange={(v) => onChange({ ...draft, merchantAlias: v || undefined })} placeholder="例如：星巴克（留空不限）" maxLength={60} />
+              <TextField label="幣別限定" value={draft.currency ?? ''} onChange={(v) => onChange({ ...draft, currency: v || undefined })} placeholder="例如：JPY、USD（留空不限）" maxLength={8} />
+            </details>
           </div>
 
           <div className="section-title">2. 套用結果</div>
@@ -99,7 +146,16 @@ export function RuleEditorSheet({ draft, onChange, onClose, onSaved }: {
             <AccountField label="指定帳戶" value={draft.accountId ?? ''} onChange={(v) => onChange({ ...draft, accountId: v || undefined })} accounts={accounts} allowEmpty emptyLabel="不指定" />
             <SelectField label="優先順序" value={draft.priority} onChange={(v) => onChange({ ...draft, priority: v })}
               options={[{ value: 10, label: '最高' }, { value: 50, label: '高' }, { value: 100, label: '一般' }, { value: 200, label: '低' }]} />
-            <SwitchField label="啟用" checked={draft.enabled} onChange={(v) => onChange({ ...draft, enabled: v })} />
+            <SwitchField label="啟用" checked={draft.enabled} onChange={(v) => onChange({
+              ...draft,
+              enabled: v,
+              status: v
+                ? (draft.status === 'paused' || draft.status === 'retired' ? 'active' : draft.status)
+                : (draft.status !== 'retired' ? 'paused' : draft.status),
+              statusReason: v
+                ? (draft.status === 'paused' || draft.status === 'retired' ? '從規則編輯器恢復啟用' : draft.statusReason)
+                : (draft.status !== 'retired' ? '從規則編輯器暫停' : draft.statusReason),
+            })} />
           </div>
           {tags.length > 0 && (
             <>

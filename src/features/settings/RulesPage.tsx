@@ -33,8 +33,28 @@ export default function RulesPage() {
   const rules = (useLiveQuery(() => db.rules.orderBy('priority').toArray(), []) ?? []).filter((r) => !r.deletedAt);
   const [tab, setTab] = useState<RulesTab>('list');
   const [draft, setDraft] = useState<RuleDraft | null>(null);
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | RuleStatus>('all');
   const [cands, setCands] = useState<Awaited<ReturnType<typeof ruleCandidates>>>([]);
   useEffect(() => { void ruleCandidates().then(setCands).catch(() => undefined); }, [rules.length]);
+
+  const statusCounts = rules.reduce<Record<RuleStatus, number>>(
+    (acc, r) => {
+      const st = effectiveStatus(r);
+      acc[st] = (acc[st] ?? 0) + 1;
+      return acc;
+    },
+    { active: 0, shadow: 0, candidate: 0, paused: 0, retired: 0 },
+  );
+  const qLower = query.trim().toLowerCase();
+  const filteredRules = rules.filter((r) => {
+    const st = effectiveStatus(r);
+    if (statusFilter !== 'all' && st !== statusFilter) return false;
+    if (!qLower) return true;
+    const catName = r.categoryId ? (catMap.get(r.categoryId)?.name ?? '') : '';
+    return [r.keyword, r.merchantAlias, r.renameNote, r.card, r.source, catName]
+      .some((f) => (f ?? '').toLowerCase().includes(qLower));
+  });
 
   const setRuleStatus = async (r: CategoryRule, nextStatus: RuleStatus) => {
     await saveRule({
@@ -72,8 +92,32 @@ export default function RulesPage() {
           {rules.length === 0 ? (
             <EmptyState emoji="🪄" title="還沒有規則" text="例如：「全聯」→ 日用品、「遠東百貨板橋分公司」→ 牛肉麵 · 晚餐。" action={<button className="btn small" onClick={() => setDraft(blankRule())}>新增規則</button>} />
           ) : (
+            <>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+                <input
+                  type="search"
+                  className="input"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="搜尋關鍵字、改名、卡別…"
+                  aria-label="搜尋規則"
+                />
+                <div className="wrap-chips">
+                  <button type="button" className="pill" aria-pressed={statusFilter === 'all'} onClick={() => setStatusFilter('all')}>
+                    全部（{rules.length}）
+                  </button>
+                  {(['active', 'shadow', 'paused', 'retired'] as const).map((st) => statusCounts[st] > 0 && (
+                    <button key={st} type="button" className="pill" aria-pressed={statusFilter === st} onClick={() => setStatusFilter(st)}>
+                      {RULE_STATUS_LABEL[st]}（{statusCounts[st]}）
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {filteredRules.length === 0 ? (
+                <div className="card muted">沒有符合篩選條件的規則。</div>
+              ) : (
             <div className="list">
-              {rules.map((r) => {
+              {filteredRules.map((r) => {
                 const st = effectiveStatus(r);
                 const conf = computeRuleConfidence(r);
                 return (
@@ -144,6 +188,8 @@ export default function RulesPage() {
                 );
               })}
             </div>
+              )}
+            </>
           )}
 
           {cands.length > 0 && (

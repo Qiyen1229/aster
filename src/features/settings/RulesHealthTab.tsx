@@ -7,7 +7,7 @@ import { detectTemplateDrift, SOURCE_TEMPLATES, type DriftDetectionResult, type 
 import { saveRule } from '@/services/autocat';
 import { computeHealthMetrics, type HealthMetrics } from '@/services/decisionLog';
 import { useUI } from '@/stores/ui';
-import type { RuleDraft } from './RuleEditorSheet';
+import { blankRule, type RuleDraft } from './RuleEditorSheet';
 
 export const RULE_STATUS_LABEL: Record<RuleStatus, string> = {
   active: '啟用中',
@@ -190,6 +190,15 @@ export function RulesHealthTab({ onEditRule }: { onEditRule: (draft: RuleDraft) 
                   {c.candidateCount} 條規則衝突 · 建議分類：{c.categoryIds.map((id) => categoryLabel(catMap, id)).join(' / ') || '無'}
                 </div>
               </div>
+              {c.snippet && (
+                <button
+                  type="button"
+                  className="pill"
+                  onClick={() => onEditRule({ ...blankRule('expense', c.categoryIds[0] ?? '', c.snippet), priority: 50 })}
+                >
+                  建立覆蓋規則
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -206,6 +215,13 @@ export function RulesHealthTab({ onEditRule }: { onEditRule: (draft: RuleDraft) 
                 <div className="row-title">{u.label}</div>
                 <div className="row-sub">近 30 天低信心 / 未命中 {u.count} 次</div>
               </div>
+              <button
+                type="button"
+                className="pill accent-pill"
+                onClick={() => onEditRule(blankRule('expense', '', u.label))}
+              >
+                建立規則
+              </button>
             </div>
           ))}
         </div>

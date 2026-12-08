@@ -136,10 +136,10 @@ function evaluateSingleRule(ctx: ContextInput, rule: ContextRule): RankedCandida
       /(?:退款須知|退貨須知|注意事項|謹慎理財|循環利率|活動詳情)[\s\S]*$/i,
       ' ',
     );
-    const t = norm(cleanedForExclude);
+    const t = normCompact(cleanedForExclude);
     const excludes = rule.excludeKeyword
       .split(/[,，、]/)
-      .map((x) => norm(x))
+      .map((x) => normCompact(x))
       .filter(Boolean);
     if (excludes.some((ex) => t.includes(ex))) {
       return null;

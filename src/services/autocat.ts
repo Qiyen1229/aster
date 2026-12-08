@@ -8,7 +8,7 @@ import { addDays, todayKey } from '@/domain/period';
 import { matchCategory } from '@/domain/nlp-entities';
 import { mergeSuggestions, pinnedSuggestions, rankNoteSuggestions, type NoteSuggestion } from '@/domain/notesuggest';
 import { listPinned, pinNote } from '@/db/repo/pinned';
-import { buildMemory, matchRule, recallCategory, type MemoryIndex } from '@/domain/rules';
+import { buildMemory, matchRule, normText, recallCategory, type MemoryIndex } from '@/domain/rules';
 import { normalizeMerchantAlias, type MerchantAliasOverride, type NormalizedMerchant } from '@/domain/merchantAlias';
 import { evaluateContextRules, type ContextInput, type ContextRule, type RankedCandidate } from '@/domain/contextRules';
 
@@ -297,6 +297,35 @@ export async function createScopedRule(input: CreateScopedRuleInput): Promise<Ca
 /** 規則被採用時累計命中次數（不影響排序，只給設定頁參考） */
 export async function countRuleHit(ruleId: string): Promise<void> {
   await db.rules.where('id').equals(ruleId).modify((r) => { r.hits = (r.hits ?? 0) + 1; r.updatedAt = Date.now(); });
+}
+
+export function findDuplicateRule(
+  rules: readonly CategoryRule[],
+  candidate: Pick<CategoryRule, 'keyword' | 'match' | 'kind' | 'source' | 'card' | 'merchantAlias' | 'currency' | 'minAmount' | 'maxAmount'> & { id?: string },
+): CategoryRule | undefined {
+  const normVal = (s?: string) => (s ?? '').normalize('NFKC').toLowerCase().trim();
+  const normKw = (kw: string, match: CategoryRule['match']) => (match === 'regex' ? kw.trim().toLowerCase() : normText(kw));
+  const targetKw = normKw(candidate.keyword, candidate.match);
+  const targetSource = normVal(candidate.source);
+  const targetCard = normText(candidate.card ?? '');
+  const targetAlias = normText(candidate.merchantAlias ?? '');
+  const targetCurrency = normVal(candidate.currency);
+
+  return rules.find((r) => {
+    if (r.deletedAt || r.status === 'retired') return false;
+    if (candidate.id && r.id === candidate.id) return false;
+    return (
+      r.match === candidate.match &&
+      r.kind === candidate.kind &&
+      normKw(r.keyword, r.match) === targetKw &&
+      normVal(r.source) === targetSource &&
+      normText(r.card ?? '') === targetCard &&
+      normText(r.merchantAlias ?? '') === targetAlias &&
+      normVal(r.currency) === targetCurrency &&
+      r.minAmount === candidate.minAmount &&
+      r.maxAmount === candidate.maxAmount
+    );
+  });
 }
 
 export async function saveRule(input: Omit<CategoryRule, 'id' | 'createdAt' | 'updatedAt' | 'hits'> & { id?: string }): Promise<CategoryRule> {
