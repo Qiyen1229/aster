@@ -29,6 +29,11 @@ __pycache__/
 .playwright-mcp/
 .goose/
 .stitch/
+
+# Cloudflare Email Worker 本機設定（勿入版控）
+scripts/cloudflare-email-worker/package-lock.json
+scripts/cloudflare-email-worker/wrangler.toml
+
 clure-nas.zip
 clure-nas.tar.gz
 
