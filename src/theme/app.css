@@ -399,15 +399,15 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
 .tab[aria-current='page'] svg,
 .tab.scrub-target svg { transform: scale(1.06); }
 
-/* 中央按鈕：首頁 48px 霧面實色＋；次級頁 48px 霧面品牌花體 A，皆為平面 */
+/* 中央按鈕：首頁 54px 霧面實色＋；次級頁 54px 霧面品牌花體 A，皆為平面 */
 .tab-center {
   position: relative;
   z-index: 4;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: calc(var(--dock-h) - 2px);
-  height: calc(var(--dock-h) - 2px);
+  width: calc(var(--dock-h) + 2px);
+  height: calc(var(--dock-h) + 2px);
   flex: none;
 }
 .dynamic-fab {
@@ -432,14 +432,14 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
   transition: transform 240ms var(--spring);
 }
-.dynamic-fab.mode-plus { width: 48px; height: 48px; }
+.dynamic-fab.mode-plus { width: 54px; height: 54px; }
 .dynamic-fab:active, .dynamic-fab.pressing { transform: scale(0.93); filter: brightness(1.06); }
 /* 手指在導覽列上滑到中間首頁時，按鈕鼓起 */
 .dynamic-fab.scrub-target { transform: scale(1.08); filter: brightness(1.08); }
 /* 次級頁面：平面霧面品牌圓盤，花體 A 取主題 accent，與首頁＋同一套視覺語言 */
 .dynamic-fab.mode-logo {
-  width: 48px;
-  height: 48px;
+  width: 54px;
+  height: 54px;
   color: var(--accent);
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--sep), 0 2px 6px rgba(0, 0, 0, 0.14);
@@ -455,8 +455,8 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
   transition: opacity 260ms var(--ease), transform 360ms var(--spring);
 }
 .fab-layer.off { opacity: 0; transform: scale(0.3) rotate(-90deg); pointer-events: none; }
-.fab-layer svg { width: 24px; height: 24px; display: block; }
-.fab-layer .brand { width: 26px; height: 26px; }
+.fab-layer svg { width: 27px; height: 27px; display: block; }
+.fab-layer .brand { width: 31px; height: 31px; }
 
 /* 待處理事項靜態紅點（未讀提醒＋待確認發票） */
 .fab-orbit-dot {
@@ -493,10 +493,60 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
   border: 1px solid var(--card-border);
 }
 :root[data-theme='dark'] .card.glass {
-  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 9%, var(--surface-2)) 0%, var(--surface) 65%);
-  border-color: color-mix(in srgb, var(--accent) 22%, rgba(255, 255, 255, 0.08));
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 24%, rgba(255, 255, 255, 0.14)), 0 8px 24px rgba(0, 0, 0, 0.34);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--surface-2) 72%, var(--surface)) 0%, var(--surface) 75%);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 8px 24px rgba(0, 0, 0, 0.34);
 }
+.plan-card { border-radius: 16px; padding: 14px 16px; margin-bottom: 12px; }
+:root[data-theme='dark'] .plan-card {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 68%, var(--surface)) 0%, var(--surface) 100%);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 8px 22px rgba(0, 0, 0, 0.32);
+}
+:root:not([data-theme='dark']) .plan-card {
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: 0 3px 14px rgba(15, 23, 42, 0.06);
+}
+.plan-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.plan-card-title { font-size: 0.98rem; font-weight: 650; color: var(--text); line-height: 1.25; }
+.plan-card-badge {
+  flex: none; padding: 3px 9px; border-radius: 999px; font-size: 0.72rem; font-weight: 650;
+  background: var(--surface-2); color: var(--text-2);
+}
+.plan-card-badge.gold { background: var(--accent-soft); color: var(--accent-text); }
+.plan-card-badge.warn { background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning); }
+.plan-card-badge.danger { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+.plan-card-badge.success { background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
+.plan-card-hero { display: flex; align-items: baseline; gap: 6px; margin-bottom: 10px; }
+.plan-card-amt { font-size: 1.55rem; font-weight: 750; letter-spacing: -0.025em; line-height: 1.1; }
+.plan-card-of { font-size: 0.82rem; color: var(--text-3); }
+.plan-card-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-top: 10px; padding-top: 10px; border-top: 0.5px solid var(--divider);
+  font-size: 0.78rem; color: var(--text-2);
+}
+:root[data-theme='dark'] .stat {
+  background: color-mix(in srgb, var(--bg) 52%, var(--surface-2));
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.reports-summary-foot {
+  margin-top: 10px; padding: 8px 10px; border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 42%, var(--surface-2));
+}
+.report-delta-pill {
+  display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+  font-size: 0.78rem; font-weight: 650; background: var(--surface-2);
+}
+.report-delta-pill.pos, .report-delta-pill.good { background: color-mix(in srgb, var(--c-pos) 15%, transparent); color: var(--c-pos); }
+.report-delta-pill.neg, .report-delta-pill.bad { background: color-mix(in srgb, var(--c-neg) 15%, transparent); color: var(--c-neg); }
+.report-cat-row { position: relative; overflow: hidden; }
+.report-cat-row::after {
+  content: ''; position: absolute; left: 0; top: 3px; bottom: 3px; width: var(--pct, 0%);
+  border-radius: 8px; background: color-mix(in srgb, var(--c, var(--accent)) 10%, transparent);
+  pointer-events: none; z-index: 0;
+}
+.report-cat-row > * { position: relative; z-index: 1; }
 .section-title { font-size: var(--fs-caption); font-weight: 600; color: var(--text-2); margin: 14px 12px 6px; text-transform: uppercase; letter-spacing: 0.02em; }
 .list { background: var(--surface); border-radius: var(--radius); border: 0; overflow: hidden; margin-bottom: 8px; box-shadow: none; }
 .sheet .list { border: 0; box-shadow: none; }

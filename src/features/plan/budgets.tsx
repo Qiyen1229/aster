@@ -107,29 +107,30 @@ function BudgetCard({ v }: { v: BudgetView }) {
   const cats = useCategories();
   const color = s.level === 'over' ? 'var(--danger)' : s.level === 'warn' ? 'var(--warning)' : 'var(--accent)';
   const cat = b.categoryId ? cats.map.get(b.categoryId) : undefined;
+  const badgeTone = s.level === 'over' ? 'danger' : s.level === 'warn' ? 'warn' : 'gold';
   return (
-    <div className="card" style={{ display: 'block', width: '100%', textAlign: 'left' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+    <div className="card plan-card" style={{ display: 'block', width: '100%', textAlign: 'left' }}>
+      <div className="plan-card-head">
         <span className="cat-icon sm" style={{ ['--c' as string]: cat?.color }} aria-hidden="true"><CatIcon icon={cat?.icon ?? 'target'} size={16} /></span>
         <div className="row-main">
-          <div style={{ fontWeight: 600 }}>{b.name}</div>
+          <div className="plan-card-title">{b.name}</div>
           <div className="row-sub">{v.period.start.slice(5).replace('-', '/')} – {v.period.end.slice(5).replace('-', '/')} · 剩 {s.daysLeft} 天{b.rollover && v.carryIn ? ` · 結轉 ${v.carryIn > 0 ? '+' : ''}${fromMinor(v.carryIn, b.currency).toFixed(0)}` : ''}</div>
         </div>
-        <div style={{ textAlign: 'right' }}>
-          <Amount minor={s.remaining} currency={b.currency} tone={s.remaining < 0 ? 'cf-out' : 'none'} className="num" />
-          <div className="row-sub">{s.remaining < 0 ? '已超支' : '剩餘'}</div>
-        </div>
+        <span className={`plan-card-badge ${badgeTone}`}>{s.level === 'over' ? '已超支' : `已用 ${Math.round(s.pct)}%`}</span>
+      </div>
+      <div className="plan-card-hero">
+        <span className="plan-card-amt num"><Amount minor={s.remaining} currency={b.currency} tone={s.remaining < 0 ? 'cf-out' : 'none'} /></span>
+        <span className="plan-card-of num">{s.remaining < 0 ? '超支' : '剩餘'} / <Amount minor={s.limit} currency={b.currency} tone="none" /></span>
       </div>
       <div className="bar" role="progressbar" aria-valuenow={Math.round(s.pct)} aria-valuemin={0} aria-valuemax={100} aria-label={`${b.name} 使用率`}>
         <i style={{ width: `${Math.min(100, s.pct)}%`, ['--c' as string]: color }} />
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, fontSize: '0.8rem' }} className="muted num">
-        <span>已用 <Amount minor={s.spent} currency={b.currency} tone="none" /> / <Amount minor={s.limit} currency={b.currency} tone="none" />（{Math.round(s.pct)}%）</span>
-
+      <div className="plan-card-foot num">
+        <span>已花 <Amount minor={s.spent} currency={b.currency} tone="none" /></span>
+        <button type="button" className="touch-action-text" onClick={() => { setExpenseLimit(20); setShowExpenses(true); }}>
+          查看預算支出 <Icon name="chevronR" size={14} />
+        </button>
       </div>
-      <button type="button" className="touch-action-text" onClick={() => { setExpenseLimit(20); setShowExpenses(true); }}>
-        查看預算支出 <Icon name="chevronR" size={14} />
-      </button>
       <Sheet open={showExpenses} onClose={() => setShowExpenses(false)} title={`${b.name}的支出`}>
         {!expenses ? <SkeletonRows n={2} /> : !expenses.length ? <EmptyState emoji="" title="本期尚無預算支出" /> : (
           <div className="list">

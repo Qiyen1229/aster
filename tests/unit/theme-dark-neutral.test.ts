@@ -69,9 +69,9 @@ describe('階段一設計 Token 收斂', () => {
 });
 
 describe('中央品牌按鈕平面化（與首頁＋同一套霧面語言）', () => {
-  it('mode-logo 是 48px 霧面實色圓盤，沒有漸層與立體變體', () => {
+  it('mode-logo 是 54px 霧面實色圓盤，沒有漸層與立體變體', () => {
     const body = ruleBody(/\.dynamic-fab\.mode-logo\s*\{([^}]*)\}/);
-    expect(body).toContain('width: 48px');
+    expect(body).toContain('width: 54px');
     expect(body).toContain('background: var(--surface)');
     expect(body).not.toMatch(/gradient/);
     expect(css).not.toContain('.dynamic-fab.mode-logo::before');

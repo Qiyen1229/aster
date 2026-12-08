@@ -344,12 +344,12 @@ export function TabBar({ hidden = false }: { hidden?: boolean } = {}) {
             >
               {/* 加號圖層 */}
               <span className={`fab-layer${plusMode ? '' : ' off'}`} aria-hidden="true">
-                <Icon name="plus" size={28} stroke={2.4} />
+                <Icon name="plus" size={27} stroke={2.4} />
               </span>
 
               {/* 品牌標記圖層：金色折疊緞帶 A ＋成長柱狀，與全 App 圖示同一線條語言 */}
               <span className={`fab-layer${plusMode ? ' off' : ''}`} aria-hidden="true">
-                <Icon name="brand" size={26} stroke={2} className="brand" />
+                <Icon name="brand" size={31} stroke={2} className="brand" />
               </span>
 
               {/* 未讀提醒＋待確認發票靜態紅點 */}

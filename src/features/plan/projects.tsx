@@ -44,28 +44,33 @@ export default function ProjectSection() {
         <EmptyState emoji="🧳" title={status === 'active' ? '沒有進行中的專案' : '沒有已結束的專案'} text="建立「日本旅行」「婚禮」「裝潢」等專案，記帳時選擇專案，就能獨立統計與匯出。"
           action={status === 'active' ? <button className="btn small" onClick={() => setEdit('new')}>建立專案</button> : undefined} />
       ) : (
-        <div className="list" style={{ marginTop: 12 }}>
+        <div style={{ marginTop: 12 }}>
           {shown.map((p) => {
             const spent = totals?.get(p.id) ?? 0;
             const pct = p.budgetMinor ? (spent / p.budgetMinor) * 100 : 0;
             return (
-              <SwipeRow key={p.id} flat collapse onTap={() => navigate(`/plan/projects/${p.id}`)}
+              <SwipeRow key={p.id} collapse onTap={() => navigate(`/plan/projects/${p.id}`)}
                 onDelete={() => requestDelete(p.id, p.name, async () => {
                   if (useSettings.getState().travelModeProjectId === p.id) useSettings.getState().set('travelModeProjectId', null);
                   await deleteProject(p.id);
                 })}>
-                <div className="row with-icon">
-                  <span className="cat-icon" style={{ ['--c' as string]: p.color }} aria-hidden="true"><CatIcon icon={p.icon} /></span>
-                  <div className="row-main">
-                    <div className="row-title">{p.name}</div>
-                    <div className="row-sub">{p.start.replace(/-/g, '/')}{p.end ? ` – ${p.end.slice(5).replace('-', '/')}` : ' 起'} · {p.currency}</div>
-                    {p.budgetMinor ? <div className="bar" style={{ marginTop: 6 }}><i style={{ width: `${Math.min(100, pct)}%`, ['--c' as string]: pct > 100 ? 'var(--danger)' : p.color }} /></div> : null}
+                <div className="card plan-card" style={{ display: 'block', width: '100%', textAlign: 'left' }}>
+                  <div className="plan-card-head">
+                    <span className="cat-icon sm" style={{ ['--c' as string]: p.color }} aria-hidden="true"><CatIcon icon={p.icon} size={16} /></span>
+                    <div className="row-main">
+                      <div className="plan-card-title">{p.name}</div>
+                      <div className="row-sub">{p.start.replace(/-/g, '/')}{p.end ? ` – ${p.end.slice(5).replace('-', '/')}` : ' 起'} · {p.currency}</div>
+                    </div>
+                    <span className={`plan-card-badge ${pct > 100 ? 'danger' : 'gold'}`}>
+                      {p.budgetMinor ? `${Math.round(pct)}%` : p.currency}
+                    </span>
+                    <Icon name="chevronR" className="row-chev" />
                   </div>
-                  <div className="row-end">
-                    <Amount minor={spent} currency={p.currency} tone="none" className="num" />
-                    {p.budgetMinor ? <div className="row-sub">/ <Amount minor={p.budgetMinor} currency={p.currency} tone="none" /></div> : null}
+                  <div className="plan-card-hero">
+                    <span className="plan-card-amt num"><Amount minor={spent} currency={p.currency} tone="none" /></span>
+                    {p.budgetMinor ? <span className="plan-card-of num">/ <Amount minor={p.budgetMinor} currency={p.currency} tone="none" /></span> : null}
                   </div>
-                  <Icon name="chevronR" className="row-chev" />
+                  {p.budgetMinor ? <div className="bar"><i style={{ width: `${Math.min(100, pct)}%`, ['--c' as string]: pct > 100 ? 'var(--danger)' : p.color }} /></div> : null}
                 </div>
               </SwipeRow>
             );

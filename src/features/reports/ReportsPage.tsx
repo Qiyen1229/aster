@@ -228,7 +228,7 @@ export default function ReportsPage() {
     if (c === null) return <span className="muted">—</span>;
     if (Math.abs(c) < 0.05) return <span className="muted">持平</span>;
     const good = invert ? c < 0 : c > 0;
-    return <span className={`report-delta ${good ? 'good' : 'bad'}`}>{c > 0 ? '▲' : '▼'} {Math.abs(c).toFixed(1)}%</span>;
+    return <span className={`report-delta report-delta-pill ${good ? 'good' : 'bad'}`}>{c > 0 ? '▲' : '▼'} {Math.abs(c).toFixed(1)}%</span>;
   };
 
   if (travelProject) {
@@ -448,7 +448,12 @@ export default function ReportsPage() {
                     const total = pie.items.reduce((s, [, x]) => s + x, 0);
                     const hasSub = !drill && (a.bySub.get(id)?.size ?? 0) > 1;
                     return (
-                      <button key={id} className="row row-compact touch-action-row" onClick={() => (hasSub ? setDrill(id) : openCategory(id, !drill))}>
+                      <button
+                        key={id}
+                        className="row row-compact touch-action-row report-cat-row"
+                        style={{ ['--pct' as string]: `${Math.min(100, (v / total) * 100).toFixed(1)}%`, ['--c' as string]: c?.color }}
+                        onClick={() => (hasSub ? setDrill(id) : openCategory(id, !drill))}
+                      >
                         <span className="cat-icon sm" style={{ ['--c' as string]: c?.color }} aria-hidden="true"><CatIcon icon={c?.icon} size={16} /></span>
                         <span className="row-main">{c?.name ?? '未分類'} <span className="muted num" style={{ fontSize: '0.8rem' }}>{((v / total) * 100).toFixed(1)}%</span></span>
                         <Amount minor={v} currency={base} tone="none" className="num" />

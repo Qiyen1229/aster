@@ -47,15 +47,23 @@ export default function GoalSection() {
           return (
             <SwipeRow key={g.id} collapse onTap={() => setEdit(g)}
               onDelete={() => requestDelete(g.id, g.name, () => db.goals.delete(g.id))}>
-              <div className="card" style={{ display: 'flex', gap: 16, alignItems: 'center', width: '100%', textAlign: 'left', opacity: g.status === 'archived' ? 0.5 : 1 }}>
+              <div className="card plan-card" style={{ display: 'flex', gap: 16, alignItems: 'center', width: '100%', textAlign: 'left', opacity: g.status === 'archived' ? 0.5 : 1 }}>
                 <Ring pct={p.pct} size={72} color={p.done ? 'var(--success)' : g.color}>{p.done ? '🎉' : `${Math.round(p.pct)}%`}</Ring>
                 <div className="row-main">
-                  <div style={{ fontWeight: 600 }}>{g.icon} {g.name}</div>
-                  <div className="row-sub num"><Amount minor={s} currency={g.currency} tone="none" /> / <Amount minor={g.targetMinor} currency={g.currency} tone="none" /></div>
-                  {p.done ? <div className="row-sub" style={{ color: 'var(--success)' }}>已達成！</div> :
+                  <div className="plan-card-head" style={{ marginBottom: 6 }}>
+                    <div className="plan-card-title" style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.icon} {g.name}</div>
+                    <span className={`plan-card-badge ${p.done ? 'success' : p.overdue ? 'danger' : 'gold'}`}>
+                      {p.done ? '已達成' : p.monthsLeft !== null ? `剩 ${p.monthsLeft} 月` : '進行中'}
+                    </span>
+                  </div>
+                  <div className="plan-card-hero" style={{ marginBottom: 4 }}>
+                    <span className="plan-card-amt num" style={{ fontSize: '1.35rem' }}><Amount minor={s} currency={g.currency} tone="none" /></span>
+                    <span className="plan-card-of num">/ <Amount minor={g.targetMinor} currency={g.currency} tone="none" /></span>
+                  </div>
+                  {p.done ? <div className="row-sub" style={{ color: 'var(--success)' }}>目標已達成！</div> :
                     p.monthly !== null ? (
                       <div className="row-sub" style={{ color: p.overdue ? 'var(--danger)' : undefined }}>
-                        {p.overdue ? '已過期限・' : ''}每月需存 <b style={{ color: 'var(--text)' }}><Amount minor={p.monthly} currency={g.currency} tone="none" /></b>（剩 {p.monthsLeft} 個月）
+                        {p.overdue ? '已過期限・' : ''}每月需存 <b style={{ color: 'var(--text)' }}><Amount minor={p.monthly} currency={g.currency} tone="none" /></b>
                       </div>
                     ) : <div className="row-sub">還差 <Amount minor={p.left} currency={g.currency} tone="none" /></div>}
                 </div>
