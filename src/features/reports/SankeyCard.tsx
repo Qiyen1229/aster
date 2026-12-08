@@ -10,7 +10,7 @@ import { useSettings } from '@/stores/settings';
 import { Segmented } from '@/ui/controls';
 import { CatIcon, Icon } from '@/ui/Icon';
 import { Sheet } from '@/ui/Sheet';
-import { chartTheme, desaturateColor, useChartTheme } from './chart-theme';
+import { chartTheme, useChartTheme } from './chart-theme';
 
 import EChart from './LazyEChart';
 
@@ -53,7 +53,7 @@ export function SankeyCard({ txs, cats, accounts, base, onOpenCategory }: {
         draggable: false, emphasis: { focus: 'adjacency' },
         lineStyle: { color: 'gradient', opacity: 0.38, curveness: 0.5 },
         label: { color: t.text, fontSize: 11, formatter: (p: { data: { label: string } }) => p.data.label },
-        data: model.nodes.map((n) => ({ name: n.id, label: n.label, itemStyle: { color: desaturateColor(n.color, t.accent), borderWidth: 0 } })),
+        data: model.nodes.map((n) => ({ name: n.id, label: n.label, itemStyle: { color: n.color ?? t.accent, borderWidth: 0 } })),
         links: model.links,
       }],
     };
