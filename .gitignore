@@ -27,6 +27,8 @@ __pycache__/
 # 本機編輯器/工具設定
 .claude/
 .playwright-mcp/
+.goose/
+.stitch/
 clure-nas.zip
 clure-nas.tar.gz
 
