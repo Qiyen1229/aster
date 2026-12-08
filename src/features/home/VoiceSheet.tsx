@@ -5,7 +5,7 @@
  * - 說話時是半透明漸層絲帶的波浪＋飄動的光點，隨語音辨識的回報起伏
  * - 文字框下方即時顯示「將會記成」什麼；解析規則和「一句話記帳」完全相同
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useAccounts, useCategories } from '@/app/hooks';
 import { formatMoney, toMinor } from '@/domain/money';
 import { shortDate } from '@/domain/nlp';
@@ -15,64 +15,186 @@ import { closeVoice, setVoiceText, startListening, stopListening, submitVoice, t
 import { CatIcon, Icon } from '@/ui/Icon';
 import { Sheet } from '@/ui/Sheet';
 
-const BAR_COUNT = 21;
+function formatDuration(totalSec: number): string {
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+interface LiquidGlassMicProps {
+  listening: boolean;
+  hold: boolean;
+  prompt: boolean;
+  busy: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}
+
+const SPRING_RESPONSE = 0.45;
+const SPRING_DAMPING_FRACTION = 0.55;
+const SPRING_OMEGA = (2 * Math.PI) / SPRING_RESPONSE;
+const SPRING_STIFFNESS = SPRING_OMEGA * SPRING_OMEGA;
+const SPRING_DAMPING = 2 * SPRING_DAMPING_FRACTION * SPRING_OMEGA;
 
 /**
- * 極簡聲紋律動條：單色細膠囊直條隨語音音量柔順起伏，貼合 Aster 設計語言與當前主題色。
- * 偏好減少動態時只繪製靜態一格。
+ * 液態玻璃錄音膠囊：
+ * - 玻璃折射底層（shell / refract / sheen）與銳利前景層（mic / mm:ss）完全分離，避免文字與數字被 SVG filter 扭曲
+ * - 使用 rAF 阻尼彈簧（response 0.45 / dampingFraction 0.55）驅動 GPU-composited transform 與光暈
  */
-function Wave({ active }: { active: boolean }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const activeRef = useRef(active);
-  activeRef.current = active;
+function LiquidGlassMic({ listening, hold, prompt, busy, disabled, onClick }: LiquidGlassMicProps) {
+  const filterId = `lg-voice-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [reducedMotion, setReducedMotion] = useState(() =>
+    typeof window !== 'undefined' ? (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false) : false,
+  );
+
+  const shellRef = useRef<HTMLSpanElement>(null);
+  const glowRef = useRef<HTMLSpanElement>(null);
+  const sheenRef = useRef<HTMLSpanElement>(null);
+
   useEffect(() => {
-    const cv = ref.current;
-    const ctx = cv?.getContext('2d');
-    if (!cv || !ctx) return;
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const W = cv.clientWidth;
-    const H = cv.clientHeight;
-    cv.width = W * dpr;
-    cv.height = H * dpr;
-    ctx.scale(dpr, dpr);
-    const cy = H / 2;
-    const barW = 2.5;
-    const step = Math.min(10, (W - 32) / BAR_COUNT);
-    const startX = (W - (BAR_COUNT - 1) * step) / 2;
-    let t = 0;
-    let amp = 0.08;
-    let raf = 0;
-    const draw = () => {
-      const target = activeRef.current ? 0.22 + voiceLevel.current * 0.78 : 0.08;
-      amp += (target - amp) * 0.16;
-      voiceLevel.current *= 0.92;
-      t += 0.055 + amp * 0.07;
-      const color = getComputedStyle(cv).color || '#0a84ff';
-      ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = color;
-      for (let i = 0; i < BAR_COUNT; i++) {
-        const norm = (i / (BAR_COUNT - 1)) * 2 - 1; // -1..1
-        const bell = Math.cos(norm * Math.PI * 0.5);
-        const wave = activeRef.current
-          ? 0.45 + 0.55 * (0.65 * Math.sin(t * 2.2 + i * 0.55) + 0.35 * Math.cos(t * 1.4 - i * 0.85))
-          : 0.2;
-        const maxH = H * 0.62;
-        const h = Math.max(4, maxH * amp * bell * (0.4 + 0.6 * wave));
-        const x = startX + i * step - barW / 2;
-        const y = cy - h / 2;
-        ctx.globalAlpha = activeRef.current ? 0.45 + 0.55 * bell : 0.25 + 0.15 * bell;
-        ctx.beginPath();
-        ctx.roundRect(x, y, barW, h, barW / 2);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-      if (!reduce) raf = requestAnimationFrame(draw);
-    };
-    draw();
-    return () => cancelAnimationFrame(raf);
+    const mq = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : undefined;
+    if (!mq) return;
+    setReducedMotion(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
   }, []);
-  return <canvas ref={ref} className="voice-wave" aria-hidden="true" />;
+
+  useEffect(() => {
+    if (!listening) {
+      setElapsedSec(0);
+      return;
+    }
+    const startedAt = Date.now();
+    setElapsedSec(0);
+    const id = window.setInterval(() => {
+      const s = Math.floor((Date.now() - startedAt) / 1000);
+      setElapsedSec((prev) => (prev === s ? prev : s));
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [listening]);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      if (shellRef.current) shellRef.current.style.transform = '';
+      if (sheenRef.current) sheenRef.current.style.transform = '';
+      if (glowRef.current) {
+        glowRef.current.style.transform = '';
+        glowRef.current.style.opacity = '';
+      }
+      return;
+    }
+
+    let raf = 0;
+    let sx = 1;
+    let vsx = 0;
+    let sy = 1;
+    let vsy = 0;
+    let glow = listening ? 0.5 : prompt ? 0.55 : 0.25;
+    let vglow = 0;
+    let phase = 0;
+    let last = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.min(0.032, Math.max(0.001, (now - last) / 1000));
+      last = now;
+
+      const level = listening ? Math.min(1, Math.max(0, voiceLevel.current)) : 0;
+      voiceLevel.current *= 0.92;
+      phase += dt * (2.8 + level * 7.2);
+
+      let targetSx = 1;
+      let targetSy = 1;
+      let targetGlow = prompt ? 0.55 : 0.24;
+
+      if (listening) {
+        const wobbleX = Math.sin(phase) * (0.01 + level * 0.024);
+        const wobbleY = Math.cos(phase * 1.15) * (0.012 + level * 0.024);
+        targetSx = Math.min(1.12, 1 + level * 0.11 + wobbleX);
+        targetSy = Math.min(1.08, Math.max(0.92, 1 - level * 0.045 + wobbleY));
+        targetGlow = 0.4 + level * 0.6;
+      }
+
+      vsx += (SPRING_STIFFNESS * (targetSx - sx) - SPRING_DAMPING * vsx) * dt;
+      sx += vsx * dt;
+      vsy += (SPRING_STIFFNESS * (targetSy - sy) - SPRING_DAMPING * vsy) * dt;
+      sy += vsy * dt;
+      vglow += (SPRING_STIFFNESS * (targetGlow - glow) - SPRING_DAMPING * vglow) * dt;
+      glow += vglow * dt;
+
+      const clampedSx = Math.min(1.12, Math.max(0.94, sx));
+      const clampedSy = Math.min(1.08, Math.max(0.92, sy));
+      const rot = listening ? Math.sin(phase * 0.72) * (0.35 + level * 1.35) : 0;
+
+      if (shellRef.current) {
+        shellRef.current.style.transform = `scaleX(${clampedSx.toFixed(4)}) scaleY(${clampedSy.toFixed(4)}) rotate(${rot.toFixed(2)}deg)`;
+      }
+      if (glowRef.current) {
+        glowRef.current.style.opacity = Math.min(1, Math.max(0.15, glow)).toFixed(3);
+        glowRef.current.style.transform = `scale(${(1 + (clampedSx - 1) * 1.35).toFixed(4)})`;
+      }
+      if (sheenRef.current) {
+        const shift = listening ? Math.sin(phase * 0.85) * (10 + level * 14) : 0;
+        sheenRef.current.style.transform = `translateX(${shift.toFixed(2)}px)`;
+      }
+
+      const settled =
+        !listening &&
+        Math.abs(sx - 1) < 0.0008 &&
+        Math.abs(vsx) < 0.002 &&
+        Math.abs(sy - 1) < 0.0008 &&
+        Math.abs(vsy) < 0.002 &&
+        Math.abs(glow - targetGlow) < 0.003;
+
+      if (!settled) {
+        raf = requestAnimationFrame(step);
+      }
+    };
+
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [listening, prompt, reducedMotion]);
+
+  return (
+    <>
+      <svg className="voice-lg-defs" width="0" height="0" aria-hidden="true">
+        <defs>
+          <filter id={filterId} x="-15%" y="-15%" width="130%" height="130%" colorInterpolationFilters="sRGB">
+            <feTurbulence type="fractalNoise" baseFrequency="0.025 0.04" numOctaves={2} seed={7} result="noise" />
+            <feGaussianBlur in="noise" stdDeviation="1.2" result="softNoise" />
+            <feDisplacementMap in="SourceGraphic" in2="softNoise" scale={4} xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+        </defs>
+      </svg>
+      <button
+        type="button"
+        className={`voice-lg-mic${listening ? ' on' : ''}${prompt && !listening ? ' prompt' : ''}${hold ? ' holding' : ''}${busy ? ' busy' : ''}`}
+        data-recording={listening ? 'true' : 'false'}
+        onClick={onClick}
+        disabled={disabled}
+        tabIndex={hold ? -1 : undefined}
+        aria-label={listening ? '停止並辨識' : '開始錄音'}
+        aria-pressed={listening}
+      >
+        <span ref={glowRef} className="voice-lg-glow" aria-hidden="true" />
+        <span ref={shellRef} className="voice-lg-shell" aria-hidden="true">
+          <span className="voice-lg-refract" style={reducedMotion ? undefined : { filter: `url(#${filterId})` }} />
+          <span ref={sheenRef} className="voice-lg-sheen" />
+        </span>
+        <span className="voice-lg-fg">
+          {listening ? (
+            <>
+              <span className="voice-lg-dot" aria-hidden="true" />
+              <span className="voice-lg-timer">{formatDuration(elapsedSec)}</span>
+            </>
+          ) : (
+            <Icon name="mic" size={30} />
+          )}
+        </span>
+      </button>
+    </>
+  );
 }
 
 export function VoiceSheet() {
@@ -106,7 +228,6 @@ export function VoiceSheet() {
   return (
     <Sheet open={open} onClose={closeVoice} title="語音記帳">
       <div className="voice">
-        <Wave active={listening} />
         <p className="voice-status" role="status">
           {hold && listening ? '說話中…放開就完成記帳' : busy ? 'Cilo 語音辨識中…' : listening ? '正在錄音…說完按麥克風或 ✓' : prompt ? '點一下下方的麥克風，開始說話' : keyboard ? '用鍵盤輸入' : supported ? '按麥克風開始說話' : ''}
         </p>
@@ -144,27 +265,29 @@ export function VoiceSheet() {
             })}
           </div>
         )}
-        {!hold && (
-          <div className="voice-actions">
+        <div className={`voice-actions${hold ? ' hold' : ''}`}>
+          {!hold && (
             <button className="voice-side" onClick={closeVoice} aria-label="取消"><Icon name="close" size={24} /></button>
-            <button
-              className={`voice-mic${listening ? ' on' : ''}${prompt && !listening ? ' prompt' : ''}`}
-              onClick={() => {
-                if (listening) {
-                  void transcribeCurrentRecording().catch((e) => useVoice.setState({ hint: (e as Error).message }));
-                } else {
-                  startListening();
-                }
-              }}
-              disabled={!supported || busy}
-              aria-label={listening ? '停止並辨識' : '開始錄音'}
-              aria-pressed={listening}
-            >
-              <Icon name="mic" size={30} />
-            </button>
+          )}
+          <LiquidGlassMic
+            listening={listening}
+            hold={hold}
+            prompt={prompt}
+            busy={busy}
+            disabled={!supported || busy}
+            onClick={() => {
+              if (hold) return;
+              if (listening) {
+                void transcribeCurrentRecording().catch((e) => useVoice.setState({ hint: (e as Error).message }));
+              } else {
+                startListening();
+              }
+            }}
+          />
+          {!hold && (
             <button className="voice-side ok" onClick={() => void submitVoice()} disabled={(!text.trim() && !listening) || busy} aria-label="完成並入帳"><Icon name="check" size={26} stroke={2.6} /></button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </Sheet>
   );
