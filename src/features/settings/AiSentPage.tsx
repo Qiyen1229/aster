@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { AI_FEATURE_LABEL, clearAiLog, loadAiLog } from '@/services/aiLog';
 import { Icon } from '@/ui/Icon';
+import { Collapse } from '@/ui/Collapse';
 import { EmptyState } from '@/ui/controls';
 
 import { ask } from '@/stores/ui';
@@ -39,9 +40,9 @@ export default function AiSentPage() {
                   </span>
                   <Icon name={open === i ? 'up' : 'chevronD'} size={16} />
                 </button>
-                {open === i && (
+                <Collapse open={open === i}>
                   <pre className="ai-sent-pre" tabIndex={0}>{r.payload}{r.truncated ? '\n…（內容過長，這裡只顯示前 20,000 字元）' : ''}</pre>
-                )}
+                </Collapse>
               </div>
             ))}
           </div>

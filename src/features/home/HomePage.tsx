@@ -19,6 +19,7 @@ import { useAccounts, useCategories, useTags, useMediaQuery } from '@/app/hooks'
 import { useSettings } from '@/stores/settings';
 import { useUI } from '@/stores/ui';
 import { Icon } from '@/ui/Icon';
+import { Collapse } from '@/ui/Collapse';
 import { usePullToRefresh } from '@/ui/PullToRefresh';
 import { Amount, EmptyState, SkeletonRows } from '@/ui/controls';
 import { Calendar } from './Calendar';
@@ -418,7 +419,7 @@ export default function HomePage() {
                 <span>當日持股明細（{selectedDayPnl.stocks.length}）</span>
                 <Icon name={pnlListOpen ? 'up' : 'chevronD'} size={14} />
               </button>
-              {pnlListOpen && (
+              <Collapse open={pnlListOpen}>
                 <div className="day-pnl-list">
               {selectedDayPnl.stocks.map((s) => {
                 const isPos = s.pnlMinor > 0;
@@ -472,7 +473,7 @@ export default function HomePage() {
                 );
               })}
                 </div>
-              )}
+              </Collapse>
             </>
           )}
         </section>

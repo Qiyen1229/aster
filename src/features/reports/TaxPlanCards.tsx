@@ -9,6 +9,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { adviceOf, overseasAdvice, sharesText, type DivAnalysis } from '@/domain/taxplan';
 import { loadTaxPlan } from '@/services/taxplan';
 import { NewMark } from '@/ui/NewMark';
+import { Collapse } from '@/ui/Collapse';
 
 const n = (v: number) => `${v < 0 ? '−' : ''}$${Math.abs(Math.round(v)).toLocaleString('zh-TW')}`;
 const md = (d: string | null) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8))}` : '—');
@@ -28,7 +29,7 @@ function EventCard({ a }: { a: DivAnalysis }) {
         <span style={{ color: TONE[adv.tone], fontWeight: 700 }}>{a.recommendation === 'consider_skip' ? '可以評估　' : a.nhi ? '留意　' : '建議　'}</span>{adv.headline}
       </p>
       <button className="attn-link" onClick={() => setOpen((o) => !o)} aria-expanded={open}>{open ? '收起數字' : '看計算數字'}</button>
-      {open && (
+      <Collapse open={open}>
         <div className="list" style={{ marginTop: 6 }}>
           <div className="row"><span className="row-main">持股／每股股利</span><span className="num">{sharesText(e.shares)} × {e.perShare}</span></div>
           <div className="row"><span className="row-main">預計配息（毛額）</span><span className="num">{n(e.gross)}</span></div>
@@ -48,7 +49,7 @@ function EventCard({ a }: { a: DivAnalysis }) {
           )}
           {a.skipAdvantage === null && <p className="row-sub" style={{ margin: '6px 12px', whiteSpace: 'normal' }}>沒有這檔的報價，無法估算除息前賣出再買回。</p>}
         </div>
-      )}
+      </Collapse>
     </section>
   );
 }

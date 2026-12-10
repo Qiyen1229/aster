@@ -15,6 +15,7 @@ import { aiInsights, quotaLabel, type AiQuota, type InsightsValue } from '@/serv
 import { loadSummary, summaryRange, summaryTitle, type SummaryUnit } from '@/services/summary';
 import { useSettings } from '@/stores/settings';
 import { Hint } from '@/ui/Hint';
+import { Collapse } from '@/ui/Collapse';
 
 type Run = (force: boolean) => Promise<{ value: InsightsValue; cached: boolean; quota?: AiQuota }>;
 
@@ -51,14 +52,16 @@ function ExplainShell({ title, hint, offHint, runLabel, run, resetKey, margin, f
       <Hint id="ai.explain" title={title} hint={hint}
         right={<button className="btn small" disabled={busy} onClick={() => void go()}>{busy ? '分析中…' : shown ? '重新分析' : runLabel}</button>} />
       {err && <p className="row-sub" style={{ color: 'var(--danger)', whiteSpace: 'normal' }}>{err}</p>}
-      {shown && (
-        <div style={{ marginTop: 8 }}>
-          <div className="row-title">{shown.v.headline}</div>
-          <ul style={{ margin: '6px 0 6px 18px', padding: 0 }}>{shown.v.points.map((p, i) => <li key={i}>{p}</li>)}</ul>
-          {shown.v.suggestion && <p style={{ margin: '6px 0' }}>💡 {shown.v.suggestion}</p>}
-          <p className="row-sub" style={{ whiteSpace: 'normal' }}>{shown.cached ? '使用先前的分析結果（未扣額度）' : shown.quota ?? ''}　{footer}</p>
-        </div>
-      )}
+      <Collapse open={!!shown}>
+        {shown && (
+          <div style={{ marginTop: 8 }}>
+            <div className="row-title">{shown.v.headline}</div>
+            <ul style={{ margin: '6px 0 6px 18px', padding: 0 }}>{shown.v.points.map((p, i) => <li key={i}>{p}</li>)}</ul>
+            {shown.v.suggestion && <p style={{ margin: '6px 0' }}>💡 {shown.v.suggestion}</p>}
+            <p className="row-sub" style={{ whiteSpace: 'normal' }}>{shown.cached ? '使用先前的分析結果（未扣額度）' : shown.quota ?? ''}　{footer}</p>
+          </div>
+        )}
+      </Collapse>
     </section>
   );
 }

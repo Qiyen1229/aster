@@ -3,6 +3,7 @@
  */
 import { useState } from 'react';
 import { Icon } from '@/ui/Icon';
+import { Collapse } from '@/ui/Collapse';
 
 export function WhyToggle({ id, why, tip }: { id: string; why: string; tip: string }) {
   const [open, setOpen] = useState(false);
@@ -11,12 +12,12 @@ export function WhyToggle({ id, why, tip }: { id: string; why: string; tip: stri
       <button className="insight-why-btn" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls={`why-${id}`}>
         白話說明 <Icon name={open ? 'up' : 'chevronD'} size={14} />
       </button>
-      {open && (
-        <div id={`why-${id}`} className="insight-why-body">
+      <Collapse id={`why-${id}`} open={open}>
+        <div className="insight-why-body">
           <p>{why}</p>
           <p className="insight-tip">💡 {tip}</p>
         </div>
-      )}
+      </Collapse>
     </div>
   );
 }

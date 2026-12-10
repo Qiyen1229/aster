@@ -13,6 +13,7 @@ import type { ParsedRow } from '@/services/importer';
 import { snackUndo, useUI } from '@/stores/ui';
 import { Switch } from '@/ui/controls';
 import { CustomSelect } from '@/ui/form';
+import { Disclosure } from '@/ui/Collapse';
 
 interface Props {
   /** 二選一：CSV 解析後的列，或 AI 讀截圖得到的明細（金額依選定帳戶的幣別換算） */
@@ -144,8 +145,7 @@ export function ReconcilePanel({ csvRows, aiEntries, printedTotal, defaultAccoun
       </div>
 
       {source === 'ai' && (
-        <details className="card" style={{ marginTop: 8 }}>
-          <summary style={{ cursor: 'pointer' }}>Cilo 讀到的 {rows.length} 筆明細（可修改金額、刪除讀錯的）</summary>
+        <Disclosure summary={`Cilo 讀到的 ${rows.length} 筆明細（可修改金額、刪除讀錯的）`} className="card" style={{ marginTop: 8 }}>
           <div className="list" style={{ marginTop: 8 }}>
             {rows.map((r) => (
               <div key={`${r.id}:${cur}`} className="row" style={{ gap: 8 }}>
@@ -156,7 +156,7 @@ export function ReconcilePanel({ csvRows, aiEntries, printedTotal, defaultAccoun
               </div>
             ))}
           </div>
-        </details>
+        </Disclosure>
       )}
 
       {report.missing.length > 0 && (
@@ -221,20 +221,18 @@ export function ReconcilePanel({ csvRows, aiEntries, printedTotal, defaultAccoun
       )}
 
       {report.matched.length > 0 && (
-        <details style={{ margin: '12px 8px' }}>
-          <summary style={{ cursor: 'pointer', color: 'var(--text-2)' }}>✅ 已吻合 {report.matched.length} 筆</summary>
+        <Disclosure summary={<span style={{ color: 'var(--text-2)' }}>✅ 已吻合 {report.matched.length} 筆</span>} style={{ margin: '12px 8px' }}>
           <div className="list" style={{ marginTop: 8 }}>
             {report.matched.map((m) => <div key={m.stmt.id} className="row"><span className="row-main"><span className="row-title">{m.stmt.text || m.ledger.text}</span><span className="row-sub" style={{ display: 'block' }}>{m.stmt.date}{m.dayGap ? `（帳本記在 ${m.ledger.date}）` : ''}</span></span><span className="num">{money(m.stmt.amountMinor)}</span></div>)}
           </div>
-        </details>
+        </Disclosure>
       )}
 
-      <details className="card" style={{ marginTop: 8 }}>
-        <summary style={{ cursor: 'pointer' }}>還是對不上？校正帳戶餘額（選填）</summary>
+      <Disclosure summary="還是對不上？校正帳戶餘額（選填）" className="card" style={{ marginTop: 8 }}>
         <p className="row-sub" style={{ whiteSpace: 'normal' }}>輸入{acc.isLiability ? '帳單上的「目前欠款」' : '銀行 App 上看到的實際餘額'}。補齊後若帳戶餘額還是不同，才會再補一筆「餘額調整」，把零頭歸零（建議先把上面的漏記補完再用）。</p>
         <input className="input num" inputMode="decimal" value={actual} onChange={(e) => setActual(e.target.value.replace(/[^0-9.,]/g, ''))} placeholder={acc.isLiability ? '目前欠款' : '實際餘額'} aria-label="實際餘額" />
         {adjustTarget !== null && <p className="row-sub" style={{ whiteSpace: 'normal' }}>補齊後預計餘額 {money(expectedBalance)}，與你輸入的差 {money(Math.abs(remaining))}{remaining ? '，會補一筆餘額調整' : '，剛好對上 ✅'}</p>}
-      </details>
+      </Disclosure>
 
       {needVerify && (missingSel.length > 0 || varSel.length > 0) && (
         <div className="row" style={{ gap: 8, marginTop: 8 }}>

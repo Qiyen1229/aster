@@ -20,6 +20,7 @@ import { useSettings } from '@/stores/settings';
 import { useUI, ask, askInput } from '@/stores/ui';
 import { Icon } from '@/ui/Icon';
 import { Sheet } from '@/ui/Sheet';
+import { Disclosure } from '@/ui/Collapse';
 import { EmailForwardSheet } from '../inbox/EmailForwardSheet';
 import { countTokenUses, ShortcutWizard, type ShortcutDef } from '../inbox/ShortcutWizard';
 
@@ -388,15 +389,13 @@ export default function ShortcutsPage() {
           ))}
         </div>
 
-        <details className="card oneclick-fallback" style={{ marginTop: 12 }}>
-          <summary className="muted">備用：直接下載 .shortcut 捷徑檔</summary>
+        <Disclosure summary={<span className="muted">備用：直接下載 .shortcut 捷徑檔</span>} className="card oneclick-fallback" style={{ marginTop: 12 }}>
           <p className="muted">沒有跳轉到「捷徑」App 時，可下載捷徑檔，再到「檔案」App 的「下載項目」點開：</p>
           <p>{SHORTCUTS.map((s) => <a key={s.key} className="pill" href={shortcutFileUrl(s)} download={`${s.name}.shortcut`}>{s.name}</a>)}</p>
           <p className="muted">「設定捷徑」畫面卡住時，先按「略過設定」加入，再把捷徑第一個「文字」動作換成連結碼。外層有登入保護（如 Cloudflare Access）時，要放行 <code>/shortcuts/</code> 與 <code>/api/hook/</code>。</p>
-        </details>
+        </Disclosure>
 
-        <details className="card inbox-advanced">
-          <summary><b>進階：自己動手建立捷徑／權杖</b></summary>
+        <Disclosure summary={<b>進階：自己動手建立捷徑／權杖</b>} className="card inbox-advanced">
           <p className="muted">想修改捷徑內容，或用在其他裝置（Android 的 Tasker 等）時，可以建立一組權杖，用標頭傳送。</p>
           <button className="btn secondary small" onClick={() => void newToken()}><Icon name="plus" /> 建立捷徑權杖</button>
           {fresh && (
@@ -411,7 +410,7 @@ export default function ShortcutsPage() {
             </div>
           )}
           <ShortcutGuides />
-        </details>
+        </Disclosure>
       </Sheet>
     </main>
   );
@@ -428,8 +427,7 @@ function ShortcutGuides() {
   );
   return (
     <div className="inbox-guides">
-      <details className="card">
-        <summary><b>💳 Apple Pay 付款後自動記帳</b><span className="faint">　iOS 17 以上</span></summary>
+      <Disclosure summary={<><b>💳 Apple Pay 付款後自動記帳</b><span className="faint">　iOS 17 以上</span></>} className="card">
         <ol>
           <li>打開「捷徑」App →「自動化」→ 右上角「＋」→ 選「<b>交易</b>」。</li>
           <li>選要追蹤的卡片（可以全選），選「<b>立即執行</b>」，按「下一步」→「新增空白自動化」。</li>
@@ -442,9 +440,8 @@ function ShortcutGuides() {
           <tr><td><code>card</code></td><td>「捷徑輸入」→「<b>卡片或票證</b>」（用來判斷帳戶）</td></tr>
         </tbody></table>
         <p className="muted">完成後用 Apple Pay 付一筆，打開 Aster 就會在收件匣看到。</p>
-      </details>
-      <details className="card">
-        <summary><b>🔔 銀行 App／LINE Pay／街口／訊息通知自動記帳</b></summary>
+      </Disclosure>
+      <Disclosure summary={<b>🔔 銀行 App／LINE Pay／街口／訊息通知自動記帳</b>} className="card">
         <ol>
           <li>打開「捷徑」App →「自動化」→ 右上角「＋」→ 選「<b>收到通知</b>」。</li>
           <li>「App」勾選「<b>訊息</b>」、你的銀行 App、<b>LINE</b>、LINE Pay、街口支付等（勿勾選 Gmail／Outlook），選「<b>立即執行</b>」，按「下一步」→「新增空白自動化」。</li>
@@ -456,7 +453,7 @@ function ShortcutGuides() {
           <tr><td><code>text</code></td><td>點「捷徑輸入」→ 依序放入「<b>標題</b>」（Title，供 LINE 官方帳號／白名單比對）與「<b>內容</b>」</td></tr>
         </tbody></table>
         <p className="muted">Aster 會從通知文字中解析金額、商店名稱與卡片帳戶，非交易的驗證碼與廣告推播會自動過濾略過。</p>
-      </details>
+      </Disclosure>
     </div>
   );
 }

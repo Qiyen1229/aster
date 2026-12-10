@@ -13,6 +13,7 @@ import { useUI } from '@/stores/ui';
 import { haptic } from '@/services/haptics';
 import { Amount } from '@/ui/controls';
 import { CatIcon, Icon } from '@/ui/Icon';
+import { Collapse } from '@/ui/Collapse';
 import { LedgerRow } from '../ledger/LedgerRow';
 import { tripDayInfo } from './TravelHero';
 
@@ -207,7 +208,9 @@ export function TravelTimeline({ project, cats, accounts, tags }: TravelTimeline
                 </span>
                 <Icon name="chevronD" size={14} className="tt-chev" />
               </button>
-              {expanded && <DayDetail date={d.date} project={project} cats={cats} accounts={accounts} tags={tags} />}
+              <Collapse open={expanded}>
+                <DayDetail date={d.date} project={project} cats={cats} accounts={accounts} tags={tags} />
+              </Collapse>
             </li>
           );
         })}

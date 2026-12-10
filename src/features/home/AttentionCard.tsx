@@ -12,6 +12,7 @@ import { useInboxTotal } from '@/services/inboxCount';
 import { loadSnapshot } from '@/services/insightsCache';
 import { useSettings } from '@/stores/settings';
 import { AiMark, Icon } from '@/ui/Icon';
+import { Collapse } from '@/ui/Collapse';
 import { SwipeRow } from '@/ui/SwipeRow';
 import { snackUndo } from '@/stores/ui';
 
@@ -121,12 +122,12 @@ export function AttentionCard({ onGo, hideInbox }: { onGo?: () => void; hideInbo
                 </span>
                 <span className={`attn-chev${open ? ' open' : ''}`} aria-hidden="true"><Icon name="chevronD" size={16} /></span>
               </button>
-              {open && (
+              <Collapse open={open}>
                 <div className="attn-more">
                   {weekly.value.suggestion && <p>💡 {weekly.value.suggestion}</p>}
                   <button type="button" className="attn-link" onClick={() => { onGo?.(); navigate('/reports/summary?unit=week'); }}>看完整週報 →</button>
                 </div>
-              )}
+              </Collapse>
             </div>
           </SwipeRow>
         )}

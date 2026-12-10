@@ -11,6 +11,7 @@ import { createScopedRule } from '@/services/autocat';
 import { inboxSender, matchesInboxBlockRule, needsInboxAccountConfirmation, type InboxEntry } from '@/services/inbox';
 import { useUI } from '@/stores/ui';
 import { Sheet } from '@/ui/Sheet';
+import { Collapse } from '@/ui/Collapse';
 import { CustomSelect } from '@/ui/form';
 import { Amount } from '@/ui/controls';
 import { toMinor } from '@/domain/money';
@@ -124,13 +125,13 @@ export function InboxDecisionMeta({
         )}
       </div>
 
-      {expanded && reasons.length > 1 && (
+      <Collapse open={expanded && reasons.length > 1}>
         <ul className="inbox-diag-list">
           {reasons.slice(1).map((r, idx) => (
             <li key={`${r}-${idx}`}>{formatDecisionReason(r)}</li>
           ))}
         </ul>
-      )}
+      </Collapse>
 
       <AppliedRuleList fields={applied} />
 

@@ -12,6 +12,7 @@ import { useUI, ask } from '@/stores/ui';
 import { Segmented } from '@/ui/controls';
 import { CatIcon, Icon } from '@/ui/Icon';
 import { Sheet } from '@/ui/Sheet';
+import { Collapse } from '@/ui/Collapse';
 import { DragHandle, SortableList } from '@/ui/SortableList';
 
 type Edit = { cat?: Category; parentId: string; kind: CategoryKind } | null;
@@ -98,7 +99,7 @@ export default function CategoriesPage() {
                 </button>
               </div>
 
-              {isOpen && (
+              <Collapse open={isOpen}>
                 <div className="cat-sub-wrap">
                   <div className="cat-chips">
                     {subs.map((s) => (
@@ -123,7 +124,7 @@ export default function CategoriesPage() {
                     </button>
                   </div>
                 </div>
-              )}
+              </Collapse>
             </div>
           );
         }}

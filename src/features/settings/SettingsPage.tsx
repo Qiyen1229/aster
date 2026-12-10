@@ -20,6 +20,7 @@ import { Segmented, Switch } from '@/ui/controls';
 import { CustomSelect } from '@/ui/form';
 import { Icon, type IconName } from '@/ui/Icon';
 import { Sheet } from '@/ui/Sheet';
+import { Disclosure } from '@/ui/Collapse';
 import { usePullToRefresh } from '@/ui/PullToRefresh';
 import { refreshAsterData } from '@/services/refresh';
 import { InfoModal } from '@/ui/Hint';
@@ -441,11 +442,10 @@ function AboutHubSheet({ open, onClose }: { open: boolean; onClose: () => void }
         <Row icon="sparkles" label="重看手勢教學" onClick={() => { s.set('gestureTourDone', false); navTo('/'); }} />
         <Row icon="lock" label="隱私權政策" onClick={() => navTo('/privacy')} />
         <Row icon="note" label="服務條款與授權" onClick={() => navTo('/terms')} />
-        <details className="set-details" style={{ margin: '8px 4px 4px' }}>
-          <summary>資料隱私與開源授權說明</summary>
+        <Disclosure summary="資料隱私與開源授權說明" className="set-details" style={{ margin: '8px 4px 4px' }}>
           <p>記帳資料存在本機，並同步到你的伺服器，各裝置看到同一份；未啟用端對端加密時，伺服器上是明文。收據照片只留在拍照的裝置，App 鎖 PIN 與通知設定不同步。匯率與股價查詢只送出幣別或股票代號。</p>
           <p style={{ marginTop: 6 }}>圖示集源自 Lucide Icons，採 ISC 開源授權（相容 MIT、可商用）。</p>
-        </details>
+        </Disclosure>
       </div>
     </Sheet>
   );
@@ -618,15 +618,14 @@ export default function SettingsPage() {
             }}
           />
         )}
-        <details className="settings-danger-fold">
-          <summary>進階危險操作</summary>
+        <Disclosure summary="進階危險操作" className="settings-danger-fold">
           {account && <Row danger label="刪除帳號" sub="刪除伺服器上的帳號與全部資料" onClick={() => void deleteAccount()} />}
           <Row danger label="清除所有資料" sub="刪除此裝置上的全部資料，無法復原" onClick={async () => {
             if (!await ask('確定要刪除所有資料？此動作無法復原。')) return;
             if (await askInput({ title: '輸入「刪除」確認', placeholder: '刪除', confirmText: '清除', danger: true }) !== '刪除') return;
             await wipeLocalData({ logout: !!account, redirect: AUTH_ENABLED ? '/login' : '/' });
           }} />
-        </details>
+        </Disclosure>
       </Group>
 
       <p className="disclaimer">2026.02.03 · Qiyen 著</p>

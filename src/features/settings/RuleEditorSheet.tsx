@@ -10,6 +10,7 @@ import { ask, useUI } from '@/stores/ui';
 import { Segmented } from '@/ui/controls';
 import { AccountField, CategoryField, SelectField, SwitchField, TextField } from '@/ui/form';
 import { Sheet } from '@/ui/Sheet';
+import { Disclosure } from '@/ui/Collapse';
 
 export type RuleDraft = Omit<CategoryRule, 'id' | 'createdAt' | 'updatedAt' | 'hits'> & { id?: string };
 
@@ -114,8 +115,11 @@ export function RuleEditorSheet({ draft, onChange, onClose, onSaved }: {
               <input inputMode="decimal" placeholder="最高" style={{ width: 84, minWidth: 0, flex: '0 1 84px', textAlign: 'right' }} value={draft.maxAmount ?? ''}
                 onChange={(e) => { const n = Number(e.target.value); onChange({ ...draft, maxAmount: e.target.value.trim() && Number.isFinite(n) ? n : undefined }); }} />
             </div>
-            <details className="settings-danger-fold rule-context-fold" open={Boolean(draft.source || draft.card || draft.merchantAlias || draft.currency)}>
-              <summary>進階情境條件（來源／卡別／商家別名／幣別）</summary>
+            <Disclosure
+              summary="進階情境條件（來源／卡別／商家別名／幣別）"
+              className="settings-danger-fold rule-context-fold"
+              defaultOpen={Boolean(draft.source || draft.card || draft.merchantAlias || draft.currency)}
+            >
               <SelectField
                 label="來源限定"
                 value={draft.source ?? ''}
@@ -131,7 +135,7 @@ export function RuleEditorSheet({ draft, onChange, onClose, onSaved }: {
               <TextField label="卡別／末四碼" value={draft.card ?? ''} onChange={(v) => onChange({ ...draft, card: v || undefined })} placeholder="例如：中信LINE Pay 或 8899" maxLength={60} />
               <TextField label="商家別名" value={draft.merchantAlias ?? ''} onChange={(v) => onChange({ ...draft, merchantAlias: v || undefined })} placeholder="例如：星巴克（留空不限）" maxLength={60} />
               <TextField label="幣別限定" value={draft.currency ?? ''} onChange={(v) => onChange({ ...draft, currency: v || undefined })} placeholder="例如：JPY、USD（留空不限）" maxLength={8} />
-            </details>
+            </Disclosure>
           </div>
 
           <div className="section-title">2. 套用結果</div>

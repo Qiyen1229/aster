@@ -34,6 +34,7 @@ import { useSettings } from '@/stores/settings';
 import { EmptyState, SkeletonRows } from '@/ui/controls';
 import { CustomSelect } from '@/ui/form';
 import { Sheet } from '@/ui/Sheet';
+import { Collapse } from '@/ui/Collapse';
 import { SwipeRow } from '@/ui/SwipeRow';
 import { AiMark, CatIcon, Icon } from '@/ui/Icon';
 import { bookForecast, confirmRulePending, loadForecast, registerForecast, skipForecast, skipRulePending, type ForecastData } from '@/services/forecast';
@@ -532,18 +533,16 @@ export default function InboxPage() {
             ];
             return <div key={item.id} className="inbox-note-bar">{details.join(' · ')}{expiryLabel(item)}</div>;
           })}
-          <div id={detailsId} hidden={!isExpanded}>
-            {isExpanded && (
-              <div className="inbox-inline-editor">
-                {[first, second].map((entry) => (
-                  <div key={entry.item.id}>
-                    <strong>{SOURCE_LABEL[effectiveChannelSource(entry.item)]?.label ?? SOURCE_LABEL.other.label}</strong>
-                    <InboxDecisionMeta entry={entry} disposition={evaluateInboxAutoBook(entry, inboxSettings)} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <Collapse id={detailsId} open={isExpanded}>
+            <div className="inbox-inline-editor">
+              {[first, second].map((entry) => (
+                <div key={entry.item.id}>
+                  <strong>{SOURCE_LABEL[effectiveChannelSource(entry.item)]?.label ?? SOURCE_LABEL.other.label}</strong>
+                  <InboxDecisionMeta entry={entry} disposition={evaluateInboxAutoBook(entry, inboxSettings)} />
+                </div>
+              ))}
+            </div>
+          </Collapse>
           {confirmAccount && (
             <div className="inbox-note-bar">
               <CustomSelect
@@ -636,9 +635,9 @@ export default function InboxPage() {
                 ⋯
               </button>
             </div>
-            <div id={detailsId} hidden={!isExpanded}>
-              {isExpanded && <div className="inbox-inline-editor"><InboxDecisionMeta entry={e} disposition={evaluateInboxAutoBook(e, inboxSettings)} /></div>}
-            </div>
+            <Collapse id={detailsId} open={isExpanded}>
+              <div className="inbox-inline-editor"><InboxDecisionMeta entry={e} disposition={evaluateInboxAutoBook(e, inboxSettings)} /></div>
+            </Collapse>
             {isMoreOpen && renderNoticeMenu(e, () => edit(e))}
           </div>
         </SwipeRow>
@@ -720,7 +719,7 @@ export default function InboxPage() {
                     >
                       另有 {folded.length} 則疑似重複通知（入帳時一併清除） {foldedOpen ? '▴' : '▾'}
                     </button>
-                    {foldedOpen && (
+                    <Collapse open={foldedOpen}>
                       <div className="inbox-folded-list">
                         {folded.map((child) => {
                           const childSrc = SOURCE_LABEL[effectiveChannelSource(child.item)] ?? SOURCE_LABEL.other;
@@ -742,13 +741,13 @@ export default function InboxPage() {
                           );
                         })}
                       </div>
-                    )}
+                    </Collapse>
                   </div>
                 );
               })()}
 
-              <div id={`${detailsId}-${i}`} hidden={!isExpanded}>
-                {isExpanded && <div className="inbox-inline-editor">
+              <Collapse id={`${detailsId}-${i}`} open={isExpanded}>
+                <div className="inbox-inline-editor">
                   <div className="inbox-inline-selects">
                     {d.kind !== 'transfer' && (
                       <CustomSelect<string>
@@ -778,8 +777,8 @@ export default function InboxPage() {
                     disposition={evaluateInboxAutoBook(e, inboxSettings)}
                     onApplySecondCandidate={i === 0 ? (cand) => applySecondCandidate(e.item.id, cand) : undefined}
                   />
-                </div>}
-              </div>
+                </div>
+              </Collapse>
 
               {isLast && (
                 <div className="inbox-row-actions">

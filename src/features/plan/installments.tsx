@@ -17,6 +17,7 @@ import { resolveRate } from '@/services/fx';
 import { Amount, EmptyState, Segmented, SkeletonRows } from '@/ui/controls';
 import { AccountField, AmountField, CategoryField, DateField, SelectField, TextField } from '@/ui/form';
 import { Sheet } from '@/ui/Sheet';
+import { Collapse } from '@/ui/Collapse';
 import { SwipeRow } from '@/ui/SwipeRow';
 import { useSwipeDelete } from '@/ui/useSwipeDelete';
 import { SectionHead } from './PlanPage';
@@ -118,7 +119,7 @@ function ScheduleTable({ inst }: { inst: Pick<Installment, 'schedule' | 'currenc
           </button>
         )}
       </div>
-      {showPayoff && payoff.periodsLeft > 0 && (
+      <Collapse open={showPayoff && payoff.periodsLeft > 0}>
         <div className="card glass" style={{ padding: '10px 12px', marginBottom: 10 }}>
           <div style={{ fontSize: '0.82rem', fontWeight: 700, marginBottom: 4 }}>提前一次繳清試算（剩餘 {payoff.periodsLeft} 期）</div>
           <div className="num" style={{ fontSize: '0.84rem' }}>
@@ -130,7 +131,7 @@ function ScheduleTable({ inst }: { inst: Pick<Installment, 'schedule' | 'currenc
               : '0 利率無額外利息成本，可保留現金彈性運用'}
           </div>
         </div>
-      )}
+      </Collapse>
       <div className="list">
         {inst.schedule.map((s) => {
           const expanded = expandedNo === s.no;
@@ -148,11 +149,11 @@ function ScheduleTable({ inst }: { inst: Pick<Installment, 'schedule' | 'currenc
                 <span className="num" style={{ fontSize: '0.8rem' }}>{formatMoney(periodTotal(s), inst.currency)}</span>
                 <span style={{ width: 22, textAlign: 'center' }}>{s.transactionId ? '✓' : ''}</span>
               </button>
-              {expanded && (
+              <Collapse open={expanded}>
                 <div className="muted num" style={{ padding: '0 14px 10px 50px', fontSize: '0.76rem' }}>
                   本金 {formatMoney(s.principalMinor, inst.currency)} · 利息 {formatMoney(s.interestMinor, inst.currency)} · 手續費 {formatMoney(s.feeMinor, inst.currency)}
                 </div>
-              )}
+              </Collapse>
             </div>
           );
         })}

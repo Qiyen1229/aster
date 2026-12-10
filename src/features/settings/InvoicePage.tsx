@@ -20,6 +20,7 @@ import { useSettings } from '@/stores/settings';
 import { useUI, ask } from '@/stores/ui';
 import { AccountField, SwitchField } from '@/ui/form';
 import { Icon } from '@/ui/Icon';
+import { Collapse } from '@/ui/Collapse';
 
 const summary = (r: InvoiceImportResult) =>
   [`新記 ${r.created} 筆`, r.matched ? `對到 ${r.matched} 筆手動記帳` : '', r.skipped ? `略過 ${r.skipped} 張（已記過或作廢）` : '',
@@ -286,7 +287,7 @@ export default function InvoicePage() {
                         </button>
                       )}
                     </div>
-                    {expanded && (
+                    <Collapse open={expanded}>
                       <div className="inbox-note-bar" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 4 }}>
                         <div className="muted" style={{ fontSize: '0.76rem' }}>
                           {invoiceNote(toInvoice(i)) || '無商品明細'} · 領獎至 {i.claimTo}
@@ -298,7 +299,7 @@ export default function InvoicePage() {
                           </div>
                         ))}
                       </div>
-                    )}
+                    </Collapse>
                   </div>
                 );
               })}
