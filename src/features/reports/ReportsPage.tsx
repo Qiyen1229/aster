@@ -33,6 +33,15 @@ import { SankeyCard } from './SankeyCard';
 import EChart from './LazyEChart';
 
 interface RFilter { accountIds: string[]; projectIds: string[]; tagIds: string[]; currencies: string[] }
+type ReportCardKey = 'category' | 'trend' | 'sankey' | 'compare' | 'networth' | 'topNotes';
+const CARD_TITLES: Record<ReportCardKey, string> = {
+  category: '分類佔比',
+  trend: '收支趨勢',
+  sankey: '資金流向',
+  compare: '同期比較',
+  networth: '淨資產成長',
+  topNotes: '花最多項目',
+};
 
 async function loadTxs(range: Range, f: RFilter, excludeProjectIds?: Set<string>): Promise<Transaction[]> {
   const all = await db.transactions.where('date').between(range.start, range.end, true, true).toArray();
@@ -70,6 +79,7 @@ export default function ReportsPage() {
   const [filter, setFilter] = useState<RFilter>({ accountIds: [], projectIds: [], tagIds: [], currencies: [] });
   const [filterOpen, setFilterOpen] = useState(false);
   const [detail, setDetail] = useState<{ title: string; txs: Transaction[] } | null>(null);
+  const [activeCard, setActiveCard] = useState<ReportCardKey | null>(null);
   const [trendList, setTrendList] = useState(false);
   const cats = useCategories();
   const accounts = useAccounts(true);
@@ -414,17 +424,146 @@ export default function ReportsPage() {
             </div>
           </section>
 
-          {((ap && ap.count > 0) || (aly && aly.count > 0)) && (
-            <section className="card" aria-label="比較">
-              <div className="card-head"><span>比較</span></div>
-              <div className="list list-flat">
-                {ap && ap.count > 0 && <div className="row row-compact"><span className="row-main">{unit === 'year' ? '比去年' : '比上個月'}支出</span><span className="num muted" style={{ marginRight: 8 }}>{formatMoney(ap.expense, base, { decimals: 0 })}</span><Change cur={a.expense} prevV={ap.expense} invert /></div>}
-                {ap && ap.count > 0 && <div className="row row-compact"><span className="row-main">{unit === 'year' ? '比去年' : '比上個月'}收入</span><span className="num muted" style={{ marginRight: 8 }}>{formatMoney(ap.income, base, { decimals: 0 })}</span><Change cur={a.income} prevV={ap.income} /></div>}
-                {aly && aly.count > 0 && <div className="row row-compact"><span className="row-main">比去年同月支出</span><span className="num muted" style={{ marginRight: 8 }}>{formatMoney(aly.expense, base, { decimals: 0 })}</span><Change cur={a.expense} prevV={aly.expense} invert /></div>}
-              </div>
-            </section>
-          )}
+          {(() => {
+            const topCat = pie?.items[0];
+            const topCatTotal = pie?.items.reduce((s, [, x]) => s + x, 0) ?? 0;
+            const topCatMeta = topCat ? cats.map.get(topCat[0]) : undefined;
+            const hasTrend = (trend && unit !== 'custom') || (year12 && !hideAmounts && unit !== 'year');
+            const hasCompare = (ap && ap.count > 0) || (aly && aly.count > 0);
+            const hasNw = !!(nwOption && !hideAmounts && nw && nw.length > 0);
+            const hasTopNotes = a.expense > 0 && a.topNotes.length > 0;
+            const comparePrev = ap && ap.count > 0 ? ap.expense : aly?.expense ?? 0;
+            const compareLabel = ap && ap.count > 0 ? (unit === 'year' ? '去年' : '上個月') : '去年同月';
+            return (
+              <div className="report-hub-grid" aria-label="報表分析卡片">
+                <button type="button" className="report-hub-card" onClick={() => setActiveCard('category')}>
+                  <div className="report-hub-head">
+                    <Icon name="tags" size={15} />
+                    <span className="report-hub-title">分類佔比</span>
+                    <Icon name="chevronR" size={14} className="muted" />
+                  </div>
+                  <div className="report-hub-val num">
+                    {topCat && topCatTotal > 0 ? `${topCatMeta?.name ?? '未分類'} ${((topCat[1] / topCatTotal) * 100).toFixed(1)}%` : '無資料'}
+                  </div>
+                  <div className="report-hub-sub num">
+                    {topCat ? `${fmt(topCat[1])} · 共 ${pie!.items.length} 個分類` : `${kind === 'expense' ? '支出' : '收入'}尚無明細`}
+                  </div>
+                </button>
 
+                {hasTrend && (
+                  <button type="button" className="report-hub-card" onClick={() => setActiveCard('trend')}>
+                    <div className="report-hub-head">
+                      <Icon name="chart" size={15} />
+                      <span className="report-hub-title">收支趨勢</span>
+                      <Icon name="chevronR" size={14} className="muted" />
+                    </div>
+                    <div className="report-hub-val num">
+                      <Amount minor={a.net} currency={base} tone="cf-net" opts={{ sign: 'always', decimals: 0 }} />
+                    </div>
+                    <div className="report-hub-sub">
+                      {unit === 'month' ? '每日收支・近 12 個月' : '每月收支趨勢'}
+                    </div>
+                  </button>
+                )}
+
+                {!hideAmounts && (
+                  <button type="button" className="report-hub-card" onClick={() => setActiveCard('sankey')}>
+                    <div className="report-hub-head">
+                      <Icon name="repeat" size={15} />
+                      <span className="report-hub-title">資金流向</span>
+                      <Icon name="chevronR" size={14} className="muted" />
+                    </div>
+                    <div className="report-hub-val num">
+                      {a.net >= 0 ? `結餘 ${fmt(a.net)}` : `動用存款 ${fmt(-a.net)}`}
+                    </div>
+                    <div className="report-hub-sub">收入與支出流向圖</div>
+                  </button>
+                )}
+
+                {hasCompare && (
+                  <button type="button" className="report-hub-card" onClick={() => setActiveCard('compare')}>
+                    <div className="report-hub-head">
+                      <Icon name="slidersHorizontal" size={15} />
+                      <span className="report-hub-title">同期比較</span>
+                      <Icon name="chevronR" size={14} className="muted" />
+                    </div>
+                    <div className="report-hub-val num">
+                      <Change cur={a.expense} prevV={comparePrev} invert />
+                    </div>
+                    <div className="report-hub-sub">vs {compareLabel}支出</div>
+                  </button>
+                )}
+
+                {hasNw && nw && (
+                  <button type="button" className="report-hub-card" onClick={() => setActiveCard('networth')}>
+                    <div className="report-hub-head">
+                      <Icon name="wallet" size={15} />
+                      <span className="report-hub-title">淨資產成長</span>
+                      <Icon name="chevronR" size={14} className="muted" />
+                    </div>
+                    <div className="report-hub-val num">{fmt(nw[nw.length - 1].netWorth)}</div>
+                    <div className="report-hub-sub num">
+                      <Change cur={nw[nw.length - 1].netWorth} prevV={nw[0].netWorth} /> · 近 12 個月
+                    </div>
+                  </button>
+                )}
+
+                {hasTopNotes && (
+                  <button type="button" className="report-hub-card" onClick={() => setActiveCard('topNotes')}>
+                    <div className="report-hub-head">
+                      <Icon name="receipt" size={15} />
+                      <span className="report-hub-title">花最多項目</span>
+                      <Icon name="chevronR" size={14} className="muted" />
+                    </div>
+                    <div className="report-hub-val">{a.topNotes[0].note}</div>
+                    <div className="report-hub-sub num">
+                      {formatMoney(a.topNotes[0].amount, base, { decimals: 0 })} · ×{a.topNotes[0].count}
+                    </div>
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+
+          <button
+            type="button"
+            className="year-review-banner"
+            onClick={() => navigate(`/reports/review/${range.start.slice(0, 4)}`)}
+          >
+            <span className="set-tile" aria-hidden="true"><Icon name="sparkles" size={18} /></span>
+            <span className="row-main">
+              <span className="year-review-title">{range.start.slice(0, 4)} 年度回顧</span>
+              <span className="year-review-sub">看看這一年的錢都花到哪裡去了</span>
+            </span>
+            <Icon name="chevronR" size={16} className="row-chev" />
+          </button>
+          <div className="list" style={{ marginTop: 12 }}>
+            <button className="row" onClick={() => navigate('/reports/cashflow')}>
+              <span className="set-tile" aria-hidden="true"><Icon name="chart" size={18} /></span>
+              <span className="row-main"><span className="row-title">現金流預測</span><span className="row-sub" style={{ display: 'block' }}>未來 30～180 天的錢夠不夠用、哪天哪個帳戶會不夠付卡費</span></span>
+              <Icon name="chevronR" className="row-chev" />
+            </button>
+            <button className="row" onClick={() => navigate('/reports/fire')}>
+              <span className="set-tile" aria-hidden="true"><Icon name="compass" size={18} /></span>
+              <span className="row-main"><span className="row-title">財務自由試算</span><span className="row-sub" style={{ display: 'block' }}>依目前淨資產與儲蓄，模擬幾歲可以不用工作</span></span>
+              <Icon name="chevronR" className="row-chev" />
+            </button>
+            <button className="row" onClick={() => navigate('/reports/tax')}>
+              <span className="set-tile" aria-hidden="true"><Icon name="receipt" size={18} /></span>
+              <span className="row-main"><span className="row-title">投資稅務彙總</span><span className="row-sub" style={{ display: 'block' }}>股利合併／分開計稅比較、海外所得與最低稅負</span></span>
+              <Icon name="chevronR" className="row-chev" />
+            </button>
+          </div>
+        </>
+      )}
+
+      <Sheet open={filterOpen} onClose={() => setFilterOpen(false)} title="報表篩選"
+        left={<button className="accent" style={{ minHeight: 44 }} onClick={() => setFilter({ accountIds: [], projectIds: [], tagIds: [], currencies: [] })}>清除</button>}
+        right={<button className="accent" style={{ minHeight: 44, fontWeight: 600 }} onClick={() => setFilterOpen(false)}>完成</button>}>
+        <ReportFilter value={filter} onChange={setFilter} />
+      </Sheet>
+      <Sheet open={!!activeCard} onClose={() => setActiveCard(null)} title={activeCard ? CARD_TITLES[activeCard] : ''} full>
+        {activeCard === 'category' && a && (
           <section className="card" aria-label="分類佔比">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
               {drill ? (
@@ -468,113 +607,90 @@ export default function ReportsPage() {
               </>
             ) : <p className="muted" style={{ textAlign: 'center' }}>沒有{kind === 'expense' ? '支出' : '收入'}資料</p>}
           </section>
+        )}
 
-          {!hideAmounts && <SankeyCard txs={data.cur} cats={cats.map} accounts={accounts.map} base={base} onOpenCategory={openCategory} />}
-
-          {trend && unit !== 'custom' && (
-            <section className="card" aria-label="趨勢">
-              <div className="wallet-filter-status">
-                <strong>{unit === 'month' ? '每日收支' : '每月收支'}</strong>
-                {!hideAmounts && <button className="touch-action-text" type="button" aria-pressed={trendList} onClick={() => setTrendList((value) => !value)}>
-                  {trendList ? '查看圖表' : '查看明細'}
-                </button>}
-              </div>
-              {trendList || hideAmounts ? (
-                <div className="list">
-                  {trend.keys.map((key) => {
-                    const values = (unit === 'month' ? a.byDay : a.byMonth).get(key);
-                    if (!values) return null;
-                    return <button className="row touch-action-row" type="button" key={key} onClick={() => openTrendPeriod(key)}>
-                      <span className="row-main">{key}</span>
-                      <span className="muted">支出 <Amount minor={values.expense} currency={base} /></span>
-                      <span className="muted">收入 <Amount minor={values.income} currency={base} /></span>
-                      <Icon name="chevronR" size={14} />
-                    </button>;
-                  })}
+        {activeCard === 'trend' && a && (
+          <>
+            {trend && unit !== 'custom' && (
+              <section className="card" aria-label="趨勢">
+                <div className="wallet-filter-status">
+                  <strong>{unit === 'month' ? '每日收支' : '每月收支'}</strong>
+                  {!hideAmounts && <button className="touch-action-text" type="button" aria-pressed={trendList} onClick={() => setTrendList((value) => !value)}>
+                    {trendList ? '查看圖表' : '查看明細'}
+                  </button>}
                 </div>
-              ) : <Suspense fallback={<div className="skeleton" style={{ height: 200 }} />}>
-                <EChart option={trend.option} height={200} ariaLabel="收支趨勢長條圖" onClick={(p) => openTrendPeriod(trend.keys[p.dataIndex])} />
-              </Suspense>}
-            </section>
-          )}
+                {trendList || hideAmounts ? (
+                  <div className="list">
+                    {trend.keys.map((key) => {
+                      const values = (unit === 'month' ? a.byDay : a.byMonth).get(key);
+                      if (!values) return null;
+                      return <button className="row touch-action-row" type="button" key={key} onClick={() => openTrendPeriod(key)}>
+                        <span className="row-main">{key}</span>
+                        <span className="muted">支出 <Amount minor={values.expense} currency={base} /></span>
+                        <span className="muted">收入 <Amount minor={values.income} currency={base} /></span>
+                        <Icon name="chevronR" size={14} />
+                      </button>;
+                    })}
+                  </div>
+                ) : <Suspense fallback={<div className="skeleton" style={{ height: 200 }} />}>
+                  <EChart option={trend.option} height={200} ariaLabel="收支趨勢長條圖" onClick={(p) => openTrendPeriod(trend.keys[p.dataIndex])} />
+                </Suspense>}
+              </section>
+            )}
+            {year12 && !hideAmounts && unit !== 'year' && (
+              <section className="card" aria-label="近 12 個月">
+                <div style={{ fontWeight: 600, marginBottom: 4 }}>近 12 個月</div>
+                <Suspense fallback={<div className="skeleton" style={{ height: 220 }} />}>
+                  <EChart option={year12.option} height={220} ariaLabel="近 12 個月收支" onClick={(p) => {
+                    const k = year12.keys[p.dataIndex];
+                    setUnit('month'); setAnchor(`${k}-${String(Math.max(1, monthStartDay)).padStart(2, '0')}`);
+                    setActiveCard(null);
+                  }} />
+                </Suspense>
+              </section>
+            )}
+          </>
+        )}
 
-          {year12 && !hideAmounts && unit !== 'year' && (
-            <section className="card" aria-label="近 12 個月">
-              <div style={{ fontWeight: 600, marginBottom: 4 }}>近 12 個月</div>
-              <Suspense fallback={<div className="skeleton" style={{ height: 220 }} />}>
-                <EChart option={year12.option} height={220} ariaLabel="近 12 個月收支" onClick={(p) => {
-                  const k = year12.keys[p.dataIndex];
-                  setUnit('month'); setAnchor(`${k}-${String(Math.max(1, monthStartDay)).padStart(2, '0')}`);
-                }} />
-              </Suspense>
-            </section>
-          )}
+        {activeCard === 'sankey' && data && !hideAmounts && (
+          <SankeyCard txs={data.cur} cats={cats.map} accounts={accounts.map} base={base} onOpenCategory={openCategory} />
+        )}
 
-          {nwOption && !hideAmounts && (
-            <section className="card" aria-label="淨資產成長">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                <span style={{ fontWeight: 600 }}>淨資產成長</span>
-                {nw && <span className="num muted" style={{ fontSize: '0.85rem' }}>{fmt(nw[nw.length - 1].netWorth)}（<Change cur={nw[nw.length - 1].netWorth} prevV={nw[0].netWorth} />）</span>}
+        {activeCard === 'compare' && a && ((ap && ap.count > 0) || (aly && aly.count > 0)) && (
+          <section className="card" aria-label="比較">
+            <div className="card-head"><span>比較</span></div>
+            <div className="list list-flat">
+              {ap && ap.count > 0 && <div className="row row-compact"><span className="row-main">{unit === 'year' ? '比去年' : '比上個月'}支出</span><span className="num muted" style={{ marginRight: 8 }}>{formatMoney(ap.expense, base, { decimals: 0 })}</span><Change cur={a.expense} prevV={ap.expense} invert /></div>}
+              {ap && ap.count > 0 && <div className="row row-compact"><span className="row-main">{unit === 'year' ? '比去年' : '比上個月'}收入</span><span className="num muted" style={{ marginRight: 8 }}>{formatMoney(ap.income, base, { decimals: 0 })}</span><Change cur={a.income} prevV={ap.income} /></div>}
+              {aly && aly.count > 0 && <div className="row row-compact"><span className="row-main">比去年同月支出</span><span className="num muted" style={{ marginRight: 8 }}>{formatMoney(aly.expense, base, { decimals: 0 })}</span><Change cur={a.expense} prevV={aly.expense} invert /></div>}
+            </div>
+          </section>
+        )}
+
+        {activeCard === 'networth' && nwOption && !hideAmounts && (
+          <section className="card" aria-label="淨資產成長">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+              <span style={{ fontWeight: 600 }}>淨資產成長</span>
+              {nw && <span className="num muted" style={{ fontSize: '0.85rem' }}>{fmt(nw[nw.length - 1].netWorth)}（<Change cur={nw[nw.length - 1].netWorth} prevV={nw[0].netWorth} />）</span>}
+            </div>
+            <Suspense fallback={<div className="skeleton" style={{ height: 200 }} />}>
+              <EChart option={nwOption} height={200} ariaLabel="淨資產成長曲線" />
+            </Suspense>
+            <p className="muted" style={{ fontSize: '0.72rem', margin: 0 }}>早於每日快照的月份由帳目倒推帳戶餘額；投資市值取當時快照。</p>
+          </section>
+        )}
+
+        {activeCard === 'topNotes' && a && a.expense > 0 && a.topNotes.length > 0 && (
+          <section className="card" aria-label="花最多的項目">
+            <div style={{ fontWeight: 600, margin: '0 0 4px' }}>花最多的項目</div>
+            {a.topNotes.map((n) => (
+              <div key={n.note} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: '0.88rem', padding: '4px 0' }}>
+                <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n.note} <span className="muted">×{n.count}</span></span>
+                <Amount minor={n.amount} currency={base} className="num" />
               </div>
-              <Suspense fallback={<div className="skeleton" style={{ height: 200 }} />}>
-                <EChart option={nwOption} height={200} ariaLabel="淨資產成長曲線" />
-              </Suspense>
-              <p className="muted" style={{ fontSize: '0.72rem', margin: 0 }}>早於每日快照的月份由帳目倒推帳戶餘額；投資市值取當時快照。</p>
-            </section>
-          )}
-
-          {a.expense > 0 && a.topNotes.length > 0 && (
-            <section className="card" aria-label="花最多的項目">
-              {a.topNotes.length > 0 && (
-                <>
-                  <div style={{ fontWeight: 600, margin: '0 0 4px' }}>花最多的項目</div>
-                  {a.topNotes.map((n) => (
-                    <div key={n.note} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: '0.88rem', padding: '4px 0' }}>
-                      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n.note} <span className="muted">×{n.count}</span></span>
-                      <Amount minor={n.amount} currency={base} className="num" />
-                    </div>
-                  ))}
-                </>
-              )}
-            </section>
-          )}
-
-          <button
-            type="button"
-            className="year-review-banner"
-            onClick={() => navigate(`/reports/review/${range.start.slice(0, 4)}`)}
-          >
-            <span className="set-tile" aria-hidden="true"><Icon name="sparkles" size={18} /></span>
-            <span className="row-main">
-              <span className="year-review-title">{range.start.slice(0, 4)} 年度回顧</span>
-              <span className="year-review-sub">看看這一年的錢都花到哪裡去了</span>
-            </span>
-            <Icon name="chevronR" size={16} className="row-chev" />
-          </button>
-          <div className="list" style={{ marginTop: 12 }}>
-            <button className="row" onClick={() => navigate('/reports/cashflow')}>
-              <span className="set-tile" aria-hidden="true"><Icon name="chart" size={18} /></span>
-              <span className="row-main"><span className="row-title">現金流預測</span><span className="row-sub" style={{ display: 'block' }}>未來 30～180 天的錢夠不夠用、哪天哪個帳戶會不夠付卡費</span></span>
-              <Icon name="chevronR" className="row-chev" />
-            </button>
-            <button className="row" onClick={() => navigate('/reports/fire')}>
-              <span className="set-tile" aria-hidden="true"><Icon name="compass" size={18} /></span>
-              <span className="row-main"><span className="row-title">財務自由試算</span><span className="row-sub" style={{ display: 'block' }}>依目前淨資產與儲蓄，模擬幾歲可以不用工作</span></span>
-              <Icon name="chevronR" className="row-chev" />
-            </button>
-            <button className="row" onClick={() => navigate('/reports/tax')}>
-              <span className="set-tile" aria-hidden="true"><Icon name="receipt" size={18} /></span>
-              <span className="row-main"><span className="row-title">投資稅務彙總</span><span className="row-sub" style={{ display: 'block' }}>股利合併／分開計稅比較、海外所得與最低稅負</span></span>
-              <Icon name="chevronR" className="row-chev" />
-            </button>
-          </div>
-        </>
-      )}
-
-      <Sheet open={filterOpen} onClose={() => setFilterOpen(false)} title="報表篩選"
-        left={<button className="accent" style={{ minHeight: 44 }} onClick={() => setFilter({ accountIds: [], projectIds: [], tagIds: [], currencies: [] })}>清除</button>}
-        right={<button className="accent" style={{ minHeight: 44, fontWeight: 600 }} onClick={() => setFilterOpen(false)}>完成</button>}>
-        <ReportFilter value={filter} onChange={setFilter} />
+            ))}
+          </section>
+        )}
       </Sheet>
       <Sheet open={!!detail} onClose={() => setDetail(null)} title={detail?.title} full>
         {detail && (detail.txs.length ? detail.txs.sort((x, y) => (x.date < y.date ? 1 : -1)).map((tx) => (

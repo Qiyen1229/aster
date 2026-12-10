@@ -557,6 +557,69 @@ button img, a img, .cat-icon, .tab svg { -webkit-user-drag: none; }
 }
 .report-delta-pill.pos, .report-delta-pill.good { background: color-mix(in srgb, var(--c-pos) 15%, transparent); color: var(--c-pos); }
 .report-delta-pill.neg, .report-delta-pill.bad { background: color-mix(in srgb, var(--c-neg) 15%, transparent); color: var(--c-neg); }
+.report-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.report-hub-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  min-height: 104px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 3px 14px rgba(15, 23, 42, 0.06);
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+:root[data-theme='dark'] .report-hub-card {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 68%, var(--surface)) 0%, var(--surface) 100%);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 8px 22px rgba(0, 0, 0, 0.32);
+}
+.report-hub-card:active { transform: scale(0.985); opacity: 0.92; }
+.report-hub-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  color: var(--text-2);
+}
+.report-hub-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.report-hub-val {
+  width: 100%;
+  font-size: 1.08rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.report-hub-sub {
+  width: 100%;
+  font-size: 0.76rem;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .section-title { font-size: var(--fs-caption); font-weight: 600; color: var(--text-2); margin: 14px 12px 6px; text-transform: uppercase; letter-spacing: 0.02em; }
 .list { background: var(--surface); border-radius: var(--radius); border: 0; overflow: hidden; margin-bottom: 8px; box-shadow: none; }
 .sheet .list { border: 0; box-shadow: none; }
