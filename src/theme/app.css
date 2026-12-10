@@ -1067,11 +1067,19 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
   background: color-mix(in srgb, var(--bg) 55%, var(--surface-2));
 }
 .wallet-breakdown > .touch-shortcut {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  border: 0; border-radius: 9px; padding: 8px 10px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  min-width: 0; border: 0; border-radius: 9px; padding: 8px 6px;
   color: var(--text); background: var(--surface);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   font-size: var(--fs-sub); font-weight: 500; text-decoration: none; cursor: pointer;
+}
+.wb-label {
+  display: inline-flex; align-items: center; gap: 2px;
+  font-size: 0.72rem; color: var(--text-2); white-space: nowrap; line-height: 1.2;
+}
+.wb-val {
+  font-size: 0.9rem; font-weight: 700; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; max-width: 100%; line-height: 1.2;
 }
 :root[data-theme='dark'] .wallet-breakdown > .touch-shortcut {
   background: color-mix(in srgb, var(--surface-2) 72%, var(--surface));

@@ -99,14 +99,23 @@ export default function AccountsPage() {
             <div className="hero-num num"><Amount minor={worth.net} currency={base} tone="none" animate /></div>
             <div className="wallet-breakdown" aria-label="淨資產組成">
               <button type="button" className="touch-shortcut" aria-pressed={worthFilter === 'assets'} disabled={sorting}
-                onClick={() => setWorthFilter((filter) => filter === 'assets' ? null : 'assets')}>資產 <Amount minor={worth.assets} currency={base} tone="cf-in" /></button>
+                onClick={() => setWorthFilter((filter) => filter === 'assets' ? null : 'assets')}>
+                <span className="wb-label">資產</span>
+                <span className="wb-val num"><Amount minor={worth.assets} currency={base} tone="cf-in" /></span>
+              </button>
               <button type="button" className="touch-shortcut" aria-pressed={worthFilter === 'liabilities'} disabled={sorting}
-                onClick={() => setWorthFilter((filter) => filter === 'liabilities' ? null : 'liabilities')}>負債 <Amount minor={worth.liabilities} currency={base} tone="cf-out" /></button>
+                onClick={() => setWorthFilter((filter) => filter === 'liabilities' ? null : 'liabilities')}>
+                <span className="wb-label">負債</span>
+                <span className="wb-val num"><Amount minor={worth.liabilities} currency={base} tone="cf-out" /></span>
+              </button>
               {worth.invest > 0 && <button type="button" className="touch-shortcut" onClick={() => {
                 const next = new URLSearchParams(params);
                 next.set('tab', 'invest');
                 setParams(next, { replace: true });
-              }}>投資 <Amount minor={worth.invest} currency={base} tone="none" /><Icon name="chevronR" size={14} /></button>}
+              }}>
+                <span className="wb-label">投資 <Icon name="chevronR" size={12} /></span>
+                <span className="wb-val num"><Amount minor={worth.invest} currency={base} tone="none" /></span>
+              </button>}
             </div>
             {worth.missing && <p className="muted" style={{ fontSize: '0.75rem', margin: '8px 0 0' }}>⚠️ 部分外幣帳戶缺少匯率，未計入。連網後會自動更新。</p>}
           </section>
