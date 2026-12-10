@@ -14,6 +14,41 @@ echarts.use([BarChart, LineChart, PieChart, SankeyChart, GridComponent, TooltipC
 
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
+function enhanceSeriesAnimation(series: unknown, allowAnimation: boolean): unknown {
+  if (!allowAnimation || !Array.isArray(series)) return series;
+  return series.map((raw) => {
+    if (!raw || typeof raw !== 'object') return raw;
+    const item = raw as Record<string, unknown>;
+    if (item.type === 'pie') {
+      return {
+        animationType: 'expansion',
+        animationTypeUpdate: 'transition',
+        animationDelay: 80,
+        animationDuration: 780,
+        animationEasing: 'cubicOut',
+        ...item,
+      };
+    }
+    if (item.type === 'line') {
+      return {
+        animationDelay: 120,
+        animationDuration: 900,
+        animationEasing: 'cubicInOut',
+        ...item,
+      };
+    }
+    if (item.type === 'bar') {
+      return {
+        animationDelay: (idx: number) => Math.min(idx * 22, 320),
+        animationDuration: 650,
+        animationEasing: 'cubicOut',
+        ...item,
+      };
+    }
+    return item;
+  });
+}
+
 export function EChart({ option, height = 240, onClick, ariaLabel }: {
   option: EChartsCoreOption; height?: number; onClick?: (p: { name: string; dataIndex: number; seriesIndex: number; data: any }) => void; ariaLabel: string;
 }) {
@@ -45,12 +80,16 @@ export function EChart({ option, height = 240, onClick, ariaLabel }: {
       ...(tipObj && 'formatter' in tipObj ? {} : { renderMode: 'richText' }),
       ...(tipObj ?? {}),
     };
+    const allowAnim = reduced() ? false : option.animation !== false;
+    const rawSeries = (option as { series?: unknown }).series;
+    const enhancedSeries = enhanceSeriesAnimation(rawSeries, allowAnim);
     chart.current?.setOption({
       animationDuration: 700,
       animationEasing: 'cubicOut',
       textStyle: { fontFamily: t.font, color: t.text2 },
       ...option,
-      animation: reduced() ? false : option.animation ?? true,
+      ...(enhancedSeries !== undefined ? { series: enhancedSeries } : {}),
+      animation: allowAnim,
       tooltip: mergedTip,
     }, true);
   }, [option, theme]);
