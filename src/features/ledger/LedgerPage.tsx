@@ -209,7 +209,7 @@ export default function LedgerPage() {
                     <span><b className="num">{r.date.slice(5).replace('-', '/')}</b>週{WEEKDAY[new Date(r.date + 'T00:00').getDay()]}</span>
                     <span className="num">
                       {r.income > 0 && <><Amount minor={r.income} currency={settings.baseCurrency} tone="cf-in" /> · </>}
-                      <Amount minor={-r.expense} currency={settings.baseCurrency} tone="none" />
+                      <Amount minor={-r.expense} currency={settings.baseCurrency} tone="cf-out" />
                     </span>
                   </div>
                 ) : (

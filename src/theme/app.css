@@ -2400,7 +2400,9 @@ html.voice-holding .sheet, html.voice-holding .sheet-backdrop { pointer-events: 
 .set-note { font-size: 0.78rem; color: var(--text-2); margin: 4px 16px 8px; }
 .set-tile {
   width: 30px; height: 30px; flex: none; border-radius: 8px; display: grid; place-items: center;
-  background: var(--c, var(--accent)); color: #fff;
+  background: color-mix(in srgb, var(--c, var(--accent)) 12%, transparent);
+  color: var(--c, var(--accent-text));
+  border: 0.5px solid color-mix(in srgb, var(--c, var(--accent)) 22%, transparent);
 }
 .set-tile svg { width: 18px; height: 18px; }
 .set-stack { flex-direction: column; align-items: stretch; gap: 10px; }
@@ -3099,7 +3101,7 @@ button.accent, button.muted { min-height: 44px; }
   border-radius: var(--radius);
 }
 .sort-handle {
-  width: 32px; height: 34px; flex: 0 0 auto;
+  width: 40px; height: 44px; flex: 0 0 auto;
   display: inline-flex; align-items: center; justify-content: center;
   color: var(--text-3); background: transparent; border: 0; padding: 0;
   cursor: grab; touch-action: none;

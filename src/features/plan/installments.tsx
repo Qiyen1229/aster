@@ -104,6 +104,7 @@ export default function InstallmentSection() {
 
 function ScheduleTable({ inst }: { inst: Pick<Installment, 'schedule' | 'currency'> }) {
   const [showPayoff, setShowPayoff] = useState(false);
+  const [expandedNo, setExpandedNo] = useState<number | null>(null);
   const total = inst.schedule.reduce((a, s) => a + periodTotal(s), 0);
   const interest = inst.schedule.reduce((a, s) => a + s.interestMinor + s.feeMinor, 0);
   const payoff = earlyPayoffSimulation(inst.schedule);
@@ -131,14 +132,30 @@ function ScheduleTable({ inst }: { inst: Pick<Installment, 'schedule' | 'currenc
         </div>
       )}
       <div className="list">
-        {inst.schedule.map((s) => (
-          <div key={s.no} className="row" style={{ minHeight: 44 }}>
-            <span className="num" style={{ width: 36 }}>{s.no}</span>
-            <span className="num muted" style={{ flex: 1 }}>{s.date}</span>
-            <span className="num" style={{ fontSize: '0.8rem' }} title="本金＋利息＋手續費">{formatMoney(periodTotal(s), inst.currency)}</span>
-            <span style={{ width: 22, textAlign: 'center' }}>{s.transactionId ? '✓' : ''}</span>
-          </div>
-        ))}
+        {inst.schedule.map((s) => {
+          const expanded = expandedNo === s.no;
+          return (
+            <div key={s.no}>
+              <button
+                type="button"
+                className="row"
+                style={{ minHeight: 44, width: '100%', textAlign: 'left' }}
+                aria-expanded={expanded}
+                onClick={() => setExpandedNo((cur) => (cur === s.no ? null : s.no))}
+              >
+                <span className="num" style={{ width: 36 }}>{s.no}</span>
+                <span className="num muted" style={{ flex: 1 }}>{s.date}</span>
+                <span className="num" style={{ fontSize: '0.8rem' }}>{formatMoney(periodTotal(s), inst.currency)}</span>
+                <span style={{ width: 22, textAlign: 'center' }}>{s.transactionId ? '✓' : ''}</span>
+              </button>
+              {expanded && (
+                <div className="muted num" style={{ padding: '0 14px 10px 50px', fontSize: '0.76rem' }}>
+                  本金 {formatMoney(s.principalMinor, inst.currency)} · 利息 {formatMoney(s.interestMinor, inst.currency)} · 手續費 {formatMoney(s.feeMinor, inst.currency)}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </>
   );

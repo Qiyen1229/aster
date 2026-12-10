@@ -76,7 +76,7 @@ function DividendCalendar({ base }: { base: string }) {
       <div className="stat-grid" style={{ margin: '8px 0' }}>
         <div className="stat"><div className="k">已領</div><div className="v num"><Amount minor={cal.paidMinor} currency={base} tone="pos" opts={{ compact: Math.abs(cal.paidMinor) >= 10_000_000_00 }} /></div></div>
         <div className="stat"><div className="k">預估待領</div><div className="v num"><Amount minor={cal.projectedMinor} currency={base} tone="none" opts={{ compact: Math.abs(cal.projectedMinor) >= 10_000_000_00 }} /></div></div>
-        <div className="stat"><div className="k">全年／月均</div><div className="v num"><Amount minor={Math.round(total / 12)} currency={base} tone="none" opts={{ decimals: 0, compact: Math.abs(Math.round(total / 12)) >= 10_000_000_00 }} /></div></div>
+        <div className="stat"><div className="k">月均股利</div><div className="v num"><Amount minor={Math.round(total / 12)} currency={base} tone="none" opts={{ decimals: 0, compact: Math.abs(Math.round(total / 12)) >= 10_000_000_00 }} /></div></div>
       </div>
       <Suspense fallback={<div className="skeleton" style={{ height: 200 }} />}>
         <EChart option={option} height={200} ariaLabel={`${year} 年每月股利長條圖`} onClick={(p) => setMonth(p.dataIndex + 1)} />
@@ -91,7 +91,7 @@ function DividendCalendar({ base }: { base: string }) {
             </div>
           ))}
         </div>
-      ) : <p className="muted" style={{ fontSize: '0.75rem', margin: '6px 0 0' }}>點長條看當月明細。預估 = 去年同月每股股利 × 目前持股（未來月份）；已公告的股利以公告金額計。</p>}
+      ) : <p className="muted num" style={{ fontSize: '0.75rem', margin: '6px 0 0' }}>全年合計 {formatMoney(total, base, { decimals: 0 })}。點長條看當月明細。預估 = 去年同月每股股利 × 目前持股（未來月份）；已公告的股利以公告金額計。</p>}
     </section>
   );
 }

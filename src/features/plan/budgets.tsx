@@ -149,8 +149,8 @@ function BudgetCard({ v }: { v: BudgetView }) {
         <div className="today-allow">
           <div>
             <div className="muted" style={{ fontSize: '0.75rem' }}>今日還可花</div>
-            <div className="num" style={{ fontSize: '1.5rem', fontWeight: 800 }}>
-              <Amount minor={s.todayLeft} currency={b.currency} tone="cf-net" opts={{ decimals: 0 }} />
+            <div className="num" style={{ fontSize: '1rem', fontWeight: 700, color: s.todayLeft < 0 ? 'var(--danger)' : undefined }}>
+              <Amount minor={s.todayLeft} currency={b.currency} tone="none" opts={{ decimals: 0 }} />
             </div>
           </div>
           <div className="muted num" style={{ fontSize: '0.75rem', textAlign: 'right' }}>

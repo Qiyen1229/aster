@@ -112,8 +112,8 @@ export default function StockDetailPage() {
           <span className="chip" style={{ ['--c' as string]: st === 'open' ? 'var(--success)' : 'var(--text-3)' }}>{MARKET_STATE_LABEL[st]}</span>
           {price ? `${price.isManual ? '手動輸入' : price.source} · ${new Date(price.marketTime).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : '尚無報價'}
           {price?.highDec && <span className="num">高 {price.highDec} / 低 {price.lowDec}</span>}
-          <button className="accent" onClick={() => void refresh()} disabled={busy} style={{ minHeight: 32 }}>{busy ? '更新中…' : '重新整理'}</button>
-          <button className="accent" onClick={() => { setMp(price?.priceDec ?? ''); setManual(true); }} style={{ minHeight: 32 }}>手動輸入現價</button>
+          <button className="pill" onClick={() => void refresh()} disabled={busy} style={{ minHeight: 32, padding: '0 10px', fontSize: '0.78rem' }}>{busy ? '更新中…' : '重新整理'}</button>
+          <button className="pill" onClick={() => { setMp(price?.priceDec ?? ''); setManual(true); }} style={{ minHeight: 32, padding: '0 10px', fontSize: '0.78rem' }}>手動輸入現價</button>
         </div>
       </section>
 
@@ -133,10 +133,10 @@ export default function StockDetailPage() {
             <div className="stat"><div className="k">平均成本</div><div className="v num">{h.pos.avgCost.toDecimalPlaces(4).toString()}</div></div>
             <div className="stat"><div className="k">總成本</div><div className="v num"><Amount minor={h.pos.costMinor} currency={cur} tone="none" opts={{ compact: true }} /></div></div>
             <div className="stat"><div className="k">市值</div><div className="v num"><Amount minor={h.val?.marketValueMinor ?? h.pos.costMinor} currency={cur} tone="none" opts={{ compact: true }} /></div></div>
-            <div className="stat"><div className="k">未實現</div><div className="v num"><Amount minor={h.val?.unrealizedMinor ?? 0} currency={cur} tone="auto" opts={{ compact: true }} /></div><div className={`k ${(h.val?.unrealizedPct ?? 0) >= 0 ? 'pos' : 'neg'}`}>{pct(h.val?.unrealizedPct ?? 0)}</div></div>
+            <div className="stat"><div className="k">未實現 <span className={(h.val?.unrealizedPct ?? 0) >= 0 ? 'pos' : 'neg'}>{pct(h.val?.unrealizedPct ?? 0)}</span></div><div className="v num"><Amount minor={h.val?.unrealizedMinor ?? 0} currency={cur} tone="auto" opts={{ compact: true }} /></div></div>
             <div className="stat"><div className="k">今日</div><div className="v num"><Amount minor={h.val?.todayChangeMinor ?? 0} currency={cur} tone="auto" opts={{ compact: true }} /></div></div>
             <div className="stat"><div className="k">已實現</div><div className="v num"><Amount minor={h.pos.realizedMinor} currency={cur} tone="auto" opts={{ compact: true }} /></div></div>
-            <div className="stat"><div className="k">累計股利</div><div className="v num"><Amount minor={h.dividendsBaseMinor} currency={base} tone="none" opts={{ compact: true }} /></div></div>
+            <div className="stat"><div className="k">累計股利{cur !== base ? `（${base}）` : ''}</div><div className="v num"><Amount minor={h.dividendsBaseMinor} currency={base} tone="none" opts={{ compact: true }} /></div></div>
             <div className="stat"><div className="k">XIRR</div><div className="v num">{fmtXirr(h.xirr)}</div></div>
           </div>
           {h.sellNowNetMinor !== undefined && (

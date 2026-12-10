@@ -131,7 +131,7 @@ export default function SearchPage() {
             </>
           )}
           <div className="section-title">帳目 {results ? `（${results.length}${search?.truncated ? '+' : ''}）` : ''}</div>
-          {results?.length === 0 ? <EmptyState emoji="🫥" title="沒有符合的帳目" text="請減少篩選條件或更換關鍵字再試試" /> : results?.map((it) => (
+          {!results ? <SkeletonRows n={2} /> : results.length === 0 ? <EmptyState emoji="🫥" title="沒有符合的帳目" text="請減少篩選條件或更換關鍵字再試試" /> : results.map((it) => (
             <LedgerRow key={`${it.kind}:${it.id}`} item={it} cats={cats.map} accounts={accounts.map} tags={tags.map} showDate />
           ))}
         </>

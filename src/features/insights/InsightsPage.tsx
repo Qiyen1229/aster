@@ -34,6 +34,7 @@ export function InsightsResults() {
   const warnings = snap?.warnings ?? [];
   const warnList = findings.filter((f) => f.severity === 'warn');
   const infoList = findings.filter((f) => f.severity === 'info');
+  const insufficient = !snap || snap.txCount < 5;
 
   return (
     <div style={{ marginTop: 8 }}>
@@ -78,17 +79,19 @@ export function InsightsResults() {
                       width: 26,
                       height: 26,
                       borderRadius: '50%',
-                      background: 'color-mix(in srgb, var(--success) 15%, transparent)',
-                      color: 'var(--success)',
+                      background: insufficient ? 'var(--bg-soft, rgba(128,128,128,0.14))' : 'color-mix(in srgb, var(--success) 15%, transparent)',
+                      color: insufficient ? 'var(--text-2)' : 'var(--success)',
                       display: 'inline-grid',
                       placeItems: 'center',
                       flexShrink: 0,
                     }}
                   >
-                    <Icon name="check" size={16} />
+                    <Icon name={insufficient ? 'info' : 'check'} size={16} />
                   </span>
                   <div style={{ fontSize: '0.88rem', color: 'var(--text-2)' }}>
-                    近 14 個月帳目中沒有發現異常
+                    {insufficient
+                      ? `目前帳目筆數較少（${snap?.txCount ?? 0} 筆），累積更多紀錄後將自動偵測異常`
+                      : '近 14 個月帳目中沒有發現異常'}
                   </div>
                 </div>
               ) : warnList.map((f) => <FindingCard key={f.id} f={f} />)}
