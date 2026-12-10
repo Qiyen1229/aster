@@ -26,6 +26,44 @@ import { DragHandle, SortableList } from '@/ui/SortableList';
 import { AccountSheet } from './AccountSheet';
 import { lazy, Suspense } from 'react';
 import { usePortfolio } from '@/services/portfolio';
+import { netWorthSeries } from '@/services/networth';
+
+const GENERIC_BANK_ICONS = new Set(['', '🏦', 'bank', 'landmark', 'building']);
+
+function bankMonogram(a: Account): string | null {
+  if (a.type !== 'bank' || !GENERIC_BANK_ICONS.has(a.icon)) return null;
+  const name = a.name.trim();
+  if (!name) return null;
+  if (/^[A-Za-z]/.test(name)) {
+    const words = name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w));
+    if (words.length >= 2) return `${words[0][0]}${words[1][0]}`.toUpperCase();
+    return name.slice(0, Math.min(2, name.length)).toUpperCase();
+  }
+  return Array.from(name)[0] ?? null;
+}
+
+function AccountIcon({ account }: { account: Account }) {
+  const mono = bankMonogram(account);
+  return (
+    <span className="cat-icon" style={{ ['--c' as string]: account.color }} aria-hidden="true">
+      {mono ? <span className="acc-monogram">{mono}</span> : <CatIcon icon={account.icon} />}
+    </span>
+  );
+}
+
+function AccountSub({ account, base }: { account: Account; base: string }) {
+  const showCur = account.currency !== base;
+  const showExcluded = !account.includeInNetWorth;
+  const hasCredit = account.type === 'credit' && !!account.credit;
+  if (!showCur && !showExcluded && !hasCredit) return null;
+  return (
+    <div className="row-sub">
+      {showCur ? account.currency : ''}
+      {showExcluded ? `${showCur ? ' · ' : ''}不計入淨資產` : ''}
+      {hasCredit ? <CreditSub account={account} prefix={showCur || showExcluded} /> : null}
+    </div>
+  );
+}
 
 const InvestTab = lazy(() => import('../invest/InvestTab'));
 
@@ -62,6 +100,18 @@ export default function AccountsPage() {
     return { assets, liabilities, net: assets - liabilities, missing, invest };
   }, [all, rates, base, pf?.marketValueBase]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const nwSeries = useLiveQuery(
+    () => netWorthSeries(1).catch(() => []),
+    [all.length, worth.net, base],
+  );
+  const monthDelta = useMemo(() => {
+    if (!nwSeries || nwSeries.length < 2) return null;
+    const prev = nwSeries[nwSeries.length - 2].netWorth;
+    const diff = worth.net - prev;
+    const pct = prev !== 0 ? (diff / Math.abs(prev)) * 100 : null;
+    return { diff, pct };
+  }, [nwSeries, worth.net]);
+
   const visibleByWorth = !worthFilter || sorting ? visible : visible.filter((a) => {
     const value = toBase(a);
     return !a.archived && a.includeInNetWorth && value !== null && (worthFilter === 'assets' ? value >= 0 : value < 0);
@@ -94,30 +144,52 @@ export default function AccountsPage() {
         <Suspense fallback={<SkeletonRows n={4} />}><InvestTab /></Suspense>
       ) : (
         <>
-          <section className="card glass" style={{ marginTop: 16 }} aria-label="淨資產">
-            <div className="muted" style={{ fontSize: '0.8rem' }}>淨資產（{base}）</div>
-            <div className="hero-num num"><Amount minor={worth.net} currency={base} tone="none" animate /></div>
-            <div className="wallet-breakdown" aria-label="淨資產組成">
-              <button type="button" className="touch-shortcut" aria-pressed={worthFilter === 'assets'} disabled={sorting}
-                onClick={() => setWorthFilter((filter) => filter === 'assets' ? null : 'assets')}>
-                <span className="wb-label">資產</span>
-                <span className="wb-val num"><Amount minor={worth.assets} currency={base} tone="cf-in" /></span>
-              </button>
-              <button type="button" className="touch-shortcut" aria-pressed={worthFilter === 'liabilities'} disabled={sorting}
-                onClick={() => setWorthFilter((filter) => filter === 'liabilities' ? null : 'liabilities')}>
-                <span className="wb-label">負債</span>
-                <span className="wb-val num"><Amount minor={worth.liabilities} currency={base} tone="cf-out" /></span>
-              </button>
-              {worth.invest > 0 && <button type="button" className="touch-shortcut" onClick={() => {
-                const next = new URLSearchParams(params);
-                next.set('tab', 'invest');
-                setParams(next, { replace: true });
-              }}>
-                <span className="wb-label">投資 <Icon name="chevronR" size={12} /></span>
-                <span className="wb-val num"><Amount minor={worth.invest} currency={base} tone="none" /></span>
-              </button>}
+          <section className="card plan-card wallet-hero" style={{ marginTop: 16 }} aria-label="淨資產">
+            <svg className="wallet-hero-art" viewBox="0 0 360 150" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M-10 124 Q 95 96, 185 112 T 370 54" fill="none" stroke="var(--accent)" strokeOpacity="0.16" strokeWidth="1.2" />
+              <path d="M-10 138 Q 115 116, 210 128 T 370 78" fill="none" stroke="var(--accent)" strokeOpacity="0.09" strokeWidth="1.2" />
+            </svg>
+            <div className="wallet-hero-grid">
+              <div className="wallet-hero-main">
+                <div className="wallet-hero-label">淨資產（{base}）</div>
+                <div className="hero-num num"><Amount minor={worth.net} currency={base} tone="none" animate /></div>
+                {monthDelta !== null && (
+                  <div className="wallet-delta num">
+                    <span className="muted">較上月底</span>{' '}
+                    {monthDelta.diff === 0 ? (
+                      <span className="muted">持平</span>
+                    ) : (
+                      <span className={monthDelta.diff > 0 ? 'pos' : 'neg'}>
+                        {formatMoney(monthDelta.diff, base, { sign: 'always', decimals: 0 })}
+                        {monthDelta.pct !== null ? `（${monthDelta.pct > 0 ? '+' : ''}${monthDelta.pct.toFixed(1)}%）` : ''}
+                        {monthDelta.diff > 0 ? ' ▲' : ' ▼'}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="wallet-side-stats" aria-label="淨資產組成">
+                <button type="button" className="wallet-side-row" aria-pressed={worthFilter === 'assets'} disabled={sorting}
+                  onClick={() => setWorthFilter((filter) => filter === 'assets' ? null : 'assets')}>
+                  <span className="wallet-side-k">資產</span>
+                  <span className="wallet-side-v num"><Amount minor={worth.assets} currency={base} tone="cf-in" opts={{ decimals: 0 }} /></span>
+                </button>
+                <button type="button" className="wallet-side-row" aria-pressed={worthFilter === 'liabilities'} disabled={sorting}
+                  onClick={() => setWorthFilter((filter) => filter === 'liabilities' ? null : 'liabilities')}>
+                  <span className="wallet-side-k">負債</span>
+                  <span className="wallet-side-v num"><Amount minor={worth.liabilities} currency={base} tone="cf-out" opts={{ decimals: 0 }} /></span>
+                </button>
+                {worth.invest > 0 && <button type="button" className="wallet-side-row" onClick={() => {
+                  const next = new URLSearchParams(params);
+                  next.set('tab', 'invest');
+                  setParams(next, { replace: true });
+                }}>
+                  <span className="wallet-side-k">投資</span>
+                  <span className="wallet-side-v num"><Amount minor={worth.invest} currency={base} tone="none" opts={{ decimals: 0 }} /><Icon name="chevronR" size={12} className="wallet-side-chev" /></span>
+                </button>}
+              </div>
             </div>
-            {worth.missing && <p className="muted" style={{ fontSize: '0.75rem', margin: '8px 0 0' }}>⚠️ 部分外幣帳戶缺少匯率，未計入。連網後會自動更新。</p>}
+            {worth.missing && <p className="muted" style={{ fontSize: '0.75rem', margin: '8px 0 0', position: 'relative', zIndex: 1 }}>⚠️ 部分外幣帳戶缺少匯率，未計入。連網後會自動更新。</p>}
           </section>
 
           {worthFilter && !sorting && <div className="section-title wallet-filter-status" role="status">
@@ -141,10 +213,10 @@ export default function AccountsPage() {
                     renderItem={(a, _i, { handleProps }) => (
                       <div className="row with-icon">
                         <DragHandle handleProps={handleProps} />
-                        <span className="cat-icon" style={{ ['--c' as string]: a.color }} aria-hidden="true"><CatIcon icon={a.icon} /></span>
+                        <AccountIcon account={a} />
                         <div className="row-main">
                           <div className="row-title">{a.name}{a.archived ? '（已封存）' : ''}</div>
-                          <div className="row-sub">{a.currency}{!a.includeInNetWorth ? ' · 不計入淨資產' : ''}{a.type === 'credit' && a.credit ? <CreditSub account={a} /> : null}</div>
+                          <AccountSub account={a} base={base} />
                         </div>
                         <Amount minor={a.balanceMinor} currency={a.currency} tone={a.balanceMinor < 0 ? 'cf-out' : 'none'} className="num" />
                       </div>
@@ -154,10 +226,10 @@ export default function AccountsPage() {
                   <div className="list">
                     {g.items.map((a) => (
                       <button key={a.id} className="row with-icon touch-action-row" onClick={() => navigate(`/accounts/${a.id}`)}>
-                        <span className="cat-icon" style={{ ['--c' as string]: a.color }} aria-hidden="true"><CatIcon icon={a.icon} /></span>
+                        <AccountIcon account={a} />
                         <div className="row-main">
                           <div className="row-title">{a.name}{a.archived ? '（已封存）' : ''}</div>
-                          <div className="row-sub">{a.currency}{!a.includeInNetWorth ? ' · 不計入淨資產' : ''}{a.type === 'credit' && a.credit ? <CreditSub account={a} /> : null}</div>
+                          <AccountSub account={a} base={base} />
                         </div>
                         <Amount minor={a.balanceMinor} currency={a.currency} tone={a.balanceMinor < 0 ? 'cf-out' : 'none'} className="num" />
                         <Icon name="chevronR" className="row-chev" />
@@ -183,12 +255,12 @@ export default function AccountsPage() {
   );
 }
 
-function CreditSub({ account }: { account: Account }) {
+function CreditSub({ account, prefix = false }: { account: Account; prefix?: boolean }) {
   const st = useLiveQuery(() => creditCardStatement(account), [account.id, account.balanceMinor]);
   const reserved = useLiveQuery(() => installmentReserved(account.id), [account.id, account.balanceMinor]);
   if (!st || !account.credit) return null;
   const a = creditAvailability(account.credit.limitMinor, account.balanceMinor, st.unbilledMinor, reserved ?? 0);
-  return <> · 應繳 <Amount minor={Math.max(0, st.statementMinor)} currency={account.currency} tone="none" />（{st.cycle.dueDate.slice(5).replace('-', '/')}）· 可用 <Amount minor={a.availableMinor} currency={account.currency} tone="none" opts={{ compact: true }} /></>;
+  return <>{prefix ? ' · ' : ''}應繳 <Amount minor={Math.max(0, st.statementMinor)} currency={account.currency} tone="none" />（{st.cycle.dueDate.slice(5).replace('-', '/')}）· 可用 <Amount minor={a.availableMinor} currency={account.currency} tone="none" opts={{ compact: true }} /></>;
 }
 
 /** 貸款：每期應繳、應剩本金 vs 實際欠款、剩餘利息、還清日、記錄本期還款、攤還表 */
