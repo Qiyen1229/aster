@@ -27,15 +27,15 @@ describe('階段一設計 Token 收斂', () => {
     expect(css).toContain("-apple-system, 'SF Pro', 'PingFang TC', 'Noto Sans TC', sans-serif");
   });
 
-  it('單一黑金品牌色：淺色 #8a5f14（白字達 AA 5.63:1）、深色 #e5b869（霧面黑曜石 #0b0c0f / #1b1f26）', () => {
+  it('單一黑金品牌色：淺色 #94681a（暖瓷香檳金）、深色 #e5b869（霧面黑曜石 #0b0c0f / #1b1f26）', () => {
     const root = ruleBody(/:root\s*\{([^}]*)\}/);
     const dark = ruleBody(/:root\[data-theme='dark'\]\s*\{([^}]*)\}/);
-    expect(root).toContain('--accent: #8a5f14');
-    expect(root).toContain('--accent-text: #7d560f');
-    expect(root).toContain('--surface-2: #e4e4e9');
-    expect(root).toContain('--surface-3: #d9d9e0');
-    expect(root).toContain('--border: rgba(15, 23, 42, 0.16)');
-    expect(root).toContain('--divider: rgba(15, 23, 42, 0.14)');
+    expect(root).toContain('--accent: #94681a');
+    expect(root).toContain('--accent-text: #7d5510');
+    expect(root).toContain('--surface-2: #efede8');
+    expect(root).toContain('--surface-3: #e5e2da');
+    expect(root).toContain('--border: rgba(20, 22, 28, 0.09)');
+    expect(root).toContain('--divider: rgba(20, 22, 28, 0.07)');
     expect(root).toContain('--on-danger: #ffffff');
     expect(dark).toContain('--bg: #0b0c0f');
     expect(dark).toContain('--surface: #1b1f26');
