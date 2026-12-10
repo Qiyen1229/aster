@@ -121,17 +121,6 @@
 .inbox-block-keyword-input:focus {
   border-color: var(--accent);
 }
-.reports-summary-foot {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  margin-top: 10px; font-size: 0.85rem;
-}
-.reports-max-tx-btn {
-  padding: 0; min-height: 36px; flex: 1; min-width: 0;
-  justify-content: flex-start; text-align: left; gap: 5px;
-}
-.reports-max-tx-label { flex: none; white-space: nowrap; }
-.reports-max-tx-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.reports-summary-count { flex: none; white-space: nowrap; }
 @media (prefers-reduced-motion: no-preference) {
   .inbox-more-menu, .inbox-inline-editor { animation: tx-stagger-in 160ms var(--ease) both; }
 }

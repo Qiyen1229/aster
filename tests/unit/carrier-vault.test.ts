@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/schema';
 import { addTransaction } from '@/db/repo/ledger';
 import { invoicePeriod } from '@/domain/invoice-prize';
-import { listCarrierInvoices, pruneExpiredCarrierInvoices, saveCarrierInvoices, type Invoice } from '@/services/einvoice';
+import { existingInvoiceNos, listCarrierInvoices, pruneExpiredCarrierInvoices, saveCarrierInvoices, type Invoice } from '@/services/einvoice';
 import { checkPeriod, claimPrize } from '@/services/invoicePrize';
 
 function makeInv(overrides: Partial<Invoice> = {}): Invoice {
@@ -129,5 +129,64 @@ describe('載具發票倉儲、對帳與合併對獎', () => {
     expect(prizeTx.type).toBe('income');
     expect(prizeTx.amountMinor).toBe(1000000);
     expect(prizeTx.invoiceNo).toBe('EF11223344');
+  });
+
+  it('existingInvoiceNos 可偵測直接記帳於 transactions（QR 掃描路徑）的發票號碼並忽略已刪除帳目', async () => {
+    await addTransaction({
+      id: 'tx-qr-1',
+      type: 'expense',
+      accountId: 'acc-cash',
+      categoryId: 'exp-food',
+      amountMinor: 15000,
+      currency: 'TWD',
+      date: '2026-12-01',
+      ts: 2000,
+      note: 'QR 掃描',
+      invoiceNo: 'QR11223344',
+      tagIds: [],
+    });
+    await addTransaction({
+      id: 'tx-qr-del',
+      type: 'expense',
+      accountId: 'acc-cash',
+      categoryId: 'exp-food',
+      amountMinor: 9000,
+      currency: 'TWD',
+      date: '2026-12-01',
+      ts: 2001,
+      note: '已刪除',
+      invoiceNo: 'QR99887766',
+      tagIds: [],
+    });
+    await db.transactions.update('tx-qr-del', { deletedAt: 3000 });
+
+    const found = await existingInvoiceNos(['qr-11223344', 'QR99887766', 'QR00000000']);
+    expect(found.has('QR11223344')).toBe(true);
+    expect(found.has('QR99887766')).toBe(false);
+    expect(found.has('QR00000000')).toBe(false);
+  });
+
+  it('listCarrierInvoices 為純唯讀查詢：於記憶體過濾過期列而不主動刪除 IndexedDB 資料', async () => {
+    await db.carrier_invoices.put({
+      number: 'OLD11112222',
+      date: '2025-01-01',
+      amount: 100,
+      sellerId: '12345678',
+      sellerName: '舊店家',
+      status: '開立',
+      items: [],
+      period: '2025-01',
+      claimTo: '2025-07-05',
+      importedAt: 1,
+      updatedAt: 1,
+    });
+
+    const rows = await listCarrierInvoices();
+    expect(rows).toHaveLength(0);
+    expect(await db.carrier_invoices.count()).toBe(1);
+
+    const pruned = await pruneExpiredCarrierInvoices('2026-12-01');
+    expect(pruned).toBe(1);
+    expect(await db.carrier_invoices.count()).toBe(0);
   });
 });

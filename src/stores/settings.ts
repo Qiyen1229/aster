@@ -29,7 +29,7 @@ export const useSettings = create<SettingsState>((set) => ({
   set: (key, value) => {
     set({ [key]: value } as Partial<SettingsState>);
     void saveSetting(key, value);
-    if (key === 'theme' || key === 'themePalette' || key === 'accent' || key === 'upColor' || key === 'cashflowColor' || key === 'travelModeProjectId') applyTheme(useSettings.getState());
+    if (key === 'theme' || key === 'themePalette' || key === 'accent' || key === 'upColor' || key === 'travelModeProjectId') applyTheme(useSettings.getState());
     if (key === 'fontSize') setFontSizePreference(value as Settings['fontSize']);
   },
   setPersonSettleAcc: (personId, accountId) => {
@@ -45,7 +45,7 @@ media?.addEventListener('change', () => applyTheme(useSettings.getState()));
 
 const THEME_CACHE_KEY = 'aster.themeCache';
 
-export function readCachedTheme(): Partial<Pick<Settings, 'theme' | 'accent' | 'upColor' | 'cashflowColor' | 'themePalette' | 'travelModeProjectId'>> | null {
+export function readCachedTheme(): Partial<Pick<Settings, 'theme' | 'accent' | 'upColor' | 'themePalette' | 'travelModeProjectId'>> | null {
   try {
     const raw = localStorage.getItem(THEME_CACHE_KEY);
     return raw ? (JSON.parse(raw) as Partial<Settings>) : null;
@@ -54,7 +54,7 @@ export function readCachedTheme(): Partial<Pick<Settings, 'theme' | 'accent' | '
   }
 }
 
-export function applyTheme(s: Partial<Pick<Settings, 'theme' | 'accent' | 'upColor' | 'cashflowColor' | 'themePalette' | 'travelModeProjectId'>>) {
+export function applyTheme(s: Partial<Pick<Settings, 'theme' | 'accent' | 'upColor' | 'themePalette' | 'travelModeProjectId'>>) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   const dark = s.theme === 'dark' || (s.theme === 'system' && !!media?.matches);
@@ -62,11 +62,6 @@ export function applyTheme(s: Partial<Pick<Settings, 'theme' | 'accent' | 'upCol
   // 收斂為單一黑金品牌色，既有使用者一律對齊 App Icon 暖緞金
   root.dataset.accent = 'gold';
   if (s.upColor !== undefined) root.dataset.updown = s.upColor;
-  if (s.cashflowColor !== undefined) {
-    root.dataset.cashflow = s.cashflowColor;
-  } else if (!root.dataset.cashflow) {
-    root.dataset.cashflow = DEFAULT_SETTINGS.cashflowColor;
-  }
   root.dataset.palette = 'default';
   if (s.travelModeProjectId) {
     root.dataset.mode = 'travel';
@@ -79,7 +74,6 @@ export function applyTheme(s: Partial<Pick<Settings, 'theme' | 'accent' | 'upCol
       themePalette: 'default',
       accent: 'gold',
       upColor: s.upColor ?? DEFAULT_SETTINGS.upColor,
-      cashflowColor: s.cashflowColor ?? DEFAULT_SETTINGS.cashflowColor,
       travelModeProjectId: s.travelModeProjectId ?? null,
     }));
   } catch { /* 忽略 */ }

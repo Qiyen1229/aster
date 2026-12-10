@@ -70,7 +70,7 @@ beforeEach(() => {
 afterEach(() => {
   style.remove();
   metas.forEach((meta) => meta.remove());
-  for (const name of ['data-theme', 'data-palette', 'data-accent', 'data-updown', 'data-cashflow', 'style']) {
+  for (const name of ['data-theme', 'data-palette', 'data-accent', 'data-updown', 'style']) {
     document.documentElement.removeAttribute(name);
   }
   localStorage.removeItem('clure.fontSize');
@@ -256,18 +256,5 @@ describe('系統深淺色事件', () => {
     expectMetaColor(media.matches ? '#111213' : '#f1f2f3');
     expect(settingsRepo.saveSetting).toHaveBeenCalledTimes(1);
     expect(settingsRepo.saveSetting).toHaveBeenCalledWith('theme', 'system');
-  });
-});
-
-describe('獨立收支顏色設定（不影響股票漲跌）', () => {
-  it('切換 cashflowColor 只更新 data-cashflow，不改動 data-updown', () => {
-    useSettings.getState().hydrate({ ...structuredClone(DEFAULT_SETTINGS), upColor: 'red', cashflowColor: 'neutral' });
-    expect(document.documentElement.dataset.updown).toBe('red');
-    expect(document.documentElement.dataset.cashflow).toBe('neutral');
-
-    useSettings.getState().set('cashflowColor', 'green-red');
-    expect(document.documentElement.dataset.cashflow).toBe('green-red');
-    expect(document.documentElement.dataset.updown).toBe('red');
-    expect(settingsRepo.saveSetting).toHaveBeenCalledWith('cashflowColor', 'green-red');
   });
 });

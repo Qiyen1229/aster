@@ -12,7 +12,7 @@ import { useAccounts } from '@/app/hooks';
 import { db } from '@/db/schema';
 import type { CarrierInvoiceRow } from '@/db/types';
 import {
-  importInvoices, invoiceNote, isVoided, listCarrierInvoices, parseEinvoiceCsv, saveCarrierInvoices, scanInvoiceImage, type Invoice, type InvoiceImportResult,
+  existingInvoiceNos, importInvoices, invoiceNote, isVoided, listCarrierInvoices, normInvoiceNo, parseEinvoiceCsv, pruneExpiredCarrierInvoices, saveCarrierInvoices, scanInvoiceImage, type Invoice, type InvoiceImportResult,
 } from '@/services/einvoice';
 import { CARD_NO_RE, carrierServerStatus, syncCarrier } from '@/services/carrier';
 import { suggestAccount, suggestCategory } from '@/services/autocat';
@@ -37,20 +37,21 @@ export default function InvoicePage() {
   const [cardNo, setCardNo] = useState(cfg.cardNo);
   const [code, setCode] = useState(cfg.verifyCode);
   const [lastResult, setLastResult] = useState('');
-  const savedInvoices = useLiveQuery(
-    async () => listCarrierInvoices(),
-    [],
-  ) ?? [];
   const txVer = useLiveQuery(() => db.transactions.count(), []);
   const vaultVer = useLiveQuery(() => db.carrier_invoices.count(), []);
+  const savedInvoices = useLiveQuery(
+    async () => listCarrierInvoices(),
+    [txVer, vaultVer],
+  ) ?? [];
   const payable = accounts.filter((a) => a.type !== 'loan' && a.type !== 'brokerage');
   const defaultAcc = payable.find((a) => a.id === cfg.defaultAccountId) ?? payable.find((a) => !a.isLiability) ?? payable[0];
   const snack = (text: string, duration?: number) => useUI.getState().showSnack({ text, duration });
   const update = (patch: Partial<typeof cfg>) => set('einvoice', { ...cfg, ...patch });
 
-  useEffect(() => { void carrierServerStatus().then(setServer); }, []);
-  void txVer;
-  void vaultVer;
+  useEffect(() => {
+    void carrierServerStatus().then(setServer);
+    void pruneExpiredCarrierInvoices();
+  }, []);
 
   const cardValid = CARD_NO_RE.test(cardNo);
   const saveCarrier = () => {
@@ -79,7 +80,8 @@ export default function InvoicePage() {
         snack(raw?.startsWith('**') ? '讀到的是右側 QR Code，請拍左側（或兩個一起入鏡）' : '找不到發票 QR Code，請拍清楚一點、避免反光');
         return;
       }
-      if (existingRowCheck(invoice.number)) {
+      const booked = await existingInvoiceNos([invoice.number]);
+      if (booked.has(normInvoiceNo(invoice.number)) || existingRowCheck(invoice.number)) {
         if (!await ask(`發票 ${invoice.number} 已經記過帳，仍要再記一筆？`)) return;
       }
       const note = invoiceNote(invoice);
@@ -93,7 +95,10 @@ export default function InvoicePage() {
     } finally { setBusy(''); }
   };
 
-  const existingRowCheck = (no: string) => savedInvoices.some((x) => x.number === no && !!x.matchedTxId);
+  const existingRowCheck = (no: string) => {
+    const norm = normInvoiceNo(no);
+    return savedInvoices.some((x) => normInvoiceNo(x.number) === norm && !!x.matchedTxId);
+  };
 
   const onCsv = async (f: File) => {
     setBusy('csv');

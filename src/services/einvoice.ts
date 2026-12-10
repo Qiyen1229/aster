@@ -478,11 +478,11 @@ export async function saveCarrierInvoices(list: Invoice[]): Promise<CarrierSaveR
   return res;
 }
 
-/** 取得目前有效的載具發票清單（自動清理過期並同步最新對帳狀態） */
+/** 取得目前有效的載具發票清單（唯讀查詢：於記憶體過濾過期發票，並同步最新對帳狀態） */
 export async function listCarrierInvoices(): Promise<CarrierInvoiceRow[]> {
   const { db } = await import('@/db/schema');
-  await pruneExpiredCarrierInvoices();
-  const rows = await db.carrier_invoices.toArray();
+  const today = todayKey();
+  const rows = (await db.carrier_invoices.toArray()).filter((r) => !r.claimTo || r.claimTo >= today);
   if (!rows.length) return [];
 
   const nos = rows.map((r) => r.number);

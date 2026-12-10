@@ -73,7 +73,7 @@ function useAnimatedInt(target: number, duration = 420): { value: number; dir: '
 export function Amount({ minor, currency, tone, animate, opts, className = '' }: {
   minor: number;
   currency: string;
-  /** auto：正數 pos、負數 neg；cf-net：結餘正負（隨 cashflowColor）；none：不上色 */
+  /** auto：正數 pos、負數 neg；cf-net：結餘正負（隨 upColor）；none：不上色 */
   tone?: 'auto' | 'pos' | 'neg' | 'cf-in' | 'cf-out' | 'cf-net' | 'none';
   animate?: boolean;
   opts?: FormatOptions;
