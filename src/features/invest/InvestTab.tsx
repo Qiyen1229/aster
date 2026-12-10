@@ -129,7 +129,7 @@ export default function InvestTab() {
           const st = marketState(m as 'TWSE');
           return <span key={m} className="chip" style={{ ['--c' as string]: st === 'open' ? 'var(--success)' : 'var(--text-3)' }}>{m === 'TWSE' ? '台股' : m === 'US' ? '美股' : '港股'} {MARKET_STATE_LABEL[st]}</span>;
         })}
-        <span className="muted" style={{ fontSize: '0.75rem', flex: 1 }}>{pf.lastUpdated ? `更新於 ${new Date(pf.lastUpdated).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}` : '尚未更新'}</span>
+        <span className="muted" style={{ fontSize: '0.75rem', flex: 1 }}>{pf.lastUpdated ? `更新於 ${new Date(pf.lastUpdated).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}` : '尚未更新'}</span>
         <button className="icon-btn" aria-label="重新整理報價" onClick={() => void refresh()} disabled={busy}><Icon name="repeat" className={busy ? 'spin' : ''} /></button>
       </div>
 
@@ -246,7 +246,7 @@ export default function InvestTab() {
           )}
         </>
       )}
-      {pf.lastUpdated ? <p className="disclaimer">資料更新時間：{new Date(pf.lastUpdated).toLocaleString('zh-TW')}</p> : null}
+      {pf.lastUpdated ? <p className="disclaimer">資料更新時間：{new Date(pf.lastUpdated).toLocaleString('zh-TW', { hourCycle: 'h23' })}</p> : null}
       <TradeSheet open={adding} onClose={() => setAdding(false)} />
     </PullToRefresh>
   );

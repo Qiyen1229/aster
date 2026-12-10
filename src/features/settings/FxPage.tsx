@@ -42,7 +42,7 @@ export default function FxPage() {
           finally { setBusy(false); }
         }}><Icon name="repeat" className={busy ? 'spin' : ''} /></button>
       </header>
-      <p className="muted" style={{ fontSize: '0.85rem' }}>主幣別 {base}。{data?.at ? `上次自動更新：${new Date(data.at).toLocaleString('zh-TW')}` : '尚未更新'}。手動設定的匯率不會被自動更新覆蓋。</p>
+      <p className="muted" style={{ fontSize: '0.85rem' }}>主幣別 {base}。{data?.at ? `上次自動更新：${new Date(data.at).toLocaleString('zh-TW', { hourCycle: 'h23' })}` : '尚未更新'}。手動設定的匯率不會被自動更新覆蓋。</p>
       <div className="list">
         {list.map((c) => {
           const direct = data?.map.get(`${c}>${base}`);

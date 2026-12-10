@@ -41,7 +41,7 @@ async function copyText(value: string, label: string) {
 function formatLocalTime(raw: string): string {
   const normalized = /[Zz]|[+-]\d{2}:?\d{2}$/.test(raw) ? raw : `${raw}Z`;
   const d = new Date(normalized);
-  return Number.isNaN(d.getTime()) ? raw : d.toLocaleString('zh-TW');
+  return Number.isNaN(d.getTime()) ? raw : d.toLocaleString('zh-TW', { hourCycle: 'h23' });
 }
 
 function initialStepFor(b: EmailForwardBinding | null): 1 | 2 | 3 | 4 {

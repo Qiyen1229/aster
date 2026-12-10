@@ -40,7 +40,7 @@ export function InsightsResults() {
     <div style={{ marginTop: 8 }}>
       {snap === undefined ? <SkeletonRows /> : (
         <>
-          {snap && <p className="muted" style={{ fontSize: '0.8rem', margin: '0 4px 8px' }}>目前的偵測結果（上次偵測 {new Date(snap.at).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）</p>}
+          {snap && <p className="muted" style={{ fontSize: '0.8rem', margin: '0 4px 8px' }}>目前的偵測結果（上次偵測 {new Date(snap.at).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}）</p>}
           {cfg.budgetWarn && (
             <>
               <div className="section-title">預算預警</div>

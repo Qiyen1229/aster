@@ -64,7 +64,7 @@ export default function PrintReport() {
         )}
       </div>
       <h1>Aster 記帳報表</h1>
-      <p className="muted">{range.start} ～ {range.end}・主幣別 {base}・{accLabel}・{curLabel}・產生於 {new Date().toLocaleString('zh-TW')}</p>
+      <p className="muted">{range.start} ～ {range.end}・主幣別 {base}・{accLabel}・{curLabel}・產生於 {new Date().toLocaleString('zh-TW', { hourCycle: 'h23' })}</p>
       <table className="print-table">
         <tbody>
           <tr><th>總收入</th><td>{f(a.income)}</td><th>總支出</th><td>{f(a.expense)}</td></tr>

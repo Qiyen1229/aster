@@ -1366,7 +1366,7 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
                         </span>
                       )}
                       <span className="muted" style={{ fontSize: '0.75rem' }}>
-                        建立 {new Date(editMeta.createdAt).toLocaleString('zh-TW')} · 最後修改 {new Date(editMeta.updatedAt).toLocaleString('zh-TW')}
+                        建立 {new Date(editMeta.createdAt).toLocaleString('zh-TW', { hourCycle: 'h23' })} · 最後修改 {new Date(editMeta.updatedAt).toLocaleString('zh-TW', { hourCycle: 'h23' })}
                       </span>
                     </div>
                   )}

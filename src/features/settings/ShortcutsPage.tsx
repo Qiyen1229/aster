@@ -374,7 +374,7 @@ export default function ShortcutsPage() {
             <div key={t.id} className="row">
               <span className="row-main">
                 <span className="row-title">{link?.id === t.id && t.name === 'iPhone 捷徑' ? deviceLabel() : t.name} <span className="faint num">••••{t.hint}</span></span>
-                <span className="row-sub">{t.last_used_at ? `已傳送 ${t.use_count || 1} 次資料，上次：${new Date(`${t.last_used_at}Z`).toLocaleString('zh-TW')}` : '還沒有送過資料'}</span>
+                <span className="row-sub">{t.last_used_at ? `已傳送 ${t.use_count || 1} 次資料，上次：${new Date(`${t.last_used_at}Z`).toLocaleString('zh-TW', { hourCycle: 'h23' })}` : '還沒有送過資料'}</span>
               </span>
               <button className="pill" style={{ color: 'var(--danger)' }} onClick={async () => {
                 if (!await ask(`撤銷「${t.name}」？使用這組權杖的捷徑將無法再送出。`)) return;

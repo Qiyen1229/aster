@@ -399,7 +399,7 @@ export default function ReportsPage() {
               </button>
               <div className="stat"><div className="k">儲蓄率</div><div className="v num">{a.savingRate === null ? '—' : `${a.savingRate.toFixed(1)}%`}</div></div>
               <div className="stat"><div className="k">收支比</div><div className="v num">{a.ratio === null ? '—' : `${a.ratio.toFixed(0)}%`}</div></div>
-              <div className="stat"><div className="k">{today < range.end && today >= range.start ? `日均（截至今日 ${a.days}天）` : `日均（${a.days}天）`}</div><div className="v num"><Amount minor={a.dailyAvg} currency={base} tone="none" opts={{ decimals: 0 }} /></div></div>
+              <div className="stat"><div className="k">日均花費</div><div className="v num"><Amount minor={a.dailyAvg} currency={base} tone="none" opts={{ decimals: 0 }} /></div></div>
             </div>
             <div className="reports-summary-foot muted">
               {a.maxTx && (

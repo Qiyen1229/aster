@@ -570,7 +570,7 @@ export function ChatPanel({ onLeave, autoFocus }: { onLeave?: () => void; autoFo
             <div key={h.id} className="row" style={{ gap: 8 }}>
               <span className="row-main">
                 <span className="row-title" style={{ whiteSpace: 'normal' }}>{h.summary}</span>
-                <span className="row-sub" style={{ display: 'block', whiteSpace: 'normal' }}>{new Date(h.at).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}　{h.titles.join('；')}</span>
+                <span className="row-sub" style={{ display: 'block', whiteSpace: 'normal' }}>{new Date(h.at).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}　{h.titles.join('；')}</span>
               </span>
               {h.undoneAt ? <span className="muted">已還原</span> : <button className="btn small tinted" onClick={() => void undoHistory(h.id)}>還原</button>}
             </div>

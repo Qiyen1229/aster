@@ -41,7 +41,7 @@ export const ACTION_LABEL: Record<string, string> = {
 export function fmtTime(s: string | null | undefined): string {
   if (!s) return '—';
   const d = new Date(s.endsWith('Z') || s.includes('+') ? s : `${s}Z`);
-  return d.toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 }
 
 function fmtBytes(n: number): string {

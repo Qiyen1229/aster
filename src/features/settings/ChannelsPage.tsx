@@ -22,7 +22,7 @@ import { ChannelBrandIcon } from './ChannelBrandIcon';
 import { NotifTabs } from './NotifTabs';
 
 const snack = (text: string, duration?: number) => useUI.getState().showSnack({ text, duration });
-const when = (iso: string | null) => (iso ? new Date(iso.endsWith('Z') ? iso : `${iso}Z`).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+const when = (iso: string | null) => (iso ? new Date(iso.endsWith('Z') ? iso : `${iso}Z`).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '');
 
 export default function ChannelsPage() {
   const navigate = useNavigate();

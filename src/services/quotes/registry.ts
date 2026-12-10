@@ -164,7 +164,7 @@ export async function diagnoseSources(): Promise<SourceCheck[]> {
       const q = (await p.quote([ref]))[0];
       const ms = Date.now() - t0;
       if (!q) out.push({ id: p.id, label: p.label, ok: false, ms, detail: `連線成功但沒有 ${ref.symbol} 的報價` });
-      else out.push({ id: p.id, label: p.label, ok: true, ms, detail: `${ref.symbol} ${q.priceDec}（昨收 ${q.prevCloseDec}）・資料時間 ${new Date(q.marketTime).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })}` });
+      else out.push({ id: p.id, label: p.label, ok: true, ms, detail: `${ref.symbol} ${q.priceDec}（昨收 ${q.prevCloseDec}）・資料時間 ${new Date(q.marketTime).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })}` });
     } catch (e) {
       out.push({ id: p.id, label: p.label, ok: false, ms: Date.now() - t0, detail: (e as Error).message });
     }

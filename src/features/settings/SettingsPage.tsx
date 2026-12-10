@@ -94,7 +94,7 @@ function EncryptionSheet({ open, onClose }: { open: boolean; onClose: () => void
 /** 跨裝置同步狀態：最後同步時間、待上傳筆數、立即同步 */
 function SyncRow() {
   const { phase, lastSyncAt, pending, error, oversizedItems } = useSync();
-  const when = lastSyncAt ? new Date(lastSyncAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '';
+  const when = lastSyncAt ? new Date(lastSyncAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '';
   const oversizedText = oversizedItems?.length ? ` · ${oversizedItems.length} 筆過大待重試` : '';
   const sub = phase === 'error' ? error : `${SYNC_TEXT[phase]}${phase === 'idle' && when ? `（${when}）` : ''}${pending > 0 && phase !== 'syncing' ? ` · ${pending} 筆待上傳` : ''}${oversizedText}`;
   return (
@@ -303,7 +303,7 @@ function PrefsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
         </div>
         <div className="field"><span className="label" style={{ flex: 1 }}>千分位逗號</span><Switch checked={s.thousands} onChange={(v) => s.set('thousands', v)} label="千分位" /></div>
         <Row icon="globe" label="幣別與即時匯率" onClick={() => navTo('/settings/fx')}
-          sub={fxAt ? `上次更新 ${new Date(fxAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : undefined} />
+          sub={fxAt ? `上次更新 ${new Date(fxAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}` : undefined} />
       </div>
     </Sheet>
   );

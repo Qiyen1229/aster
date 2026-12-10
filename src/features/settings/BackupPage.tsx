@@ -53,7 +53,7 @@ export default function BackupPage() {
       </header>
 
       <div className="card glass">
-        <div>💾 上次備份：<b>{info?.last ? new Date(info.last).toLocaleString('zh-TW') : '從未備份'}</b></div>
+        <div>💾 上次備份：<b>{info?.last ? new Date(info.last).toLocaleString('zh-TW', { hourCycle: 'h23' }) : '從未備份'}</b></div>
         <div className="muted" style={{ fontSize: '0.85rem' }}>{info?.txs ?? 0} 筆帳目、{info?.photos ?? 0} 張照片。帳目會自動同步到你的伺服器；收據照片只存在這台裝置，仍建議定期備份。</div>
       </div>
 
@@ -120,7 +120,7 @@ export default function BackupPage() {
         <div className="card">
           <div className="row-title">備份檔案檢查通過（尚未實際還原）</div>
           <div className="row-sub" style={{ whiteSpace: 'normal', marginTop: 4 }}>
-            版本 {verified.version || '未知'}{verified.encrypted ? ' · 已加密' : ''} · 匯出時間 {verified.exportedAt ? new Date(verified.exportedAt).toLocaleString('zh-TW') : '未知'}
+            版本 {verified.version || '未知'}{verified.encrypted ? ' · 已加密' : ''} · 匯出時間 {verified.exportedAt ? new Date(verified.exportedAt).toLocaleString('zh-TW', { hourCycle: 'h23' }) : '未知'}
           </div>
           <div className="row-sub" style={{ whiteSpace: 'normal', marginTop: 4 }}>
             帳目 {verified.counts.transactions} 筆 · 帳戶 {verified.counts.accounts} 個 · 分類 {verified.counts.categories} 個 · 規則 {verified.counts.rules} 條 · 照片 {verified.counts.attachments} 張（共 {verified.totalRows} 筆）

@@ -35,7 +35,7 @@ export default function AiSentPage() {
                 <button style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 8, textAlign: 'left' }} onClick={() => setOpen(open === i ? null : i)} aria-expanded={open === i}>
                   <span className="row-main">
                     <span className="row-title">{AI_FEATURE_LABEL[r.path] ?? r.path}</span>
-                    <span className="row-sub" style={{ display: 'block' }}>{new Date(r.at).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}・{(r.bytes / 1024).toFixed(1)} KB</span>
+                    <span className="row-sub" style={{ display: 'block' }}>{new Date(r.at).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })}・{(r.bytes / 1024).toFixed(1)} KB</span>
                   </span>
                   <Icon name={open === i ? 'up' : 'chevronD'} size={16} />
                 </button>

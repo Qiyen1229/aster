@@ -10,7 +10,7 @@ import { useSettings } from '@/stores/settings';
 import { SwitchField } from '@/ui/form';
 import { Icon } from '@/ui/Icon';
 
-const resetText = (iso: string) => new Date(iso + 'Z').toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+const resetText = (iso: string) => new Date(iso + 'Z').toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 function Bar({ label, w }: { label: string; w: AiQuotaWindow }) {
   const pct = w.limit ? Math.min(100, Math.round((w.used / w.limit) * 100)) : 0;
