@@ -59,12 +59,23 @@ export function EChart({ option, height = 240, onClick, ariaLabel }: {
   clickRef.current = onClick;
 
   useEffect(() => {
-    if (!el.current) return;
-    const c = echarts.init(el.current, undefined, { renderer: 'canvas' });
+    const node = el.current;
+    if (!node) return;
+    const c = echarts.init(node, undefined, { renderer: 'canvas' });
     chart.current = c;
     c.on('click', (p: any) => clickRef.current?.(p));
-    const ro = new ResizeObserver(() => c.resize());
-    ro.observe(el.current);
+    let lastW = node.clientWidth;
+    let lastH = node.clientHeight;
+    const ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      const w = rect ? Math.round(rect.width) : node.clientWidth;
+      const h = rect ? Math.round(rect.height) : node.clientHeight;
+      if (w === lastW && h === lastH) return;
+      lastW = w;
+      lastH = h;
+      c.resize();
+    });
+    ro.observe(node);
     return () => { ro.disconnect(); c.dispose(); chart.current = null; };
   }, []);
 

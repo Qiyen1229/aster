@@ -253,7 +253,8 @@ img { display: block; max-width: 100%; }
 .settings-danger-fold {
   border-top: 0.5px solid var(--sep);
 }
-.settings-danger-fold > summary {
+.settings-danger-fold > summary,
+.settings-danger-fold > .disclosure-summary {
   list-style: none;
   cursor: pointer;
   padding: 12px 16px;
@@ -262,6 +263,9 @@ img { display: block; max-width: 100%; }
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+.settings-danger-fold > .collapse > .collapse-inner > .disclosure-body {
+  padding-top: 0;
 }
 .settings-danger-fold > summary::-webkit-details-marker { display: none; }
 .settings-danger-fold > summary::after { content: '展開'; font-size: var(--fs-caption); }
@@ -2529,7 +2533,8 @@ html.voice-holding .sheet, html.voice-holding .sheet-backdrop { pointer-events: 
 .set-profile { display: flex; align-items: center; gap: 14px; padding: 4px 16px 14px; }
 .set-profile .row-title { font-size: 1.1rem; font-weight: 600; }
 .set-details { padding: 10px 16px 12px; border-top: 0.5px solid var(--sep); }
-.set-details summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; color: var(--text-2); font-size: 0.9rem; }
+.set-details summary,
+.set-details > .disclosure-summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; color: var(--text-2); font-size: 0.9rem; }
 .set-details p { margin: 6px 0 0; font-size: 0.82rem; line-height: 1.55; color: var(--text-2); }
 
 /* ---------- 帳戶 Lucide 圖示選取器 ---------- */
