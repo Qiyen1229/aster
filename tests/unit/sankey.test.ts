@@ -92,6 +92,8 @@ describe('資金流向桑基圖資料', () => {
   });
   it('沒有任何收支時標記為空', () => {
     expect(buildSankey([], cats, accounts, opts).empty).toBe(true);
-    expect(buildSankey([tx('expense', 'exp-food-lunch', 500)], cats, accounts, opts).empty).toBe(false); // 只有支出：整段由「動用存款」補上
+    const deficitModel = buildSankey([tx('expense', 'exp-food-lunch', 500)], cats, accounts, opts);
+    expect(deficitModel.empty).toBe(false); // 只有支出：整段由「動用存款」補上
+    expect(deficitModel.nodes.find((n) => n.id === 'pool')?.label).toBe('可用資金');
   });
 });

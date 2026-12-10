@@ -97,7 +97,7 @@ export function buildSankey(txs: Iterable<Transaction>, cats: Map<string, Catego
   if (deficit > 0) { node('deficit', '動用存款', 0, COLOR.deficit); link('deficit', 'pool', deficit); }
   const poolTotal = income + deficit;
   if (poolTotal === 0) return { nodes: [], links: [], income, expense, investing, debtOut, saving, deficit, empty: true };
-  node('pool', '總收入', 1, COLOR.pool);
+  node('pool', deficit > 0 ? '可用資金' : '總收入', 1, COLOR.pool);
 
   const GROUPS: { key: keyof typeof out; id: string; label: string; color: string }[] = [
     { key: 'essential', id: 'g:essential', label: '必要支出', color: COLOR.essential },

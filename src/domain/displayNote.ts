@@ -6,7 +6,7 @@ export interface DisplayNote {
 const BOILERPLATE_TAIL_RE = /(?:請款後計入持卡人信用卡帳單|本行網路銀行之|若非本人交易|如非本人消費|提醒您留意帳務|謹慎理財信用無價)[\s\S]*$/;
 const NOTICE_TAG_RE = /^【[^】]{1,18}(?:通知|提醒|訊息)】\s*/;
 const NOTICE_PREFIX_RE = /^(?:🔔\s*|(?:信用卡)?(?:消費|刷卡|交易|扣款|轉帳)(?:通知|明細)[：:\s]*)+/;
-const REWARD_SPLIT_RE = /\s*[：:]\s*回饋[：:]\s*|\s+回饋[：:]\s*|\s*[｜|]\s*/;
+const REWARD_SPLIT_RE = /\s*[：:]\s*回饋[：:]\s*|\s+回饋[：:]\s*|\s*[｜|]\s*|\s*[·・]\s*(?=\d{4}[/-]\d{1,2}[/-]\d{1,2}\b)/;
 const EDGE_PUNCT_RE = /^[：:·\-—/\s🔔]+|[：:·\-—/\s🔔]+$/g;
 
 function unwrapOuterParens(text: string): string {

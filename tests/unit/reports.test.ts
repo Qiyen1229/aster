@@ -56,4 +56,19 @@ describe('報表分析', () => {
     expect(pctChange(120, 100)).toBe(20);
     expect(pctChange(5, 0)).toBeNull();
   });
+  it('topNotes 透過 cleanDisplayNote 合併自動記帳明細與純品項，並回傳分母天數 days', () => {
+    const r = analyze(
+      [
+        tx('expense', 'exp-food', 17800, '2026-12-05', 12, { note: '牛肉麵' }),
+        tx('expense', 'exp-food', 17800, '2026-12-06', 12, { note: '牛肉麵 · 2026/12/05 17:58簽帳金融卡 · 中國信託' }),
+      ],
+      cats,
+      { start: '2026-12-01', end: '2026-12-31' },
+      'expense',
+      '2026-12-10',
+    );
+    expect(r.days).toBe(10);
+    expect(r.dailyAvg).toBe(3560);
+    expect(r.topNotes).toEqual([{ note: '牛肉麵', amount: 35600, count: 2 }]);
+  });
 });

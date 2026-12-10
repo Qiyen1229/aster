@@ -4,6 +4,7 @@
  */
 import type { Category, Transaction } from '@/db/types';
 import { countsInStats, isRefundOffset, statAmount } from './ledger';
+import { cleanDisplayNote } from './displayNote';
 import { eachDay, type Range } from './period';
 
 export interface Analysis {
@@ -11,6 +12,7 @@ export interface Analysis {
   income: number;
   net: number;
   count: number;
+  days: number;
   savingRate: number | null; // %
   ratio: number | null; // 支出 ÷ 收入 %
   dailyAvg: number;
@@ -74,7 +76,7 @@ export function analyze(txs: Transaction[], cats: Map<string, Category>, range: 
         weekdayCount[wd]++;
         hourCount[dt.getHours()]++;
         if (!maxTx || v > statAmount(maxTx)) maxTx = t;
-        const key = t.note.trim() || c?.name || '';
+        const key = cleanDisplayNote(t.note, c?.name ?? '').title.trim() || c?.name || '';
         if (key) {
           const n = notes.get(key) ?? { amount: 0, count: 0 };
           n.amount += v; n.count++;
@@ -88,7 +90,7 @@ export function analyze(txs: Transaction[], cats: Map<string, Category>, range: 
   // 「最常」＝次數最多；次數相同時看金額
   const argmaxBy = (counts: number[], amounts: number[]) => counts.reduce((best, v, i) => (v > counts[best] || (v === counts[best] && amounts[i] > amounts[best]) ? i : best), 0);
   return {
-    expense, income, net: income - expense, count,
+    expense, income, net: income - expense, count, days: Math.max(1, days),
     savingRate: income > 0 ? ((income - expense) / income) * 100 : null,
     ratio: income > 0 ? (expense / income) * 100 : null,
     dailyAvg: Math.round(expense / Math.max(1, days)),

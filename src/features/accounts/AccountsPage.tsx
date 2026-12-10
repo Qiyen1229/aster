@@ -144,7 +144,14 @@ export default function AccountsPage() {
         <Suspense fallback={<SkeletonRows n={4} />}><InvestTab /></Suspense>
       ) : (
         <>
-          <section className="card plan-card wallet-hero" style={{ marginTop: 16 }} aria-label="淨資產">
+          <section
+            className="card plan-card wallet-hero"
+            style={{ marginTop: 16, cursor: worthFilter ? 'pointer' : undefined }}
+            aria-label="淨資產"
+            onClick={(e) => {
+              if (worthFilter && !(e.target as HTMLElement).closest('button')) setWorthFilter(null);
+            }}
+          >
             <svg className="wallet-hero-art" viewBox="0 0 360 150" preserveAspectRatio="none" aria-hidden="true">
               <path d="M-10 124 Q 95 96, 185 112 T 370 54" fill="none" stroke="var(--accent)" strokeOpacity="0.16" strokeWidth="1.2" />
               <path d="M-10 138 Q 115 116, 210 128 T 370 78" fill="none" stroke="var(--accent)" strokeOpacity="0.09" strokeWidth="1.2" />
