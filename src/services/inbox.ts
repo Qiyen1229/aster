@@ -15,6 +15,7 @@ import { detectCurrency } from '@/domain/nlp-amount';
 import { findDuplicate, normalizeShopWithAliases, type DupCandidate, type FindDupOptions } from '@/domain/dedupe';
 import { normalizeMerchantAlias } from '@/domain/merchantAlias';
 import { formatMoney, toMinor } from '@/domain/money';
+import { cleanDisplayNote } from '@/domain/displayNote';
 import { addDays, toDateKey, todayKey } from '@/domain/period';
 import { detectTemplateDrift, isFutureScheduledIncome, isNonCompletedRefund, parseSourceTemplate, SOURCE_TEMPLATES, TEMPLATE_VERSION, type ParsedSourceTx, type SourceId, type TemplateParseRecord } from '@/domain/sourceTemplates';
 import { db } from '@/db/schema';
@@ -750,11 +751,18 @@ export async function markDuplicates(entries: InboxEntry[], today = todayKey()):
         }
       }
       if (bestOther) {
+        const otherDraft = bestOther.drafts[0];
+        const otherTitle = cleanDisplayNote(
+          bestOther.item.merchant || otherDraft?.note || '',
+          SOURCE_LABEL[effectiveChannelSource(bestOther.item)]?.label ?? '另一則',
+        ).title;
+        const otherCur = otherDraft?.currency ?? useSettings.getState().baseCurrency;
+        const otherAmt = otherDraft ? ` ${formatMoney(toMinor(otherDraft.amount, otherCur), otherCur, { decimals: 0 })}` : '';
         e.dup = {
           level: 'strong',
           from: 'inbox',
           inboxId: bestOther.item.id,
-          label: `${SOURCE_LABEL[effectiveChannelSource(bestOther.item)]?.label ?? '另一則'} 那筆（相隔 ${Math.round(bestOtherDiff / 1000)} 秒）`,
+          label: `${otherTitle}${otherAmt} 那筆（相隔 ${Math.round(bestOtherDiff / 1000)} 秒）`,
         };
       }
     }

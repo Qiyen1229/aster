@@ -44,6 +44,7 @@ import { InboxHistoryPanel } from './InboxHistoryPanel';
 
 const snack = (text: string, duration?: number) => useUI.getState().showSnack({ text, duration });
 const noticeClock = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+const itemHmClock = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const expiryClock = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 type DraftChanges = Pick<Partial<ResolvedDraft>, 'categoryId' | 'accountId'>;
 interface InboxEdits { patches: Map<number, DraftChanges>; parsed?: ResolvedDraft[] }
@@ -85,6 +86,7 @@ export default function InboxPage() {
   const tab = params.get('tab') === 'history' ? 'history' : 'pending';
   const setTab = (next: 'pending' | 'history') => setParams(next === 'history' ? { tab: next } : {}, { replace: true });
   const [expandedIds, setExpandedIds] = useState<Set<number>>(() => new Set());
+  const [foldedOpenIds, setFoldedOpenIds] = useState<Set<number>>(() => new Set());
   const [separateIds, setSeparateIds] = useState<Set<number>>(() => new Set());
   const [pairAccounts, setPairAccounts] = useState<Record<number, string>>({});
   const [moreId, setMoreId] = useState<number | null>(null);
@@ -111,8 +113,13 @@ export default function InboxPage() {
     .filter((a) => !a.archived && !a.deletedAt && a.type !== 'loan' && a.type !== 'brokerage')
     .map((a) => ({ value: a.id, label: a.name }));
 
-  const toggleExpand = (id: number) => {
-    setExpandedIds((prev) => {
+  const formatItemDateTime = (item: InboxEntry['item'], fallbackDate: string) => {
+    const stamp = itemEventMs(item);
+    const d = shortDate(fallbackDate, today);
+    return stamp === undefined ? d : `${d} ${itemHmClock.format(stamp)}`;
+  };
+  const toggleFolded = (id: number) => {
+    setFoldedOpenIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -141,12 +148,21 @@ export default function InboxPage() {
   }, []);
   const expiringCount = entries?.filter(({ item }) => inboxExpiresSoon(now, inboxExpiresAt(item))).length ?? 0;
   const expiredCount = pendingSnapshot?.expiredCount ?? 0;
+  const toggleExpand = (id: number) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
   const expiryLabel = (item: InboxEntry['item']) => {
     const expiry = inboxExpiresAt(item);
     if (expiry === undefined) return null;
     const pastDue = expiry < now;
-    return <> · <time className={pastDue || inboxExpiresSoon(now, expiry) ? 'inbox-expiry-soon' : undefined} dateTime={new Date(expiry).toISOString()}>
-      {pastDue ? '已到期' : '到期'} {expiryClock.format(expiry)}
+    if (!pastDue && !inboxExpiresSoon(now, expiry)) return null;
+    return <> · <time className="inbox-expiry-soon" dateTime={new Date(expiry).toISOString()}>
+      {pastDue ? '即將自動清除' : `${expiryClock.format(expiry)} 後自動清除`}
     </time></>;
   };
 
@@ -248,12 +264,26 @@ export default function InboxPage() {
     pairedIds.add(pair.second.item.id);
   }
 
+  const foldedByHost = new Map<number, InboxEntry[]>();
+  const foldedChildIds = new Set<number>();
+  for (const e of entries ?? []) {
+    if (e.drafts.length !== 0 || e.item.merge_with_id || separateIds.has(e.item.id)) continue;
+    if (e.dup?.level !== 'strong' || e.dup.from !== 'inbox' || !e.dup.inboxId) continue;
+    const host = entriesById.get(e.dup.inboxId);
+    if (!host || host.drafts.length === 0 || pairedIds.has(host.item.id)) continue;
+    const list = foldedByHost.get(host.item.id) ?? [];
+    list.push(e);
+    foldedByHost.set(host.item.id, list);
+    foldedChildIds.add(e.item.id);
+  }
+
   // 批次入帳只包含可直接確認的通知。
   const isAttentionEntry = (e: InboxEntry) =>
     Boolean(e.review || e.ambiguous || e.dup || !e.drafts.length || e.matchedDebts?.length || e.matchedRefunds?.length
       || pairedIds.has(e.item.id) || e.item.merge_with_id || separateIds.has(e.item.id)
       || bookedIds.has(e.item.id) || needsInboxAccountConfirmation(e.drafts, defaultAccountId));
   const attentionEntries = entries?.filter(isAttentionEntry) ?? [];
+  const visibleAttentionEntries = attentionEntries.filter((e) => !foldedChildIds.has(e.item.id) && (!pairedIds.has(e.item.id) || pairs.has(e.item.id)));
   const ready = entries?.filter((e) => !isAttentionEntry(e)) ?? [];
 
   const book = async (list: InboxEntry[]) => {
@@ -297,6 +327,10 @@ export default function InboxPage() {
         }
       });
       const r = await confirmInboxEntry(e, { editedFields });
+      const folded = foldedByHost.get(e.item.id);
+      if (folded?.length && r.count > 0) {
+        await ackInbox(folded.map((x) => x.item.id)).catch(() => undefined);
+      }
       focusAfterHandling.current = true;
       snackUndo(`已記下 ${r.count} 筆${r.alreadyBooked ? `，${r.alreadyBooked} 則先前已入帳` : ''}${r.skipped ? `，${r.skipped} 則入帳失敗，保留待確認` : ''}${r.ackPending ? `，${r.ackPending} 則已儲存但尚待清除通知` : ''}`, async () => {
         if (r.txIds.length) await deleteTransactions(r.txIds);
@@ -482,7 +516,7 @@ export default function InboxPage() {
           <div className="inbox-row-top">
             <button type="button" className="inbox-row-main inbox-row-trigger touch-action-row" data-notice-id={e.item.id} aria-expanded={isExpanded} aria-controls={detailsId} onClick={() => toggleExpand(e.item.id)}>
               <span className="inbox-row-title">{cleanDisplayNote(chosen.note, '可能是同一筆交易').title}</span>
-              <span className="inbox-row-meta">{reserved ? '已登記合併' : '疑似同一筆交易'} · {accMap.get(accountId)?.name ?? '未選帳戶'} · <span className="inbox-detail-link">{isExpanded ? '收合判斷細節' : '判斷細節'}</span></span>
+              <span className="inbox-row-meta">{reserved ? '已登記合併' : '疑似同一筆交易'} · {accMap.get(accountId)?.name ?? '未選帳戶'} · <span className="inbox-detail-link">{isExpanded ? '收合判斷細節 ▴' : '判斷細節 ▾'}</span></span>
             </button>
             <span className={`num inbox-row-amt ${chosen.kind === 'income' ? 'cf-in' : 'cf-out'}`}>{inboxMoney(toMinor(chosen.amount, currency), currency)}</span>
           </div>
@@ -529,7 +563,7 @@ export default function InboxPage() {
         </div>
       );
     }
-    if (pairedIds.has(e.item.id)) return null;
+    if (pairedIds.has(e.item.id) || foldedChildIds.has(e.item.id)) return null;
     if (bookedIds.has(e.item.id) && !e.item.merge_with_id) {
       return <div key={e.item.id} className="row inbox-card-row" data-notice-id={e.item.id}>
         <strong>{e.item.merchant || e.drafts[0]?.note || src.label}</strong>
@@ -561,13 +595,17 @@ export default function InboxPage() {
               <span className="cat-icon sm" aria-hidden="true"><CatIcon icon="inbox" size={16} /></span>
               <button type="button" className="inbox-row-main inbox-row-trigger touch-action-row" data-swipe-handle data-notice-id={e.item.id} aria-expanded={isExpanded} aria-controls={detailsId} onClick={() => toggleExpand(e.item.id)}>
                 <span className="inbox-row-title">{cleanDisplayNote(e.item.merchant || e.item.text.slice(0, 40), '（沒有內容）').title}</span>
-                <span className="inbox-row-meta">{shortDate(e.item.occurred || today, today)} · {src.label} · <span className="inbox-detail-link">{isExpanded ? '收合判斷細節' : '判斷細節'}</span>{expiryLabel(e.item)}</span>
+                <span className="inbox-row-meta">{formatItemDateTime(e.item, e.item.occurred || today)} · {src.label} · <span className="inbox-detail-link">{isExpanded ? '收合判斷細節 ▴' : '判斷細節 ▾'}</span>{expiryLabel(e.item)}</span>
               </button>
             </div>
             {(e.review || !e.drafts.length) && (
-              <div className="inbox-note-bar warning" role="note">
-                {inboxHint(e.review || '無法辨識金額，請手動補填')}
-              </div>
+              e.driftWarning && e.review === e.driftWarning ? (
+                <div className="inbox-drift-inline" role="note">{inboxHint(e.review)}</div>
+              ) : (
+                <div className="inbox-note-bar warning" role="note">
+                  {inboxHint(e.review || '無法辨識金額，請手動補填')}
+                </div>
+              )
             )}
             {e.dup && (
               <div className={`inbox-note-bar${e.dup.level === 'strong' ? ' warning' : ''}`} role="note">
@@ -577,17 +615,17 @@ export default function InboxPage() {
             )}
             <div className="inbox-row-actions">
               {e.dup?.from === 'ledger' && (
-                <button type="button" className="btn-primary" disabled={busy} onClick={() => void merge(e)}>合併</button>
+                <button type="button" className="btn-secondary" disabled={busy} onClick={() => void merge(e)}>合併</button>
               )}
               {e.dup?.from === 'inbox' && (
-                <button type="button" className="btn-primary" disabled={busy} onClick={() => void skip(e, 'duplicate')}>標為重複</button>
+                <button type="button" className="btn-secondary" disabled={busy} onClick={() => void skip(e, 'duplicate')}>標為重複</button>
               )}
               {aiEnabledLocally() && (e.item.text || e.item.merchant) && (
                 <button type="button" className="btn-secondary" disabled={aiBusyId === e.item.id} onClick={() => void aiParse(e)}>
                   {aiBusyId === e.item.id ? '解析中…' : <><AiMark /> Cilo 解析</>}
                 </button>
               )}
-              <button type="button" className={e.dup ? 'btn-secondary' : 'btn-primary'} onClick={() => edit(e)}>手動入帳</button>
+              <button type="button" className="btn-primary" onClick={() => edit(e)}>手動入帳</button>
               <button
                 type="button"
                 className="btn-secondary inbox-more-btn"
@@ -632,7 +670,7 @@ export default function InboxPage() {
                 <button type="button" className="inbox-row-main inbox-row-trigger touch-action-row" data-swipe-handle data-notice-id={e.item.id} aria-expanded={isExpanded} aria-controls={`${detailsId}-${i}`} onClick={() => toggleExpand(e.item.id)}>
                   <span className="inbox-row-title">{cleanDisplayNote(d.note, c?.name || src.label).title}</span>
                   <span className="inbox-row-meta">
-                    {shortDate(d.date, today)} · {acc?.name ?? '未選帳戶'} · {src.label} · <span className="inbox-detail-link">{isExpanded ? '收合判斷細節' : '判斷細節'}</span>{expiryLabel(e.item)}
+                    {formatItemDateTime(e.item, d.date)} · {acc?.name ?? '未選帳戶'} · {src.label} · <span className="inbox-detail-link">{isExpanded ? '收合判斷細節 ▴' : '判斷細節 ▾'}</span>{expiryLabel(e.item)}
                   </span>
                 </button>
                 <div className="inbox-row-right">
@@ -653,7 +691,11 @@ export default function InboxPage() {
                 </div>
               )}
               {isLast && e.review && !e.matchedDebts?.length && !e.matchedRefunds?.length && (
-                <div className="inbox-note-bar warning" role="note">{inboxHint(e.review)}</div>
+                e.driftWarning && e.review === e.driftWarning ? (
+                  <div className="inbox-drift-inline" role="note">{inboxHint(e.review)}</div>
+                ) : (
+                  <div className="inbox-note-bar warning" role="note">{inboxHint(e.review)}</div>
+                )
               )}
               {isLast && accountNeedsReview && (
                 <div className="inbox-note-bar warning" role="note">無法判斷付款帳戶，請確認或更改後再入帳。</div>
@@ -664,6 +706,46 @@ export default function InboxPage() {
                   {e.dup.from === 'ledger' ? `帳本裡已有 ${e.dup.label}` : `和 ${e.dup.label}是同一次消費？`}
                 </div>
               )}
+              {isLast && (() => {
+                const folded = foldedByHost.get(e.item.id);
+                if (!folded?.length) return null;
+                const foldedOpen = foldedOpenIds.has(e.item.id);
+                return (
+                  <div className="inbox-folded-box">
+                    <button
+                      type="button"
+                      className="inbox-folded-toggle"
+                      aria-expanded={foldedOpen}
+                      onClick={() => toggleFolded(e.item.id)}
+                    >
+                      另有 {folded.length} 則疑似重複通知（入帳時一併清除） {foldedOpen ? '▴' : '▾'}
+                    </button>
+                    {foldedOpen && (
+                      <div className="inbox-folded-list">
+                        {folded.map((child) => {
+                          const childSrc = SOURCE_LABEL[effectiveChannelSource(child.item)] ?? SOURCE_LABEL.other;
+                          return (
+                            <div key={child.item.id} className="inbox-folded-item">
+                              <div className="inbox-folded-item-main">
+                                <span className="inbox-folded-item-title">{cleanDisplayNote(child.item.merchant || child.item.text.slice(0, 40), childSrc.label).title}</span>
+                                <span>{formatItemDateTime(child.item, child.item.occurred || today)} · {childSrc.label}</span>
+                              </div>
+                              <button
+                                type="button"
+                                className="btn-ghost"
+                                disabled={busy}
+                                onClick={() => setSeparateIds((ids) => new Set([...ids, child.item.id]))}
+                              >
+                                分開處理
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div id={`${detailsId}-${i}`} hidden={!isExpanded}>
                 {isExpanded && <div className="inbox-inline-editor">
@@ -872,10 +954,10 @@ export default function InboxPage() {
             <EmptyState emoji="" title="收件匣是空的" text="消費通知與預計扣款會出現在這裡等待核對。" />
           ) : (
             <>
-              {attentionEntries.length > 0 && (
+              {visibleAttentionEntries.length > 0 && (
                 <>
-                  <div className="inbox-group-header attention">需注意（{attentionEntries.length}）</div>
-                  <div className="list">{attentionEntries.map(renderEntryRow)}</div>
+                  <div className="inbox-group-header attention">需注意（{visibleAttentionEntries.length}）</div>
+                  <div className="list">{visibleAttentionEntries.map(renderEntryRow)}</div>
                 </>
               )}
 

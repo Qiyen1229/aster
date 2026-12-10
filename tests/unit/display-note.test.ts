@@ -22,6 +22,9 @@ describe('cleanDisplayNote 顯示層標題清洗', () => {
       title: '全聯福利中心',
       meta: '國泰CUBE卡',
     });
+    expect(cleanDisplayNote('中國信託 🔔LINE Pay簽帳金融卡消費通知')).toEqual({
+      title: '中國信託 LINE Pay簽帳金融卡',
+    });
   });
 
   it('空白或僅剩罐頭字時優雅退回 fallback', () => {

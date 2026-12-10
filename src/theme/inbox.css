@@ -56,6 +56,37 @@
 .inbox-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .inbox-row-trigger { min-height: 44px; border: 0; border-radius: var(--radius-s); background: transparent; padding: 0; text-align: start; align-items: stretch; justify-content: center; cursor: pointer; }
 .inbox-detail-link, .inbox-history-details summary { color: var(--accent-text); font-size: var(--fs-caption); }
+.inbox-detail-link {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 1px 7px; border-radius: 999px;
+  background: var(--accent-soft); font-weight: 600;
+}
+.inbox-drift-inline {
+  font-size: 0.72rem; line-height: 1.35; color: var(--warning); opacity: 0.9;
+}
+.inbox-folded-box {
+  display: flex; flex-direction: column; gap: 6px;
+}
+.inbox-folded-toggle {
+  align-self: flex-start; min-height: 32px; padding: 2px 8px;
+  border-radius: var(--radius-s); background: var(--surface-2);
+  color: var(--text-2); font-size: var(--fs-caption); font-weight: 600;
+}
+.inbox-folded-list {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 6px 8px; border-radius: var(--radius-s); background: var(--surface-2);
+}
+.inbox-folded-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: var(--fs-caption); color: var(--text-2);
+}
+.inbox-folded-item-main {
+  min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px;
+}
+.inbox-folded-item-title {
+  color: var(--text); font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .inbox-history-footer {
   width: 100%; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
   padding-top: 6px; border-top: 0.5px solid var(--sep);
