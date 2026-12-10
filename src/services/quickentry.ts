@@ -67,20 +67,22 @@ export async function resolveDraft(d: DraftEntry, fallbackAccountId: string, mat
   let categorySource: ResolvedDraft['categorySource'] = categoryId ? 'text' : 'default';
   if (d.kind !== 'transfer' && query) {
     const sug = await suggestCategory(query, kind, d.amount, memQuery, ctx).catch(() => null);
-    // 規則優先於文字裡的分類名稱（使用者特地設的）；商家記憶只在文字沒寫分類時使用
-    if (sug && (sug.source === 'rule' || !categoryId)) {
-      if (sug.categoryId) {
+    if (sug) {
+      // 只有規則真的有指定分類（categoryRuleId）才覆蓋文字已判出的分類；商家記憶只在尚未判出分類時補位
+      if (sug.categoryId && (sug.categoryRuleId || !categoryId)) {
         categoryId = sug.categoryId;
         categorySource = sug.categoryRuleId ? 'rule' : 'memory';
         if (sug.categoryRuleId) appliedRuleIds.category = sug.categoryRuleId;
       }
-      if (sug.tagIds.length) {
-        tagIds = sug.tagIds;
-        if (sug.ruleId) appliedRuleIds.tags = sug.ruleId;
-      }
-      if (sug.renameNote) {
-        note = sug.renameNote;
-        if (sug.ruleId) appliedRuleIds.note = sug.ruleId;
+      if (sug.source === 'rule') {
+        if (sug.tagIds.length) {
+          tagIds = sug.tagIds;
+          if (sug.ruleId) appliedRuleIds.tags = sug.ruleId;
+        }
+        if (sug.renameNote) {
+          note = sug.renameNote;
+          if (sug.ruleId) appliedRuleIds.note = sug.ruleId;
+        }
       }
     }
   }

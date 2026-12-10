@@ -39,7 +39,7 @@ import { AiMark, CatIcon, Icon } from '@/ui/Icon';
 import { bookForecast, confirmRulePending, loadForecast, registerForecast, skipForecast, skipRulePending, type ForecastData } from '@/services/forecast';
 import type { ForecastItem } from '@/domain/forecast';
 import { blankRule, RuleEditorSheet, type RuleDraft } from '@/features/settings/RuleEditorSheet';
-import { InboxBlockSheet, InboxDecisionMeta, redactNoticeAmounts, ScopeRuleSheet, SplitSkipControl } from './InboxDecisionUI';
+import { formatFriendlyDriftWarning, InboxBlockSheet, InboxDecisionMeta, redactNoticeAmounts, ScopeRuleSheet, SplitSkipControl } from './InboxDecisionUI';
 import { InboxHistoryPanel } from './InboxHistoryPanel';
 
 const snack = (text: string, duration?: number) => useUI.getState().showSnack({ text, duration });
@@ -98,7 +98,10 @@ export default function InboxPage() {
   const { defaultAccountId } = inboxSettings;
   const baseCurrency = useSettings((s) => s.baseCurrency);
   const hideAmounts = useSettings((s) => s.hideAmounts);
-  const inboxHint = (value: string) => hideAmounts ? redactNoticeAmounts(value) : value;
+  const inboxHint = (value: string) => {
+    const friendly = formatFriendlyDriftWarning(value) ?? value;
+    return hideAmounts ? redactNoticeAmounts(friendly) : friendly;
+  };
   const inboxMoney = (amount: number, currency: string) => hideAmounts ? '••••' : formatMoney(amount, currency);
   const travelProjectId = useSettings((s) => s.travelModeProjectId);
   const travelProject = useLiveQuery(() => travelProjectId ? db.projects.get(travelProjectId) : undefined, [travelProjectId]);

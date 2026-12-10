@@ -460,9 +460,10 @@ function addRule(a: Record<string, unknown>, d: AgentData, work: Transaction[]):
     hits.length ? `目前近一年有 ${hits.length} 筆帳目含「${pattern}」（其中 ${already} 筆已在「${cat.name}」）；規則只管以後的帳，過去的要改請搭配「改分類」` : `目前近一年沒有帳目含「${pattern}」`,
     '帳戶餘額：不受影響',
   ];
-  const priority = Math.max(0, ...(d.rules ?? []).map((r) => r.priority)) + 1;
+  const existingPriorities = (d.rules ?? []).map((r) => r.priority).filter((p) => Number.isFinite(p));
+  const priority = existingPriorities.length ? Math.min(...existingPriorities) - 1 : 1;
   return {
-    op: { kind: 'rule', input: { keyword: pattern, match: 'contains', kind: cat.kind, categoryId: cat.id, accountId: acc?.id, priority, enabled: true } },
+    op: { kind: 'rule', input: { keyword: pattern, match: 'contains', kind: cat.kind, categoryId: cat.id, accountId: acc?.id, priority, enabled: true, status: 'active' } },
     preview: { tool: 'add_rule', title: `新增自動分類規則：「${pattern}」→「${cat.name}」`, lines, warnings, autoRulesCreated: 1 },
   };
 }
