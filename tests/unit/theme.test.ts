@@ -70,7 +70,7 @@ beforeEach(() => {
 afterEach(() => {
   style.remove();
   metas.forEach((meta) => meta.remove());
-  for (const name of ['data-theme', 'data-palette', 'data-accent', 'data-updown', 'style']) {
+  for (const name of ['data-theme', 'data-palette', 'data-accent', 'data-updown', 'data-cf-follow', 'style']) {
     document.documentElement.removeAttribute(name);
   }
   localStorage.removeItem('clure.fontSize');
@@ -125,6 +125,15 @@ describe('applyTheme', () => {
     applyTheme({ theme: 'light', accent: 'gold', upColor: 'green' });
     expect(document.documentElement.dataset).toMatchObject({ theme: 'light', palette: 'default', accent: 'gold', updown: 'green' });
     expectMetaColor('#f1f2f3');
+  });
+
+  it('cashflowFollowUpDown 預設移除 data-cf-follow，開啟設為 1、關閉後移除', () => {
+    applyTheme({ theme: 'dark', upColor: 'red' });
+    expect(document.documentElement.dataset.cfFollow).toBeUndefined();
+    applyTheme({ theme: 'dark', upColor: 'red', cashflowFollowUpDown: true });
+    expect(document.documentElement.dataset.cfFollow).toBe('1');
+    applyTheme({ theme: 'dark', upColor: 'red', cashflowFollowUpDown: false });
+    expect(document.documentElement.dataset.cfFollow).toBeUndefined();
   });
 });
 

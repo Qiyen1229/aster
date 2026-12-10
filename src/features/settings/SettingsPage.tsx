@@ -212,14 +212,24 @@ function AppearanceSheet({ open, onClose }: { open: boolean; onClose: () => void
             <span>午餐・便當</span><span className="num">$120</span>
           </div>
         </div>
-        <Row label="收支與漲跌顏色" sub="套用於帳目、報表、專案、預算與股票漲跌">
+        <Row label="股票漲跌顏色" sub="套用於投資持倉、個股走勢與損益">
           <div className="settings-seg-sm">
-            <Segmented value={s.upColor} onChange={(v) => s.set('upColor', v)} ariaLabel="收支與漲跌顏色"
+            <Segmented value={s.upColor} onChange={(v) => s.set('upColor', v)} ariaLabel="股票漲跌顏色"
               options={[
                 { value: 'red', label: <span style={{ color: 'var(--up-red)' }}>紅漲綠跌</span> },
                 { value: 'green', label: <span style={{ color: 'var(--down-green)' }}>綠漲紅跌</span> },
               ]} />
           </div>
+        </Row>
+        <Row
+          label="收支跟隨漲跌色"
+          sub={s.cashflowFollowUpDown ? '收支與資產／負債同步套用上方漲跌色' : '預設收入綠、支出紅，與股票漲跌色分開'}
+        >
+          <Switch
+            checked={!!s.cashflowFollowUpDown}
+            onChange={(v) => s.set('cashflowFollowUpDown', v)}
+            label="收支跟隨漲跌色"
+          />
         </Row>
         <Row icon="grip" label="首頁快覽配置" onClick={() => navTo('/settings/widgets')} />
       </div>

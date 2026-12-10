@@ -103,6 +103,8 @@ export interface Settings {
   accent: AccentKey;
   /** 'green'（預設）：收入／獲利綠、支出／虧損紅（一般記帳習慣）；'red'：收入／獲利紅、支出／虧損綠（台股習慣） */
   upColor: 'red' | 'green';
+  /** 收支顏色是否跟隨股票漲跌色；預設 false（固定收入綠、支出紅） */
+  cashflowFollowUpDown: boolean;
   monthStartDay: number;
   weekStart: 0 | 1;
   decimals: DecimalsMode;
@@ -214,6 +216,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fontSize: 'system',
   accent: 'cyan',
   upColor: 'green',
+  cashflowFollowUpDown: false,
   monthStartDay: 1,
   weekStart: 0,
   decimals: 'auto',

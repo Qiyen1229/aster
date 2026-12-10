@@ -161,15 +161,15 @@
 }
 
 
-/* 收支與股票漲跌顏色統一 */
+/* 股票漲跌顏色（依 data-updown）；一般收支預設固定收入綠、支出紅 */
 :root,
 :root[data-updown='red'] {
   --c-pos: var(--up-red);
   --c-neg: var(--down-green);
-  --cf-in: var(--up-red);
-  --cf-out: var(--down-green);
-  --cf-net-pos: var(--up-red);
-  --cf-net-neg: var(--down-green);
+  --cf-in: var(--down-green);
+  --cf-out: var(--up-red);
+  --cf-net-pos: var(--down-green);
+  --cf-net-neg: var(--up-red);
 }
 :root[data-updown='green'] {
   --c-pos: var(--down-green);
@@ -178,6 +178,14 @@
   --cf-out: var(--up-red);
   --cf-net-pos: var(--down-green);
   --cf-net-neg: var(--up-red);
+}
+/* 開啟「收支跟隨漲跌色」時，一般收支同步跟隨紅漲綠跌 */
+:root[data-cf-follow='1'][data-updown='red'],
+:root[data-cf-follow='1']:not([data-updown]) {
+  --cf-in: var(--up-red);
+  --cf-out: var(--down-green);
+  --cf-net-pos: var(--up-red);
+  --cf-net-neg: var(--down-green);
 }
 
 /* ---------- 基礎 ---------- */
