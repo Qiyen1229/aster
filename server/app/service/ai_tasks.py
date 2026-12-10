@@ -78,6 +78,13 @@ CATEGORIZE = f"""你是台灣記帳分類助手。使用者給一批帳目備註
 - 若備註是餐點／外食／便當／餐廳，且備註本身沒有寫死早餐／午餐／晚餐，可參考「目前餐別時段」挑選對應的「早餐」「午餐」或「晚餐」。
 - 只有完全看不出用途或純亂碼時才填 null。"""
 
+SIMPLIFY_TITLES = f"""你是台灣記帳標題精簡助手。使用者收到銀行、刷卡或行動支付通知後，標題常帶有冗長門市、支付方式或系統贅字。請將每一筆改寫成最直覺、好懂的 2 到 6 字繁體中文短標題。{COMMON}
+格式：{{"items":[{{"i":編號,"title":"精簡標題或null"}}]}}
+規則：
+- 保留商家／品牌或消費本質，移除「條碼支付、台北處、人工島、股份有限公司、分公司、門市、消費通知、您於、有一筆」等雜訊。
+- 範例：「台灣中油條碼支付台北處人工島」→「中油」；「遠東百貨板橋中山分公司」→「板橋大遠百」；「統一超商敦南門市」→「7-ELEVEN」；「您於 有一筆 的 存款 通知」（分類薪資）→「薪資入帳」。
+- 若原本已經很簡短清楚或無法判斷，填 null 即可。"""
+
 RECEIPT = f"""你是收據辨識助手。使用者上傳一張購物收據、發票或消費明細的照片（台灣常見格式），請找出這筆消費。{COMMON}
 格式：{{"entries":[{{"type":"expense","amount":數字,"note":"店名或主要品項","category":"分類名稱或null","account":null,"date":"YYYY-MM-DD或null"}}]}}
 規則：
@@ -273,6 +280,22 @@ def v_categorize(data: object, n: int, categories: list[str]) -> dict:
     if not picked:
         raise ValueError("nothing categorized")
     return {"items": [{"index": i, "category": c} for i, c in sorted(picked.items())]}
+
+
+def v_simplify_titles(data: object, n: int) -> dict:
+    d = data if isinstance(data, dict) else {}
+    picked: dict[int, str] = {}
+    for it in (d.get("items") if isinstance(d.get("items"), list) else [])[:100]:
+        if not isinstance(it, dict):
+            continue
+        try:
+            i = int(it.get("i"))
+        except (TypeError, ValueError):
+            continue
+        title = _text(it.get("title"), 24)
+        if 0 <= i < n and title and i not in picked:
+            picked[i] = title
+    return {"items": [{"index": i, "title": t} for i, t in sorted(picked.items())]}
 
 
 def v_search_plan(data: object, categories: list[str], accounts: list[str], tags: list[str], today: date) -> dict:

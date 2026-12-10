@@ -340,7 +340,7 @@ describe('啟動自動入帳：白名單發送者不用開全域自動入帳', (
     const ctxWithTw = await parseContext();
     const hsrDrafts = await draftsFromItem(raw(35, 'LINE', '於 台灣高鐵 消費 1,490 元', '台灣高鐵'), ctxWithTw, bank);
     expect(hsrDrafts[0].accountId).not.toBe('twbank');
-    expect(hsrDrafts[0].note).toBe('台灣高鐵');
+    expect(hsrDrafts[0].note).toBe('高鐵');
   });
 
   it('LINE錢包「中信Line Pay卡」正確對應中國信託，不會因 LINE錢包 撞名現金錢包或卡在 cardMap', async () => {

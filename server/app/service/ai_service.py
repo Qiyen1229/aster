@@ -340,6 +340,23 @@ class AiService:
         r = ai_tasks.run_task(self.db, user, "categorize", ai_tasks.CATEGORIZE, msg, lambda d: ai_tasks.v_categorize(d, n, cats), fail_message="AI 沒能分類這批帳目", free=True)
         return CategorizeResult(items=[CategorizeItem(**i) for i in r["items"]], quota=self._quota(user))  # type: ignore[index]
 
+    def simplify_titles(self, user: User, body: SimplifyTitlesRequest) -> SimplifyTitlesResult:
+        n = len(body.items)
+        payload = {
+            "帳目": [
+                {
+                    "i": i,
+                    "原始標題": it.note,
+                    "類型": "支出" if it.kind == "expense" else "收入",
+                    **({"分類": it.category} if it.category else {}),
+                }
+                for i, it in enumerate(body.items)
+            ]
+        }
+        msg = ai_tasks.dumps(payload)
+        r = ai_tasks.run_task(self.db, user, "simplify_titles", ai_tasks.SIMPLIFY_TITLES, msg, lambda d: ai_tasks.v_simplify_titles(d, n), fail_message="AI 沒能精簡這批標題", free=True)
+        return SimplifyTitlesResult(items=[SimplifyTitleItem(**i) for i in r["items"]], quota=self._quota(user))  # type: ignore[index]
+
     def search_plan(self, user: User, body: SearchPlanRequest) -> SearchPlanResult:
         cats, accs, tags = _clean_names(body.categories), _clean_names(body.accounts), _clean_names(body.tags)
         today = date.fromisoformat(body.today)

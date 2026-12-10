@@ -55,7 +55,7 @@ describe('收件匣解析', () => {
     const ctx = await parseContext('2026-10-28');
     const item = { id: 1, source: 'applepay' as const, text: '', amount: 'NT$1,234.00', merchant: '全聯福利中心', card: '玉山 Pi 卡', occurred: '', created_at: '2026-10-28T04:00:00' };
     const [d] = await draftsFromItem(item, ctx, 'fallback');
-    expect(d).toMatchObject({ kind: 'expense', amount: 1234, accountId: esun.id, note: '全聯福利中心', date: '2026-10-28' });
+    expect(d).toMatchObject({ kind: 'expense', amount: 1234, accountId: esun.id, note: '全聯', date: '2026-10-28' });
   });
   it('通知與簡訊：取 NT$ 金額（不是卡號末四碼）、商店名稱與排除餘額', async () => {
     const esun = await acc('玉山銀行');
@@ -68,7 +68,7 @@ describe('收件匣解析', () => {
     // 1. 簡訊格式
     const textSms = '【玉山銀行】您的信用卡末四碼1234於10/27 12:30消費NT$560，商店:全家便利商店，如有疑問請洽客服';
     const [dSms] = await draftsFromItem({ id: 2, source: 'sms', text: textSms, amount: '', merchant: '', card: '', occurred: '', created_at: '2026-10-28T04:00:00' }, ctx, 'fb');
-    expect(dSms).toMatchObject({ amount: 560, note: '全家便利商店', date: '2026-10-27', accountId: esun.id });
+    expect(dSms).toMatchObject({ amount: 560, note: '全家', date: '2026-10-27', accountId: esun.id });
 
     // 2. 實體卡刷卡 App 通知（含可用餘額，只取消費金額；由 card「國泰世華」識別帳戶）
     const textCard = '您於 10/28 15:30 刷卡消費 NT$1,250，商店名稱：新光三越，可用餘額 NT$86,000';

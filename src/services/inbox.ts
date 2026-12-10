@@ -16,6 +16,7 @@ import { findDuplicate, normalizeShopWithAliases, type DupCandidate, type FindDu
 import { normalizeMerchantAlias } from '@/domain/merchantAlias';
 import { formatMoney, toMinor } from '@/domain/money';
 import { cleanDisplayNote } from '@/domain/displayNote';
+import { needsAiTitleSimplify, simplifyAutoTitle } from '@/domain/titleSimplify';
 import { addDays, toDateKey, todayKey } from '@/domain/period';
 import { detectTemplateDrift, isFutureScheduledIncome, isNonCompletedRefund, parseSourceTemplate, SOURCE_TEMPLATES, TEMPLATE_VERSION, type ParsedSourceTx, type SourceId, type TemplateParseRecord } from '@/domain/sourceTemplates';
 import { db } from '@/db/schema';
@@ -508,6 +509,34 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
           const hit = candidates.find((c) => c.name === catName);
           if (target && hit) out[target.idx] = { ...out[target.idx], categoryId: hit.id, categorySource: 'memory' };
         }
+      }
+    }
+  }
+  // 自動入帳標題精簡（保留原 item.merchant；若有使用者自訂改名規則則尊重規則）
+  const catNameById = new Map(ctx.categories.map((c) => [c.id, c.name]));
+  const aiTitleTargets: Array<{ idx: number; note: string; category?: string; kind: 'expense' | 'income' }> = [];
+  for (let i = 0; i < out.length; i++) {
+    const d = out[i];
+    if (d.kind === 'transfer' || d.appliedRuleIds?.note) continue;
+    const catName = d.categoryId ? catNameById.get(d.categoryId) : undefined;
+    const kind = d.kind === 'income' ? 'income' : 'expense';
+    const local = simplifyAutoTitle(d.note, { merchant: it.merchant, categoryName: catName, kind });
+    if (local.title && local.title !== d.note) {
+      out[i] = { ...d, note: local.title };
+    }
+    if (needsAiTitleSimplify(out[i].note)) {
+      aiTitleTargets.push({ idx: i, note: out[i].note, category: catName, kind });
+    }
+  }
+  if (aiTitleTargets.length && useSettings.getState().inbox.aiAutoParse) {
+    const aiMod = await import('./ai');
+    if (aiMod.aiEnabledLocally?.() && aiMod.aiSimplifyTitles) {
+      const simplifiedMap = await aiMod.aiSimplifyTitles(
+        aiTitleTargets.map(({ note, category, kind }) => ({ note, category, kind })),
+      );
+      for (const [k, nextTitle] of simplifiedMap) {
+        const target = aiTitleTargets[k];
+        if (target && nextTitle) out[target.idx] = { ...out[target.idx], note: nextTitle };
       }
     }
   }
@@ -1518,6 +1547,7 @@ export async function matchInboxRefunds(entries: InboxEntry[]): Promise<void> {
   const targets = entries.filter((e) => {
     const d = e.drafts[0];
     if (!d || d.kind !== 'income' || d.amount <= 0) return false;
+    if (d.categoryId === 'inc-salary') return false;
     if (isNonCompletedRefund(e.item.text)) return false;
     return REFUND_SIGNAL_RE.test(`${e.item.text} ${e.item.merchant} ${d.note}`) || d.categoryId === 'inc-refund';
   });
@@ -1604,7 +1634,7 @@ export async function matchInboxRefunds(entries: InboxEntry[]): Promise<void> {
               },
             });
           }
-        } else if (shopMatch || sameAccount) {
+        } else if (shopMatch && (amountMinor - remainingMinor) <= Math.max(remainingMinor * 0.25, 50000)) {
           const overAmountMinor = amountMinor - remainingMinor;
           const score = (shopMatch ? 40 : 0) + (sameAccount ? 15 : 0);
           overScored.push({

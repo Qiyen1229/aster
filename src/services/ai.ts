@@ -396,3 +396,65 @@ export async function aiCategorizeNotes(
   for (const [k, v] of fetched) out.set(k, v);
   return out;
 }
+
+const titleCache = new Map<string, string>();
+const titleInflight = new Map<string, Promise<Map<number, string>>>();
+
+/**
+ * 依冗長通知標題與分類請 Cilo AI 精簡成直覺短標題（後端不計額度）：
+ * 離線、未登入或失敗時靜默回傳空 Map，不阻斷收件匣流程。
+ */
+export async function aiSimplifyTitles(
+  items: Array<{ note: string; category?: string; kind: 'expense' | 'income' }>,
+): Promise<Map<number, string>> {
+  const out = new Map<number, string>();
+  if (!aiEnabledLocally() || !items.length) return out;
+  const missingIdx: number[] = [];
+  const missingItems: Array<{ note: string; category?: string; kind: 'expense' | 'income' }> = [];
+  for (let i = 0; i < items.length; i++) {
+    const note = items[i]?.note?.trim();
+    if (!note) continue;
+    const key = `${items[i].kind}:${items[i].category ?? ''}:${note}`;
+    const hit = titleCache.get(key);
+    if (hit) out.set(i, hit);
+    else {
+      missingIdx.push(i);
+      missingItems.push({
+        note: note.slice(0, 80),
+        ...(items[i].category ? { category: items[i].category!.slice(0, 30) } : {}),
+        kind: items[i].kind,
+      });
+    }
+  }
+  if (!missingItems.length) return out;
+  const batchKey = missingItems.map((x) => `${x.kind}:${x.category ?? ''}:${x.note}`).join('\u0001');
+  let p = titleInflight.get(batchKey);
+  if (!p) {
+    p = (async () => {
+      const m = new Map<number, string>();
+      try {
+        const res = await aiPost<{ items: { index: number; title: string | null }[] }>('/ai/simplify-titles', {
+          items: missingItems,
+        });
+        for (const resItem of res.items ?? []) {
+          const origIdx = missingIdx[resItem.index];
+          const src = missingItems[resItem.index];
+          const clean = resItem.title?.trim();
+          if (origIdx !== undefined && src && clean) {
+            titleCache.set(`${src.kind}:${src.category ?? ''}:${src.note}`, clean);
+            m.set(origIdx, clean);
+          }
+        }
+      } catch {
+        // 靜默退回本機精簡標題
+      } finally {
+        titleInflight.delete(batchKey);
+      }
+      return m;
+    })();
+    titleInflight.set(batchKey, p);
+  }
+  const fetched = await p;
+  for (const [k, v] of fetched) out.set(k, v);
+  return out;
+}

@@ -192,4 +192,25 @@ describe('退款自動連回原交易與沖銷統計／預算', () => {
     await matchInboxRefunds([pending]);
     expect(pending.matchedRefunds).toBeUndefined();
   });
+
+  it('同帳戶但商家不符且金額大於原消費的入帳不會誤判為退款抵銷', async () => {
+    const acc = await addAccount({
+      name: '中信銀行', type: 'bank', currency: 'TWD', initialBalanceMinor: 0,
+      icon: '🏦', color: '#000', includeInNetWorth: true, isLiability: false,
+    });
+    await addTransaction({
+      type: 'expense',
+      accountId: acc.id,
+      categoryId: 'exp-food',
+      amountMinor: 12000,
+      currency: 'TWD',
+      date: '2026-12-08',
+      ts: new Date('2026-12-08T12:00:00').getTime(),
+      merchant: '便當店',
+      note: '午餐',
+    });
+    const unrelatedIncome = makeRefundEntry(203, '跨行轉入退款樣本測試 21261', 21261, '2026-12-10', acc.id, '存款入帳');
+    await matchInboxRefunds([unrelatedIncome]);
+    expect(unrelatedIncome.matchedRefunds).toBeUndefined();
+  });
 });

@@ -11,7 +11,8 @@ from app.model import User
 from app.schema.ai import (
     AgentPlanRequest, AgentPlanResult, StatementRequest, StatementResult,
     AiStatus, AskRequest, AskResult, ChatRequest, BudgetPlanRequest, BudgetPlanResult, CategorizeRequest, CategorizeResult, ExplainRequest, InsightsRequest,
-    InsightsResult, ParseEntryRequest, ParseEntryResult, PriceCheckRequest, PriceCheckResult, ReceiptRequest, SearchPlanRequest, SearchPlanResult, TranscribeRequest, TranscribeResult,
+    InsightsResult, ParseEntryRequest, ParseEntryResult, PriceCheckRequest, PriceCheckResult, ReceiptRequest, SearchPlanRequest, SearchPlanResult,
+    SimplifyTitlesRequest, SimplifyTitlesResult, TranscribeRequest, TranscribeResult,
 )
 from app.service.ai_service import AiService
 
@@ -82,6 +83,12 @@ def insights(body: InsightsRequest, user: User = Depends(get_current_user), db: 
 def categorize(body: CategorizeRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> CategorizeResult:
     rate_limit(ai_limiter, str(user.id))
     return AiService(db).categorize(user, body)
+
+
+@router.post("/simplify-titles", response_model=SimplifyTitlesResult, summary="精簡一批自動入帳標題（不計額度）")
+def simplify_titles(body: SimplifyTitlesRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> SimplifyTitlesResult:
+    rate_limit(ai_limiter, str(user.id))
+    return AiService(db).simplify_titles(user, body)
 
 
 @router.post("/receipt", response_model=ParseEntryResult, summary="拍照記帳：辨識收據照片（扣 2 點額度）")

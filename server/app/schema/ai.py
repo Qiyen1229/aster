@@ -148,6 +148,26 @@ class CategorizeResult(BaseModel):
     quota: AiQuota
 
 
+class SimplifyTitleInput(BaseModel):
+    note: str = Field(min_length=1, max_length=80)
+    category: str | None = Field(default=None, max_length=30)
+    kind: Literal["expense", "income"] = "expense"
+
+
+class SimplifyTitlesRequest(BaseModel):
+    items: list[SimplifyTitleInput] = Field(min_length=1, max_length=30)
+
+
+class SimplifyTitleItem(BaseModel):
+    index: int
+    title: str | None
+
+
+class SimplifyTitlesResult(BaseModel):
+    items: list[SimplifyTitleItem]
+    quota: AiQuota
+
+
 class ReceiptRequest(BaseModel):
     # data:image/jpeg;base64,…（前端已縮到長邊約 1280px）
     image: str = Field(min_length=100, max_length=1_200_000, pattern=r"^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$")
