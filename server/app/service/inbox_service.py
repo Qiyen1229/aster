@@ -73,6 +73,17 @@ _OFFICIAL_ACTION_SENDER_RE = re.compile(
     r"合作金庫|合庫|彰化銀行|彰銀|凱基|元大|新光|星展|樂天|渣打|滙豐|匯豐|王道|陽信|遠東商銀|郵局|台灣\s*Pay|銀行)",
     re.IGNORECASE,
 )
+_LINE_OFFICIAL_SENDERS = sorted(
+    (
+        "LINE Pay", "LINE錢包", "LINE 錢包", "LINE Bank", "街口", "街口支付", "悠遊付", "悠遊卡", "一卡通", "iPASS", "icash", "全支付", "PXPay", "全聯", "歐付寶",
+        "國泰世華", "國泰世華銀行", "國泰", "中國信託", "中國信託商業銀行", "中信", "玉山", "玉山銀行", "台新", "台新銀行", "Richart", "富邦", "台北富邦", "台北富邦銀行", "富邦銀行",
+        "永豐", "永豐銀行", "聯邦", "聯邦銀行", "兆豐", "兆豐銀行", "第一銀行", "華南", "合作金庫", "合庫", "彰化銀行", "彰銀", "凱基", "元大", "新光", "新光銀行",
+        "星展", "星展銀行", "樂天", "渣打", "渣打銀行", "滙豐", "滙豐銀行", "匯豐", "匯豐銀行", "王道", "王道銀行", "陽信", "遠東商銀", "郵局", "台灣Pay", "台灣 Pay",
+        "中華電信", "台灣大哥大", "遠傳電信",
+    ),
+    key=len,
+    reverse=True,
+)
 
 
 def is_noise_notification(body: HookItem) -> bool:
@@ -150,9 +161,13 @@ def _extract_inbox_sender(text: str, card: str) -> str:
             cm = _COLON_PREFIX_RE.match(first)
             if cm and len(cm.group(1).strip()) >= 2 and not _NON_SENDER_PREFIX_RE.match(cm.group(1).strip()):
                 return cm.group(1).strip()
-            om = _OFFICIAL_ACTION_SENDER_RE.search(first)
-            if om:
-                return om.group(0).strip()
+            lower_first = first.lower()
+            for official in _LINE_OFFICIAL_SENDERS:
+                if lower_first.startswith(unicodedata.normalize("NFKC", official).lower()):
+                    return official
+            for official in _LINE_OFFICIAL_SENDERS:
+                if unicodedata.normalize("NFKC", official).lower() in lower_first:
+                    return official
             if len(text_lines) >= 2 and len(first) <= 30 and not _NON_SENDER_PREFIX_RE.match(first):
                 return first
         return app

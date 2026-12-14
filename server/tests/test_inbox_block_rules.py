@@ -67,3 +67,36 @@ def test_sync_and_block_hook_without_push(api: Api, monkeypatch) -> None:
     assert r5.status_code == 200 and r5.json()["message"] == "已送到 Aster，打開 App 確認記帳"
     assert len(api.get("/api/inbox/items").json()) == 1
     assert len(sent) == 1
+
+
+def test_block_official_long_sender_names_on_generic_app(api: Api, monkeypatch) -> None:
+    """一般簡訊/訊息 App 的官方長名稱（如 街口支付、中國信託商業銀行）應與前端一致被 sender 規則攔截且不推播。"""
+    from app.service.push_service import PushService
+
+    sent: list[dict] = []
+    monkeypatch.setattr(PushService, "send_to_user", lambda _self, _uid, msg: sent.append(msg) or 1)
+
+    api.register("bob")
+    token = api.post("/api/inbox/tokens", {"name": "iPhone"}).json()["token"]
+
+    put_res = api.c.put(
+        "/api/inbox/block-rules",
+        json={
+            "blacklist": [],
+            "block_rules": [
+                {"field": "sender", "value": "街口支付"},
+                {"field": "sender", "value": "中國信託商業銀行"},
+            ],
+        },
+        headers=api._h(),
+    )
+    assert put_res.status_code == 200
+
+    r_jko = _hook(token, {"source": "sms", "card": "簡訊", "text": "街口支付扣款成功 NT$120"})
+    assert r_jko.status_code == 200 and r_jko.json()["message"] == "已依封鎖規則略過"
+
+    r_ctbc = _hook(token, {"source": "notify", "card": "訊息", "text": "中國信託商業銀行提醒您刷卡消費 NT$500"})
+    assert r_ctbc.status_code == 200 and r_ctbc.json()["message"] == "已依封鎖規則略過"
+
+    assert sent == []
+    assert api.get("/api/inbox/items").json() == []

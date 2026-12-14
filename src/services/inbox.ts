@@ -1088,7 +1088,7 @@ export async function syncInboxBlockRulesToServer(
   const fp = JSON.stringify(payload);
   if (!force && fp === lastSyncedBlockFingerprint) return;
   try {
-    await api('/api/inbox/block-rules', { method: 'PUT', body: JSON.stringify(payload) });
+    await api('/inbox/block-rules', { method: 'PUT', body: payload });
     lastSyncedBlockFingerprint = fp;
   } catch {
     // 離線或未連線時靜默略過，下次載入收件匣再補同步
@@ -1322,6 +1322,7 @@ export async function getChannelHealthAlerts(nowMs = Date.now()): Promise<Channe
 let roCache: { at: number; dbName: string; policy: string; entries: InboxEntry[] } | null = null;
 export async function loadInboxReadOnly(): Promise<InboxEntry[]> {
   if (!AUTH_ENABLED) return [];
+  void syncInboxBlockRulesToServer(useSettings.getState().inbox);
   const policy = JSON.stringify(useSettings.getState().inbox);
   if (roCache && roCache.dbName === db.name && roCache.policy === policy && Date.now() - roCache.at < 30_000) return structuredClone(roCache.entries);
   const [items, ctx, fallback] = await Promise.all([fetchInbox(), parseContext(), fallbackAccount()]);
