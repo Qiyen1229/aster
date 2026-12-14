@@ -134,10 +134,10 @@ function ProjectForm({ project, onClose }: { project?: Project; onClose: () => v
       </div>
       <div className="list">
         <TextField label="名稱" value={name} onChange={setName} placeholder="例如：日本旅行" />
-        <div className="row" style={{ justifyContent: 'space-between', padding: '8px 0' }}>
+        <div className="field" style={{ flexWrap: 'nowrap', justifyContent: 'space-between', padding: '10px 16px' }}>
           <div className="row-main">
             <div className="row-title">設為旅遊專案</div>
-            <div className="row-sub">啟用後可切換專屬「旅遊模式」，首頁與報表專案特化</div>
+            <div className="row-sub row-sub-wrap">啟用後可切換專屬「旅遊模式」，首頁與報表專案特化</div>
           </div>
           <Switch checked={isTravel} onChange={setIsTravel} label="設為旅遊專案" />
         </div>
