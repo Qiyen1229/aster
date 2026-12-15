@@ -6,7 +6,6 @@ import { ICON_192 } from '@/ui/assets';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useUI } from '@/stores/ui';
-import { useSettings } from '@/stores/settings';
 import { useLock } from '@/services/lock';
 import { applyServiceWorkerUpdate } from '@/services/appUpdate';
 import { Sheet, trapTabKey } from '@/ui/Sheet';
@@ -272,10 +271,8 @@ export function UpdatePrompt({ locked = false }: { locked?: boolean }) {
 
 /** App 切到背景（App Switcher）時模糊畫面，避免金額外洩 */
 export function PrivacyShield() {
-  const enabled = useSettings((s) => s.blurOnHide);
   const [hidden, setHidden] = useState(false);
   useEffect(() => {
-    if (!enabled) return;
     const onVis = () => setHidden(document.visibilityState === 'hidden');
     const onBlur = () => setHidden(true);
     const onFocus = () => setHidden(false);
@@ -289,8 +286,8 @@ export function PrivacyShield() {
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('focus', onFocus);
     };
-  }, [enabled]);
-  if (!enabled || !hidden) return null;
+  }, []);
+  if (!hidden) return null;
   return (
     <div className="privacy-shield" aria-hidden="true">
       <img src={ICON_192} alt="" />

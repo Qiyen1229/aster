@@ -12,7 +12,7 @@ import { addWatch, deleteDividend, deleteTrade, removeWatch, restoreTrade } from
 import { MARKET_STATE_LABEL, marketState } from '@/domain/invest/market-hours';
 import { formatMoney } from '@/domain/money';
 import { usePortfolio, fmtShares } from '@/services/portfolio';
-import { describeQuoteErrors, fetchHistory, refreshQuotes, setManualPrice } from '@/services/quotes/registry';
+import { fetchHistory, refreshQuotes, setManualPrice } from '@/services/quotes/registry';
 import type { Bar, HistoryRange } from '@/services/quotes/providers';
 import { useSettings } from '@/stores/settings';
 import { ask, snackUndo, useUI } from '@/stores/ui';
@@ -48,7 +48,6 @@ export default function StockDetailPage() {
   const [editDiv, setEditDiv] = useState<Dividend | undefined>();
   const [manual, setManual] = useState(false);
   const [mp, setMp] = useState('');
-  const [busy, setBusy] = useState(false);
   const themeKey = useChartTheme();
   const t = chartTheme();
 
@@ -78,6 +77,18 @@ export default function StockDetailPage() {
     };
   }, [hist, h, range, themeKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (!stock) return;
+    const tick = () => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+      void refreshQuotes([stock]).catch(() => undefined);
+    };
+    if (!price || Date.now() - price.marketTime > 60_000) tick();
+    if (marketState(stock.market) !== 'open') return;
+    const timer = window.setInterval(tick, 60_000);
+    return () => window.clearInterval(timer);
+  }, [stock?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // 讓 AI 對話知道你正在看哪一檔（在這裡說「買 1 張這檔」就會對到它）；只有代號、名稱與持有股數
   useScreenDetail(stock ? `個股頁：${stock.symbol} ${stock.name}（${stock.market}）${h && h.pos.shares.gt(0) ? `，目前持有 ${h.pos.shares.toString()} 股` : '，目前沒有持股'}` : null);
   if (stock === undefined) return <main className="page"><SkeletonRows /></main>;
@@ -85,12 +96,6 @@ export default function StockDetailPage() {
   const st = marketState(stock.market);
   const chg = price ? Number(price.changeDec) : 0;
   const cur = stock.currency;
-
-  const refresh = async () => {
-    setBusy(true);
-    const r = await refreshQuotes([stock]).finally(() => setBusy(false));
-    useUI.getState().showSnack({ text: r.updated ? `已更新（${[...r.sources].join('、')}）` : `更新失敗：${describeQuoteErrors(r.errors)}。也可以手動輸入現價` });
-  };
 
   return (
     <main className="page">
@@ -112,7 +117,6 @@ export default function StockDetailPage() {
           <span className="chip" style={{ ['--c' as string]: st === 'open' ? 'var(--success)' : 'var(--text-3)' }}>{MARKET_STATE_LABEL[st]}</span>
           {price ? `${price.isManual ? '手動輸入' : price.source} · ${new Date(price.marketTime).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}` : '尚無報價'}
           {price?.highDec && <span className="num">高 {price.highDec} / 低 {price.lowDec}</span>}
-          <button className="pill" onClick={() => void refresh()} disabled={busy} style={{ minHeight: 32, padding: '0 10px', fontSize: '0.78rem' }}>{busy ? '更新中…' : '重新整理'}</button>
           <button className="pill" onClick={() => { setMp(price?.priceDec ?? ''); setManual(true); }} style={{ minHeight: 32, padding: '0 10px', fontSize: '0.78rem' }}>手動輸入現價</button>
         </div>
       </section>

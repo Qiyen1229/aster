@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { getAiStatus, type AiQuotaWindow, type AiStatus } from '@/services/ai';
 import { useSettings } from '@/stores/settings';
 import { SwitchField } from '@/ui/form';
+import { Disclosure } from '@/ui/Collapse';
 import { Icon } from '@/ui/Icon';
 
 const resetText = (iso: string) => new Date(iso + 'Z').toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -46,13 +47,17 @@ export default function AiPage() {
         <div style={{ width: 44 }} />
       </header>
       <div className="list">
-        <SwitchField label="啟用 Cilo" checked={!!ai?.enabled} onChange={(v) => set('ai', { ...ai, enabled: v })}
+        <SwitchField settingId="ai.enabled" label="啟用 Cilo" checked={!!ai?.enabled} onChange={(v) => set('ai', { ...ai, enabled: v })}
           sub="對話框的操作助手（整理帳本）、拍照記帳、帳單截圖對帳、一句話記帳看不懂時請 Cilo 解析" />
-        <SwitchField label="允許 Cilo 分析我的收支統計" checked={!!ai?.enabled && !!ai?.allowData} onChange={(v) => set('ai', { ...ai, enabled: ai?.enabled || v, allowData: v, auto: v ? ai?.auto : false })}
+        <SwitchField settingId="ai.allowData" label="允許 Cilo 分析我的收支統計" checked={!!ai?.enabled && !!ai?.allowData} onChange={(v) => set('ai', { ...ai, enabled: ai?.enabled || v, allowData: v, auto: v ? ai?.auto : false })}
           sub="用於對話框問 Cilo、操作助手依你的花費規劃預算、報表／專案／帳戶的白話解說" />
-        <SwitchField label="首頁自動顯示「上週重點」" checked={!!ai?.enabled && !!ai?.allowData && !!ai?.auto} onChange={(v) => set('ai', { ...ai, enabled: true, allowData: true, auto: v })}
-          sub="每週最多自動用 1 點額度；沒開的話只在你按下按鈕時才用 Cilo" />
       </div>
+      <Disclosure summary="進階設定" className="set-details" style={{ marginTop: 8 }} focusIds={['ai.autoWeekly']}>
+        <div className="list" style={{ marginTop: 8 }}>
+          <SwitchField settingId="ai.autoWeekly" label="首頁自動顯示「上週重點」" checked={!!ai?.enabled && !!ai?.allowData && !!ai?.auto} onChange={(v) => set('ai', { ...ai, enabled: true, allowData: true, auto: v })}
+            sub="每週最多自動用 1 點額度；沒開的話只在你按下按鈕時才用 Cilo" />
+        </div>
+      </Disclosure>
       <div className="list">
         <button className="row" onClick={() => navigate('/settings/ai/sent')}>
           <span className="row-main"><span className="row-title">🔍 查看送出過什麼</span><span className="row-sub" style={{ display: 'block' }}>每一次送去 Cilo 的原文都記在這台裝置，隨時檢查</span></span>

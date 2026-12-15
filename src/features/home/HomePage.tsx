@@ -224,7 +224,7 @@ export default function HomePage() {
       >
         <span className="ptr-pill">
           {!result && <span className="ptr-spinner" aria-hidden="true" />}
-          <span>{result?.message ?? (refreshing ? '同步更新中…' : armed ? '放開立即同步' : '下拉同步')}</span>
+          <span>{result?.message ?? (refreshing ? '同步更新中…' : armed ? '放開立即同步' : '')}</span>
         </span>
       </div>
 

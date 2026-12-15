@@ -22,13 +22,10 @@ const LEVEL_COLOR = { over: 'var(--danger)', critical: 'var(--warning)', early: 
 
 export function InsightsResults() {
   const navigate = useNavigate();
-  const cfg = useSettings((s) => s.insights);
   const snap = useLiveQuery(() => loadSnapshot(), [], undefined as InsightsSnapshot | null | undefined);
-  const on = cfg.anomaly || cfg.budgetWarn;
 
   // 進來時用（新的）快取；過期才重算
-  useEffect(() => { if (on) void runInsights(); }, [on, cfg.anomaly, cfg.budgetWarn]);
-  if (!on) return null;
+  useEffect(() => { void runInsights(); }, []);
 
   const findings = snap?.findings ?? [];
   const warnings = snap?.warnings ?? [];
@@ -41,37 +38,31 @@ export function InsightsResults() {
       {snap === undefined ? <SkeletonRows /> : (
         <>
           {snap && <p className="muted" style={{ fontSize: '0.8rem', margin: '0 4px 8px' }}>目前的偵測結果（上次偵測 {new Date(snap.at).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}）</p>}
-          {cfg.budgetWarn && (
-            <>
-              <div className="section-title">預算預警</div>
-              {warnings.length === 0 ? (
-                <div className="card glass" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', margin: '4px 0 12px' }}>
-                  <span
-                    style={{
-                      width: 26,
-                      height: 26,
-                      borderRadius: '50%',
-                      background: 'color-mix(in srgb, var(--success) 15%, transparent)',
-                      color: 'var(--success)',
-                      display: 'inline-grid',
-                      placeItems: 'center',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <Icon name="check" size={16} />
-                  </span>
-                  <div style={{ fontSize: '0.88rem', color: 'var(--text-2)' }}>
-                    目前所有預算的花費速度都在額度內
-                  </div>
-                </div>
-              ) : (
-                warnings.map((w) => <WarningCard key={w.id} w={w} onOpen={() => navigate('/plan?tab=budget')} />)
-              )}
-            </>
+          <div className="section-title">預算預警</div>
+          {warnings.length === 0 ? (
+            <div className="card glass" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', margin: '4px 0 12px' }}>
+              <span
+                style={{
+                  width: 26,
+                  height: 26,
+                  borderRadius: '50%',
+                  background: 'color-mix(in srgb, var(--success) 15%, transparent)',
+                  color: 'var(--success)',
+                  display: 'inline-grid',
+                  placeItems: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <Icon name="check" size={16} />
+              </span>
+              <div style={{ fontSize: '0.88rem', color: 'var(--text-2)' }}>
+                目前所有預算的花費速度都在額度內
+              </div>
+            </div>
+          ) : (
+            warnings.map((w) => <WarningCard key={w.id} w={w} onOpen={() => navigate('/plan?tab=budget')} />)
           )}
-          {cfg.anomaly && (
-            <>
-              <div className="section-title">需要留意</div>
+          <div className="section-title">需要留意</div>
               {warnList.length === 0 ? (
                 <div className="card glass" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', margin: '4px 0 12px' }}>
                   <span
@@ -97,8 +88,6 @@ export function InsightsResults() {
               ) : warnList.map((f) => <FindingCard key={f.id} f={f} />)}
               {infoList.length > 0 && <div className="section-title">其他發現</div>}
               {infoList.map((f) => <FindingCard key={f.id} f={f} />)}
-            </>
-          )}
           <p className="muted" style={{ fontSize: '0.75rem', margin: '12px 8px 0' }}>
             依據最近 14 個月的帳目；資料太少或金額太小不判斷，以免誤報。按「略過」後不再提醒（會同步到其他裝置）。
           </p>

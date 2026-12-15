@@ -2,23 +2,22 @@
  * 自動分類規則：備註／商家文字 → 分類（可加標籤）。
  * 包含三頁籤：規則清單（含生命週期狀態與信心度）、規則模擬器（含近 90 天歷史 Dry-run）、規則健康儀表板。
  */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/schema';
 import type { CategoryRule, RuleStatus } from '@/db/types';
-import { categoryLabel, useAccounts, useCategories } from '@/app/hooks';
-import { ruleCandidates, saveRule } from '@/services/autocat';
+import { useAccounts, useCategories } from '@/app/hooks';
 import { computeRuleConfidence } from '@/services/decisionLog';
 import { CONFIDENCE_LABEL } from '@/features/inbox/InboxDecisionUI';
-import { useUI } from '@/stores/ui';
 import { EmptyState, Segmented } from '@/ui/controls';
+import { Disclosure } from '@/ui/Collapse';
 import { Icon } from '@/ui/Icon';
 import { blankRule, RULE_MATCH_LABEL, RuleEditorSheet, ruleTargetSummary, type RuleDraft } from './RuleEditorSheet';
 import { RulesSimulatorTab } from './RulesSimulatorTab';
 import { RULE_STATUS_LABEL, RulesHealthTab } from './RulesHealthTab';
 
-type RulesTab = 'list' | 'simulator' | 'health';
+type ToolsTab = 'simulator' | 'health';
 
 function effectiveStatus(r: CategoryRule): RuleStatus {
   if (r.status === 'retired') return 'retired';
@@ -31,12 +30,10 @@ export default function RulesPage() {
   const { map: catMap } = useCategories();
   const { map: accMap } = useAccounts();
   const rules = (useLiveQuery(() => db.rules.orderBy('priority').toArray(), []) ?? []).filter((r) => !r.deletedAt);
-  const [tab, setTab] = useState<RulesTab>('list');
+  const [toolTab, setToolTab] = useState<ToolsTab>('simulator');
   const [draft, setDraft] = useState<RuleDraft | null>(null);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | RuleStatus>('all');
-  const [cands, setCands] = useState<Awaited<ReturnType<typeof ruleCandidates>>>([]);
-  useEffect(() => { void ruleCandidates().then(setCands).catch(() => undefined); }, [rules.length]);
 
   const statusCounts = rules.reduce<Record<RuleStatus, number>>(
     (acc, r) => {
@@ -56,16 +53,6 @@ export default function RulesPage() {
       .some((f) => (f ?? '').toLowerCase().includes(qLower));
   });
 
-  const setRuleStatus = async (r: CategoryRule, nextStatus: RuleStatus) => {
-    await saveRule({
-      ...r,
-      status: nextStatus,
-      enabled: nextStatus !== 'paused' && nextStatus !== 'retired',
-      statusReason: `使用者手動切換為「${RULE_STATUS_LABEL[nextStatus]}」`,
-    });
-    useUI.getState().showSnack({ text: `已切換為「${RULE_STATUS_LABEL[nextStatus]}」` });
-  };
-
   return (
     <main className="page">
       <header className="topbar">
@@ -74,48 +61,35 @@ export default function RulesPage() {
         <button className="icon-btn" aria-label="新增規則" onClick={() => setDraft(blankRule())}><Icon name="plus" /></button>
       </header>
 
-      <div style={{ marginBottom: 12 }}>
-        <Segmented
-          value={tab}
-          ariaLabel="規則頁籤"
-          onChange={setTab}
-          options={[
-            { value: 'list', label: '規則清單' },
-            { value: 'simulator', label: '規則模擬器' },
-            { value: 'health', label: '規則健康' },
-          ]}
-        />
-      </div>
-
-      {tab === 'list' && (
+      {rules.length === 0 ? (
+        <EmptyState emoji="🪄" title="還沒有規則" text="例如：「全聯」→ 日用品、「遠東百貨板橋分公司」→ 牛肉麵 · 晚餐。" action={<button className="btn small" onClick={() => setDraft(blankRule())}>新增規則</button>} />
+      ) : (
         <>
-          {rules.length === 0 ? (
-            <EmptyState emoji="🪄" title="還沒有規則" text="例如：「全聯」→ 日用品、「遠東百貨板橋分公司」→ 牛肉麵 · 晚餐。" action={<button className="btn small" onClick={() => setDraft(blankRule())}>新增規則</button>} />
-          ) : (
-            <>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
-                <input
-                  type="search"
-                  className="input"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="搜尋關鍵字、改名、卡別…"
-                  aria-label="搜尋規則"
-                />
-                <div className="wrap-chips">
-                  <button type="button" className="pill" aria-pressed={statusFilter === 'all'} onClick={() => setStatusFilter('all')}>
-                    全部（{rules.length}）
+          {rules.length > 8 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+              <input
+                type="search"
+                className="input"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜尋關鍵字、改名、卡別…"
+                aria-label="搜尋規則"
+              />
+              <div className="wrap-chips">
+                <button type="button" className="pill" aria-pressed={statusFilter === 'all'} onClick={() => setStatusFilter('all')}>
+                  全部（{rules.length}）
+                </button>
+                {(['active', 'shadow', 'paused', 'retired'] as const).map((st) => statusCounts[st] > 0 && (
+                  <button key={st} type="button" className="pill" aria-pressed={statusFilter === st} onClick={() => setStatusFilter(st)}>
+                    {RULE_STATUS_LABEL[st]}（{statusCounts[st]}）
                   </button>
-                  {(['active', 'shadow', 'paused', 'retired'] as const).map((st) => statusCounts[st] > 0 && (
-                    <button key={st} type="button" className="pill" aria-pressed={statusFilter === st} onClick={() => setStatusFilter(st)}>
-                      {RULE_STATUS_LABEL[st]}（{statusCounts[st]}）
-                    </button>
-                  ))}
-                </div>
+                ))}
               </div>
-              {filteredRules.length === 0 ? (
-                <div className="card muted">沒有符合篩選條件的規則。</div>
-              ) : (
+            </div>
+          )}
+          {filteredRules.length === 0 ? (
+            <div className="card muted">沒有符合篩選條件的規則。</div>
+          ) : (
             <div className="list">
               {filteredRules.map((r) => {
                 const st = effectiveStatus(r);
@@ -161,58 +135,36 @@ export default function RulesPage() {
                         {r.source ? ` · 來源：${r.source}` : ''}
                       </div>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} onClick={(ev) => ev.stopPropagation()}>
-                      {st === 'shadow' && (
-                        <button type="button" className="pill accent-pill" style={{ height: 28, fontSize: '0.75rem' }} onClick={() => void setRuleStatus(r, 'active')}>
-                          升為啟用
-                        </button>
-                      )}
-                      {(st === 'paused' || st === 'retired' || st === 'candidate') && (
-                        <button type="button" className="pill accent-pill" style={{ height: 28, fontSize: '0.75rem' }} onClick={() => void setRuleStatus(r, 'active')}>
-                          {st === 'candidate' ? '直接啟用' : '恢復啟用'}
-                        </button>
-                      )}
-                      {st === 'active' && (
-                        <button type="button" className="pill" style={{ height: 28, fontSize: '0.75rem' }} onClick={() => void setRuleStatus(r, 'paused')}>
-                          暫停
-                        </button>
-                      )}
-                      {st !== 'retired' && (
-                        <button type="button" className="pill" style={{ height: 28, fontSize: '0.75rem' }} onClick={() => void setRuleStatus(r, 'retired')}>
-                          停用
-                        </button>
-                      )}
-                      <Icon name="chevronR" className="row-chev" />
-                    </div>
+                    <Icon name="chevronR" className="row-chev" />
                   </div>
                 );
               })}
             </div>
-              )}
-            </>
-          )}
-
-          {cands.length > 0 && (
-            <>
-              <div className="section-title">建議建立的規則</div>
-              <div className="list">
-                {cands.map((c) => (
-                  <div key={`${c.kind}|${c.text}`} className="row">
-                    <div className="row-main">
-                      <div className="row-title">「{c.text}」→ {categoryLabel(catMap, c.categoryId)}</div>
-                      <div className="row-sub">過去 {c.count} 筆幾乎都記在這個分類</div>
-                    </div>
-                    <button className="btn small tinted" onClick={() => void saveRule({ ...blankRule(c.kind, c.categoryId, c.text) }).then(() => useUI.getState().showSnack({ text: '已建立規則' }))}>建立</button>
-                  </div>
-                ))}
-              </div>
-            </>
           )}
         </>
       )}
 
-      {tab === 'simulator' && <RulesSimulatorTab />}
-      {tab === 'health' && <RulesHealthTab onEditRule={(d) => setDraft(d)} />}
+      <Disclosure
+        summary="進階工具（規則模擬器／規則健康）"
+        className="set-details"
+        style={{ marginTop: 14 }}
+        focusIds={['rules.simulator', 'rules.health']}
+      >
+        <div style={{ margin: '10px 0 12px' }} data-setting-id="rules.simulator">
+          <Segmented
+            value={toolTab}
+            ariaLabel="進階規則工具"
+            onChange={setToolTab}
+            options={[
+              { value: 'simulator', label: '規則模擬器' },
+              { value: 'health', label: '規則健康' },
+            ]}
+          />
+        </div>
+        <div data-setting-id="rules.health">
+          {toolTab === 'simulator' ? <RulesSimulatorTab /> : <RulesHealthTab onEditRule={(d) => setDraft(d)} />}
+        </div>
+      </Disclosure>
 
       <RuleEditorSheet draft={draft} onChange={setDraft} onClose={() => setDraft(null)} />
     </main>

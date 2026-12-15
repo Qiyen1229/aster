@@ -19,6 +19,7 @@ import { useUI } from '@/stores/ui';
 import { Amount, EmptyState, Segmented, SkeletonRows } from '@/ui/controls';
 import { CatIcon } from '@/ui/Icon';
 import { AccountField, AmountField, CategoryField, DateField, SelectField, SwitchField, TextField } from '@/ui/form';
+import { Disclosure } from '@/ui/Collapse';
 import { Sheet } from '@/ui/Sheet';
 import { SwipeRow } from '@/ui/SwipeRow';
 import { useSwipeDelete } from '@/ui/useSwipeDelete';
@@ -192,16 +193,16 @@ function DurableForm({ edit, onClose, onDelete }: { edit?: Durable; onClose: () 
   /** 自訂期限（年；0＝沒有自訂）。目前值不是預設選項時視為自訂 */
   const [custom, setCustom] = useState(edit?.lifeYears && !LIFE_PRESETS.includes(edit.lifeYears) ? edit.lifeYears : 0);
   const [lifeOpen, setLifeOpen] = useState(false);
-  const [trackUses, setTrackUses] = useState(!!edit?.trackUses);
-  const [uses, setUses] = useState(String(edit?.uses ?? 0));
+  const [uses, setUses] = useState(edit?.trackUses ? String(edit.uses ?? 0) : '');
   const [note, setNote] = useState(edit?.note ?? '');
   const cur = edit?.currency ?? base;
   const save = async () => {
     const v = evaluate(price || '0');
     if (!name.trim() || !v || v.lte(0)) { useUI.getState().showSnack({ text: '請輸入名稱與購入價' }); return; }
+    const hasUses = uses.trim() !== '';
     const patch = {
       name: name.trim(), icon, purchaseDate: date, costMinor: toMinor(v, cur), currency: cur, lifeYears: years || undefined,
-      trackUses, uses: trackUses ? Math.max(0, Math.round(Number(uses) || 0)) : undefined, note: note.trim() || undefined,
+      trackUses: hasUses, uses: hasUses ? Math.max(0, Math.round(Number(uses) || 0)) : undefined, note: note.trim() || undefined,
     };
     if (edit) await updateDurable(edit.id, patch); else await addDurable(patch);
     useUI.getState().showSnack({ text: edit ? '已更新' : `已加入，從 ${date.replace(/-/g, '/')} 開始算每天的成本` });
@@ -221,8 +222,7 @@ function DurableForm({ edit, onClose, onDelete }: { edit?: Durable; onClose: () 
         <DateField label="購入日" value={date} onChange={setDate} max={todayKey()} />
         <SelectField label="預計使用" value={custom > 0 && years === custom ? -1 : years} options={lifeOptions(custom)}
           onChange={(v) => { if (v < 0) setLifeOpen(true); else setYears(v); }} />
-        <SwitchField label="追蹤使用次數" sub="單車、相機、樂器這類用「次」比用「天」有意義的物品，可以算每次使用成本" checked={trackUses} onChange={setTrackUses} />
-        {trackUses && <TextField label="目前已使用" value={uses} onChange={(v) => setUses(v.replace(/\D/g, ''))} inputMode="numeric" maxLength={6} />}
+        <TextField label="已使用次數" value={uses} onChange={(v) => setUses(v.replace(/\D/g, ''))} inputMode="numeric" maxLength={6} placeholder="選填（如單車／相機）" />
         <TextField label="備註" value={note} onChange={setNote} maxLength={100} />
       </div>
       {edit ? (
@@ -255,7 +255,14 @@ function SellForm({ d, onClose }: { d: Durable; onClose: () => void }) {
   const pay = accounts.list.filter((a) => a.type !== 'loan' && a.type !== 'brokerage');
   const [price, setPrice] = useState('');
   const [date, setDate] = useState(todayKey());
-  const [record, setRecord] = useState(true);
+  const [record, setRecord] = useState(() => {
+    try {
+      const saved = localStorage.getItem('aster.pref.durableSellRecord');
+      if (saved === '0') return false;
+      if (saved === '1') return true;
+    } catch { /* 忽略 */ }
+    return true;
+  });
   const [accPick, setAccId] = useState('');
   const [catPick, setCatId] = useState('');
   // 帳戶與分類資料是非同步載入的：還沒選過就用預設（上次用的帳戶、「其他」收入分類）
@@ -276,14 +283,23 @@ function SellForm({ d, onClose }: { d: Durable; onClose: () => void }) {
       <div className="list">
         <AmountField label="二手賣了多少（淘汰或送人留空）" value={price} onChange={setPrice} currency={d.currency} />
         <DateField label="處置日" value={date} onChange={setDate} min={d.purchaseDate} max={todayKey()} />
-        {sale > 0 && (
-          <>
-            <SwitchField label="同時記一筆收入" checked={record} onChange={setRecord} />
-            {record && <AccountField label="入帳帳戶" value={accId} onChange={setAccId} accounts={pay} />}
-            {record && <CategoryField label="收入分類" value={catId} onChange={setCatId} categories={cats.all} kind="income" />}
-          </>
-        )}
+        {sale > 0 && record && <AccountField label="入帳帳戶" value={accId} onChange={setAccId} accounts={pay} />}
+        {sale > 0 && record && <CategoryField label="收入分類" value={catId} onChange={setCatId} categories={cats.all} kind="income" />}
       </div>
+      {sale > 0 && (
+        <Disclosure summary="進階選項" className="set-details" style={{ marginBottom: 10 }}>
+          <div className="list" style={{ marginTop: 8 }}>
+            <SwitchField
+              label="同時記一筆收入"
+              checked={record}
+              onChange={(v) => {
+                setRecord(v);
+                try { localStorage.setItem('aster.pref.durableSellRecord', v ? '1' : '0'); } catch { /* 忽略 */ }
+              }}
+            />
+          </div>
+        </Disclosure>
+      )}
       <div className="card glass" aria-live="polite">
         <div className="muted" style={{ fontSize: '0.8rem' }}>{d.name}陪了你 {preview.days.toLocaleString()} 天</div>
         <div className="num dur-perday" style={{ fontSize: '1.4rem' }}>{fm(preview.perDayMinor, d.currency)}<span className="muted dur-unit">／天</span></div>

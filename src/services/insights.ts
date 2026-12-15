@@ -23,10 +23,7 @@ export { loadSnapshot };
 const FRESH_MS = 10 * 60_000;
 const MAX_DISMISSED = 200;
 
-export const insightsOn = () => {
-  const i = useSettings.getState().insights;
-  return !!i && (i.anomaly || i.budgetWarn);
-};
+export const insightsOn = () => true;
 
 
 /** 偵測需要的資料（分類、已登記的週期帳目、近 14 個月的帳目與各種查詢函式）：批次偵測與單筆檢查共用 */
@@ -70,7 +67,7 @@ export async function computeInsights(today = todayKey()): Promise<InsightsSnaps
   let findings: Finding[] = [];
   let warnings: BudgetWarning[] = [];
 
-  if (cfg.anomaly) {
+  {
     const { input } = await loadDetectInput(today);
     const dismissed = new Set(cfg.dismissed);
     findings = detectInsights(input, dismissed);
@@ -83,7 +80,7 @@ export async function computeInsights(today = todayKey()): Promise<InsightsSnaps
     }
   }
 
-  if (cfg.budgetWarn) {
+  {
     const views = await computeBudgets(today);
     warnings = forecastAll(views.map((v) => ({
       id: v.budget.id, name: v.budget.name, limit: v.status.limit, spent: v.status.spent, period: v.period, today,
@@ -104,7 +101,7 @@ export async function computeInsights(today = todayKey()): Promise<InsightsSnaps
  */
 export async function checkNewTransactions(ids: string[], today = todayKey()): Promise<number> {
   const st = useSettings.getState();
-  if (!st.insights.anomaly || !ids.length) return 0;
+  if (!ids.length) return 0;
   const store = await loadAi();
   const todo = ids.filter((id) => !store.checked.includes(id));
   if (!todo.length) return 0;
@@ -227,7 +224,7 @@ export function installNewTxWatcher(): void {
     void checkNewTransactions(ids).catch(() => undefined);
   };
   db.transactions.hook('creating', (_pk, obj) => {
-    if (!isFreshExpense(obj) || !useSettings.getState().insights?.anomaly) return;
+    if (!isFreshExpense(obj)) return;
     queue.add(obj.id);
     clearTimeout(timer);
     timer = setTimeout(flush, 1500);

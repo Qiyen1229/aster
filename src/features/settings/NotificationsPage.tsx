@@ -11,6 +11,7 @@ import { useSettings } from '@/stores/settings';
 import { useUI } from '@/stores/ui';
 import { Switch } from '@/ui/controls';
 import { CustomSelect, DateField } from '@/ui/form';
+import { Disclosure } from '@/ui/Collapse';
 import { NotifTabs } from './NotifTabs';
 import { Icon } from '@/ui/Icon';
 import type { NotifySettings } from '@/db/repo/settings';
@@ -73,7 +74,7 @@ export default function NotificationsPage() {
         )}
       </div>
       <div className="list">
-        <div className="field"><span className="label" style={{ flex: 1 }}>系統通知</span>
+        <div className="field" data-setting-id="notify.system"><span className="label" style={{ flex: 1 }}>系統通知</span>
           <Switch checked={n.enabled && perm === 'granted'} label="系統通知" onChange={async (v) => {
             if (v && perm !== 'granted') { const r = await requestPermission(); setPerm(r); if (r !== 'granted') return; }
             set({ enabled: v });
@@ -84,7 +85,7 @@ export default function NotificationsPage() {
         <>
           <div className="section-title">背景推播</div>
           <div className="list">
-            <div className="field"><LabelHint id="nt.push" label="App 關閉時也提醒" hint="經你的伺服器發送：每日記帳、繳款、續約、心願、週報月報、備份" />
+            <div className="field" data-setting-id="notify.push"><LabelHint id="nt.push" label="App 關閉時也提醒" hint="經你的伺服器發送：每日記帳、繳款、續約、心願、週報月報、備份" />
               <Switch checked={n.push} label="背景推播" onChange={async (v) => {
                 setPushBusy(true);
                 try {
@@ -112,22 +113,18 @@ export default function NotificationsPage() {
       )}
       <div className="section-title">提醒項目</div>
       <div className="list">
-        {row('每日記帳提醒', 'daily', '設定時間後若當天沒有記帳')}
-        {n.daily && <DateField label="提醒時間" type="time" value={n.dailyTime} onChange={(v) => set({ dailyTime: v || '21:00' })} />}
-        {row('信用卡繳款提醒', 'cardDue')}
-        {n.cardDue && <div className="field"><span className="label">提前天數</span><CustomSelect title="提前天數" value={String(n.cardDueDays)} onChange={(val) => set({ cardDueDays: Number(val) })} options={[1, 2, 3, 5, 7].map((d) => ({ value: String(d), label: `${d} 天` }))} /></div>}
-        {row('預算警示', 'budget')}
-        {row('訂閱與週期帳目', 'subscription')}
-        {row('到價提醒', 'priceAlert')}
         {row('每週摘要', 'weekly')}
         {row('每月月報', 'monthly')}
-        <div className="field">
-          <span className="label" style={{ flex: 1, width: 'auto' }}>應收帳款催收提醒</span>
-          <Switch checked={n.debtRemind !== false} onChange={(v) => set({ debtRemind: v })} label="應收帳款催收提醒" />
-        </div>
-        {n.debtRemind !== false && (
-          <div className="field">
-            <span className="label">超過天數</span>
+      </div>
+      <Disclosure summary="進階提醒微調" className="set-details" style={{ marginTop: 10 }} focusIds={['notify.daily', 'notify.cardDueDays', 'notify.debtRemindDays']}>
+        <div className="list" style={{ marginTop: 8 }}>
+          <div data-setting-id="notify.daily">
+            {row('每日記帳提醒', 'daily', '設定時間後若當天沒有記帳')}
+            {n.daily && <DateField label="提醒時間" type="time" value={n.dailyTime} onChange={(v) => set({ dailyTime: v || '21:00' })} />}
+          </div>
+          <div className="field" data-setting-id="notify.cardDueDays"><span className="label">信用卡繳款提前天數</span><CustomSelect title="提前天數" value={String(n.cardDueDays)} onChange={(val) => set({ cardDueDays: Number(val) })} options={[1, 2, 3, 5, 7].map((d) => ({ value: String(d), label: `${d} 天` }))} /></div>
+          <div className="field" data-setting-id="notify.debtRemindDays">
+            <span className="label">應收帳款催收天數</span>
             <CustomSelect
               title="應收帳款催收天數"
               value={String(n.debtRemindDays ?? 30)}
@@ -135,10 +132,8 @@ export default function NotificationsPage() {
               options={[14, 30, 60, 90].map((d) => ({ value: String(d), label: `${d} 天` }))}
             />
           </div>
-        )}
-        {row('備份提醒', 'backup')}
-        {n.backup && <div className="field"><span className="label">每隔</span><CustomSelect title="備份提醒間隔" value={String(n.backupDays)} onChange={(val) => set({ backupDays: Number(val) })} options={[7, 14, 30, 60].map((d) => ({ value: String(d), label: d === 7 ? '每週（7 天）' : `${d} 天` }))} /></div>}
-      </div>
+        </div>
+      </Disclosure>
       <button className="btn tinted" onClick={async () => {
         await notify('🔔 測試通知', '如果你看到這則通知，代表設定成功', '/', 'daily_log', `test:${Date.now()}`);
         useUI.getState().showSnack({ text: perm === 'granted' && n.enabled ? '已送出測試通知' : '已加入提醒中心（系統通知未開啟）' });

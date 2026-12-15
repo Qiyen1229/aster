@@ -131,14 +131,11 @@ describe('到價提醒：只在穿越時通知一次', () => {
     await price('2250'); expect(await checkPriceAlerts()).toHaveLength(0);
   });
 
-  it('到價提醒全域開關 notify.priceAlert 關閉時不觸發', async () => {
+  it('舊設定 notify.priceAlert 為 false 時仍固定觸發到價提醒', async () => {
     await setup({ op: '<=', priceDec: '2300' });
     const { useSettings } = await import('@/stores/settings');
     useSettings.getState().set('notify', { ...useSettings.getState().notify, priceAlert: false });
     await price('2290');
-    expect(await checkPriceAlerts()).toHaveLength(0);
-    // 開啟後正常觸發
-    useSettings.getState().set('notify', { ...useSettings.getState().notify, priceAlert: true });
     expect(await checkPriceAlerts()).toHaveLength(1);
   });
 });

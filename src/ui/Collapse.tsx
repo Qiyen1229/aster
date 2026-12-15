@@ -79,6 +79,7 @@ export function Disclosure({
   summaryClassName,
   style,
   defaultOpen = false,
+  focusIds,
   children,
 }: {
   summary: ReactNode;
@@ -86,9 +87,26 @@ export function Disclosure({
   summaryClassName?: string;
   style?: CSSProperties;
   defaultOpen?: boolean;
+  focusIds?: string[];
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(() => {
+    if (defaultOpen) return true;
+    if (!focusIds?.length || typeof window === 'undefined') return false;
+    const focus = new URLSearchParams(window.location.search).get('focus');
+    return !!focus && focusIds.includes(focus);
+  });
+
+  useEffect(() => {
+    if (!focusIds?.length) return;
+    const onFocus = (ev: Event) => {
+      const id = (ev as CustomEvent<{ id?: string }>).detail?.id;
+      if (id && focusIds.includes(id)) setOpen(true);
+    };
+    window.addEventListener('aster:setting-focus', onFocus);
+    return () => window.removeEventListener('aster:setting-focus', onFocus);
+  }, [focusIds]);
+
   return (
     <div className={`disclosure${open ? ' is-open' : ''}${className ? ` ${className}` : ''}`} style={style}>
       <button

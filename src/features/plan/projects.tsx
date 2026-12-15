@@ -103,19 +103,20 @@ function ProjectForm({ project, onClose }: { project?: Project; onClose: () => v
   const [currency, setCurrency] = useState(project?.currency ?? base);
   const [budget, setBudget] = useState(project?.budgetMinor ? fromMinor(project.budgetMinor, project.currency).toString() : '');
   const [note, setNote] = useState(project?.note ?? '');
+  const isTravelAuto = (ic: string, nm: string) =>
+    ic === '🧳' || ic === '✈️' || ic === '🏝️' || ic === '🗾' || /旅行|旅遊|日本|出國|度假/.test(nm);
   const [isTravel, setIsTravel] = useState(
-    project?.isTravel !== undefined
-      ? !!project.isTravel
-      : (icon === '🧳' || icon === '✈️' || icon === '🏝️' || icon === '🗾' || /旅行|旅遊|日本|出國|度假/.test(name))
+    project?.isTravel !== undefined ? !!project.isTravel : isTravelAuto(icon, name)
   );
   const navigate = useNavigate();
 
   const save = async () => {
     if (!name.trim()) { useUI.getState().showSnack({ text: '請輸入專案名稱' }); return; }
     const b = budget ? evaluate(budget) : null;
+    const travelFlag = project ? isTravel : isTravelAuto(icon, name);
     const id = await saveProject({
       name: name.trim(), icon, color, start, end: end || undefined, currency, budgetMinor: b && b.gt(0) ? toMinor(b, currency) : undefined,
-      status: project?.status ?? 'active', note, isTravel,
+      status: project?.status ?? 'active', note, isTravel: travelFlag,
     }, project?.id);
     onClose();
     if (!project) navigate(`/plan/projects/${id}`);
@@ -134,13 +135,15 @@ function ProjectForm({ project, onClose }: { project?: Project; onClose: () => v
       </div>
       <div className="list">
         <TextField label="名稱" value={name} onChange={setName} placeholder="例如：日本旅行" />
-        <div className="field" style={{ flexWrap: 'nowrap', justifyContent: 'space-between', padding: '10px 16px' }}>
-          <div className="row-main">
-            <div className="row-title">設為旅遊專案</div>
-            <div className="row-sub row-sub-wrap">啟用後可切換專屬「旅遊模式」，首頁與報表專案特化</div>
+        {project && (
+          <div className="field" style={{ flexWrap: 'nowrap', justifyContent: 'space-between', padding: '10px 16px' }}>
+            <div className="row-main">
+              <div className="row-title">設為旅遊專案</div>
+              <div className="row-sub row-sub-wrap">啟用後可切換專屬「旅遊模式」，首頁與報表專案特化</div>
+            </div>
+            <Switch checked={isTravel} onChange={setIsTravel} label="設為旅遊專案" />
           </div>
-          <Switch checked={isTravel} onChange={setIsTravel} label="設為旅遊專案" />
-        </div>
+        )}
         <DateField label="開始" value={start} onChange={setStart} />
         <DateField label="結束" value={end} onChange={setEnd} min={start} />
         <CurrencyField label="專案幣別" value={currency} onChange={setCurrency} />

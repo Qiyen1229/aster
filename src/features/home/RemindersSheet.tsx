@@ -1,7 +1,7 @@
 /**
  * 通知中心（獨立頁面 /reminders）：集中處理待處理事項（單筆左滑核實）、收件匣待確認（單列直達）與各類財務提醒。
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/schema';
@@ -19,7 +19,7 @@ export function useUnreadCount() {
   return useLiveQuery(() => db.reminders.where('done').equals(0).count(), []) ?? 0;
 }
 
-function RemindersContent({ onGo }: { onGo?: () => void }) {
+function RemindersContent({ onGo, lastCheckedAt }: { onGo?: () => void; lastCheckedAt?: number | null }) {
   const navigate = useNavigate();
   const list = useLiveQuery(() => db.reminders.orderBy('dueAt').reverse().filter((r) => !r.cleared).limit(60).toArray(), []) ?? [];
   const support = notificationSupport();
@@ -102,34 +102,45 @@ function RemindersContent({ onGo }: { onGo?: () => void }) {
           </div>
         </section>
       )}
+      {lastCheckedAt && (
+        <div className="muted" style={{ fontSize: '0.75rem', textAlign: 'right', padding: '0 4px' }}>
+          上次檢查 {new Date(lastCheckedAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}
+        </div>
+      )}
     </div>
   );
+}
+
+function useAutoReminderCheck(active: boolean) {
+  const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    let lastRun = 0;
+    const run = () => {
+      if (Date.now() - lastRun < 10_000) return;
+      lastRun = Date.now();
+      void runReminderChecks().then(() => setLastCheckedAt(Date.now())).catch(() => undefined);
+    };
+    run();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') run();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [active]);
+  return lastCheckedAt;
 }
 
 export function RemindersPage() {
   const navigate = useNavigate();
   const list = useLiveQuery(() => db.reminders.orderBy('dueAt').reverse().filter((r) => !r.cleared).limit(60).toArray(), []) ?? [];
-  const [check, setCheck] = useState<{ phase: 'idle' | 'busy' | 'done'; found: number }>({ phase: 'idle', found: 0 });
-  const timer = useRef<number>();
+  const lastCheckedAt = useAutoReminderCheck(true);
 
   useEffect(() => {
     return () => {
-      window.clearTimeout(timer.current);
       void markAllRead();
     };
   }, []);
-
-  const recheck = async () => {
-    if (check.phase === 'busy') return;
-    window.clearTimeout(timer.current);
-    setCheck({ phase: 'busy', found: 0 });
-    navigator.vibrate?.(8);
-    const before = await db.reminders.count();
-    await Promise.all([runReminderChecks().catch(() => undefined), new Promise((r) => setTimeout(r, 700))]);
-    const found = Math.max(0, (await db.reminders.count()) - before);
-    setCheck({ phase: 'done', found });
-    timer.current = window.setTimeout(() => setCheck({ phase: 'idle', found: 0 }), 2200);
-  };
 
   return (
     <main className="page">
@@ -144,19 +155,9 @@ export function RemindersPage() {
               清除
             </button>
           )}
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label={check.phase === 'idle' ? '重新檢查' : check.phase === 'busy' ? '檢查中…' : check.found ? `新增 ${check.found} 則` : '沒有新提醒'}
-            title="重新檢查"
-            disabled={check.phase === 'busy'}
-            onClick={() => void recheck()}
-          >
-            {check.phase === 'idle' ? <Icon name="repeat" /> : check.phase === 'busy' ? <Icon name="repeat" className="spin" /> : <Icon name="check" className="recheck-ok" />}
-          </button>
         </div>
       </header>
-      <RemindersContent />
+      <RemindersContent lastCheckedAt={lastCheckedAt} />
     </main>
   );
 }
@@ -164,9 +165,10 @@ export function RemindersPage() {
 export default RemindersPage;
 
 export function RemindersSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const lastCheckedAt = useAutoReminderCheck(open);
   return (
     <Sheet open={open} onClose={() => { void markAllRead(); onClose(); }} title="通知中心">
-      <RemindersContent onGo={onClose} />
+      <RemindersContent onGo={onClose} lastCheckedAt={lastCheckedAt} />
     </Sheet>
   );
 }

@@ -106,6 +106,18 @@ export async function runStartupTasks() {
   await step('taxplan', () => import('./taxplan').then((m) => m.notifyUpcomingDividends()));
   await pause(120);
   await step('insights', () => import('./insights').then((m) => m.runInsights({ notifyNew: true })));
+  await pause(120);
+  await step('health', async () => {
+    const last = (await db.meta.get('lastHealthCheckAt'))?.value as number | undefined;
+    if (last && Date.now() - last < 86_400_000) return;
+    const { runHealthCheck } = await import('./health');
+    const issues = await runHealthCheck();
+    await db.meta.put({ key: 'lastHealthCheckAt', value: Date.now() });
+    if (issues.length > 0) {
+      const { notify } = await import('./notifications');
+      await notify('🩺 發現資料異常', `共 ${issues.length} 項建議修復，點開查看`, '/settings/health', 'insight', `health:${todayKey()}`);
+    }
+  });
 }
 
 let scheduledLock: Promise<void> | null = null;
@@ -165,15 +177,19 @@ export function startAutoRefresh(): () => void {
       await runScheduledAutoBook().catch(() => undefined);
     }
     if (!navigator.onLine) return;
-    const sec = useSettings.getState().quote.refreshSec;
-    if (sec >= 15 && Date.now() - lastQuote >= sec * 1000) {
+    if (Date.now() - lastQuote >= 60_000) {
       lastQuote = Date.now();
       const stocks = await trackedStocks();
       if (stocks.some((s) => marketState(s.market) === 'open')) await updateAllQuotes({ silent: true }).catch(() => undefined);
     }
   };
+  let lastSync = Date.now();
   const onVis = async () => {
     if (document.visibilityState !== 'visible') return;
+    if (navigator.onLine && Date.now() - lastSync >= 60_000) {
+      lastSync = Date.now();
+      void import('./refresh').then((m) => m.refreshAsterData(useSettings.getState().baseCurrency)).catch(() => undefined);
+    }
     // 收件匣每次回到前景都處理（5 秒節流），不等 10 分鐘的補算：刷卡通知送進來要盡快看到
     if (Date.now() - lastInbox >= 5_000) {
       lastInbox = Date.now();
@@ -190,5 +206,10 @@ export function startAutoRefresh(): () => void {
   };
   const id = setInterval(() => void tick(), 5000);
   document.addEventListener('visibilitychange', onVis);
-  return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVis); };
+  if (typeof window !== 'undefined') window.addEventListener('online', onVis);
+  return () => {
+    clearInterval(id);
+    document.removeEventListener('visibilitychange', onVis);
+    if (typeof window !== 'undefined') window.removeEventListener('online', onVis);
+  };
 }

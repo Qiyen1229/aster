@@ -34,7 +34,6 @@ type Weekly = Awaited<ReturnType<typeof import('@/services/ai').autoWeeklyInsigh
 export function AttentionCard({ onGo, hideInbox }: { onGo?: () => void; hideInbox?: boolean }) {
   const navigate = useNavigate();
   const inboxCount = useInboxTotal();
-  const cfg = useSettings((s) => s.insights);
   const snap = useLiveQuery(() => loadSnapshot(), []);
   // 除息提醒與每週重點都要用到較大的模組：動態載入，不放進首頁的初始檔案
   const taxRowsRaw = useLiveQuery(async () => (await import('@/services/taxplan')).taxAlertRows(), []);
@@ -53,9 +52,9 @@ export function AttentionCard({ onGo, hideInbox }: { onGo?: () => void; hideInbo
   }, [aiAuto]);
 
   const rows: { key: string; amount: number; icon: string; text: string; tone?: 'danger' | 'warn'; to?: string }[] = [];
-  if (cfg?.budgetWarn) for (const w of (snap?.warnings ?? []).filter((w) => w.level === 'over').slice(0, 2)) rows.push({ key: w.id, amount: 1, icon: w.level === 'over' ? '⚠️' : '🔔', text: w.title, tone: w.level === 'over' ? 'danger' : 'warn', to: '/plan?tab=budget' });
+  for (const w of (snap?.warnings ?? []).filter((w) => w.level === 'over').slice(0, 2)) rows.push({ key: w.id, amount: 1, icon: w.level === 'over' ? '⚠️' : '🔔', text: w.title, tone: w.level === 'over' ? 'danger' : 'warn', to: '/plan?tab=budget' });
   if (!hideInbox && inboxCount > 0) rows.push({ key: 'inbox', amount: inboxCount, icon: '📥', text: `收件匣有 ${inboxCount} 筆待確認`, to: '/inbox' });
-  const warnN = cfg?.anomaly ? (snap?.findings ?? []).filter((f) => f.severity === 'warn').length : 0;
+  const warnN = (snap?.findings ?? []).filter((f) => f.severity === 'warn').length;
   if (warnN > 0) rows.push({ key: 'anomaly', amount: warnN, icon: '🔎', text: `${warnN} 項消費異常或疑似重複`, });
   for (const t of taxRows) rows.push({ key: t.key, amount: 1, icon: '📅', text: t.text, tone: 'warn', to: '/reports/tax' });
   const weeklyKey = weekly ? `weekly:${weekly.label}` : '';

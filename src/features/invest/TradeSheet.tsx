@@ -20,6 +20,7 @@ import { useSettings } from '@/stores/settings';
 import { snackUndo, useUI, ask } from '@/stores/ui';
 import { Segmented } from '@/ui/controls';
 import { AccountField, AmountField, DateField, SwitchField, TextField } from '@/ui/form';
+import { Disclosure } from '@/ui/Collapse';
 import { Icon } from '@/ui/Icon';
 import { Sheet } from '@/ui/Sheet';
 import { MARKET_LABEL, StockSearch } from './StockSearch';
@@ -97,7 +98,15 @@ function TradeForm({ stockId, initialStock, trade, initialType, deleting, onDele
   const [accountId, setAccountId] = useState(trade?.accountId ?? (inv.defaultBrokerageId || brokerages[0]?.id || ''));
   const brokerage = accounts.map.get(accountId);
   const cashEligible = useMemo(() => accounts.list.filter((a) => !a.archived && (!a.isLiability || a.type === 'credit')), [accounts.list]);
-  const [sync, setSync] = useState(trade?.syncToLedger ?? inv.syncToLedger);
+  const [sync, setSync] = useState(() => {
+    if (trade) return trade.syncToLedger;
+    try {
+      const saved = localStorage.getItem('aster.pref.tradeSync');
+      if (saved === '0') return false;
+      if (saved === '1') return true;
+    } catch { /* 忽略 */ }
+    return inv.syncToLedger;
+  });
   const [cashAccountId, setCashAccountId] = useState(trade?.cashAccountId ?? brokerage?.brokerage?.settlementAccountId ?? accountId);
   const [note, setNote] = useState(trade?.note ?? '');
 
@@ -270,10 +279,24 @@ function TradeForm({ stockId, initialStock, trade, initialType, deleting, onDele
       </div>
       {(type === 'buy' || type === 'sell') && (
         <>
-          <div className="list">
-            <SwitchField label="同步記帳" sub={type === 'buy' ? '從帳戶扣除成交金額，手續費記為支出' : '成交金額入帳，費稅記為支出'} checked={sync} onChange={setSync} />
-            {sync && <AccountField label={type === 'buy' ? '扣款帳戶' : '入帳帳戶'} value={cashAccountId} onChange={setCashAccountId} accounts={accounts.list} filter={(a) => !a.isLiability || a.type === 'credit'} />}
-          </div>
+          {sync && (
+            <div className="list">
+              <AccountField label={type === 'buy' ? '扣款帳戶' : '入帳帳戶'} value={cashAccountId} onChange={setCashAccountId} accounts={accounts.list} filter={(a) => !a.isLiability || a.type === 'credit'} />
+            </div>
+          )}
+          <Disclosure summary="進階選項" className="set-details" style={{ marginBottom: 8 }}>
+            <div className="list" style={{ marginTop: 8 }}>
+              <SwitchField
+                label="同步記帳"
+                sub={type === 'buy' ? '從帳戶扣除成交金額，手續費記為支出' : '成交金額入帳，費稅記為支出'}
+                checked={sync}
+                onChange={(v) => {
+                  setSync(v);
+                  try { localStorage.setItem('aster.pref.tradeSync', v ? '1' : '0'); } catch { /* 忽略 */ }
+                }}
+              />
+            </div>
+          </Disclosure>
           {gross.gt(0) && (
             <div className="card" style={{ fontSize: '0.9rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}><span className="muted">成交金額</span><span className="num">{formatMoney(toMinor(gross, cur), cur)}</span></div>

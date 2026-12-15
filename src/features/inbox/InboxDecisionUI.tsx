@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useState } from 'react';
+import { Disclosure } from '@/ui/Collapse';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/schema';
 import { categoryLabel, useAccounts, useCategories } from '@/app/hooks';
@@ -174,128 +174,16 @@ export function SplitSkipControl({
   disabled?: boolean;
   onSkip: (reason: 'non_tx' | 'duplicate' | 'ignore') => void | Promise<void>;
 }) {
-  const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
-  const btnRef = useRef<HTMLButtonElement>(null);
-
-  const updatePos = () => {
-    const el = btnRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const menuWidth = 176;
-    const pad = 12;
-    const left = Math.min(
-      Math.max(pad, r.left),
-      Math.max(pad, window.innerWidth - menuWidth - pad),
-    );
-    const spaceBelow = window.innerHeight - r.bottom;
-    if (spaceBelow >= 176 || spaceBelow >= r.top) {
-      setPos({ left, top: r.bottom + 6 });
-    } else {
-      setPos({ left, bottom: window.innerHeight - r.top + 6 });
-    }
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    updatePos();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    const onClose = () => setOpen(false);
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', onClose, true);
-    window.addEventListener('resize', onClose);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', onClose, true);
-      window.removeEventListener('resize', onClose);
-    };
-  }, [open]);
-
   return (
-    <span className="inbox-skip-wrap" style={{ position: 'relative' }}>
-      <button
-        ref={btnRef}
-        type="button"
-        className="btn-secondary"
-        disabled={disabled}
-        aria-label="略過"
-        aria-expanded={open}
-        aria-haspopup="menu"
-        onClick={() => {
-          if (!open) updatePos();
-          setOpen((v) => !v);
-        }}
-      >
-        略過 ▾
-      </button>
-      {open &&
-        pos &&
-        createPortal(
-          <>
-            <div
-              aria-hidden="true"
-              onClick={() => setOpen(false)}
-              style={{ position: 'fixed', inset: 0, zIndex: 1190 }}
-            />
-            <div
-              role="menu"
-              aria-label="選擇略過原因"
-              style={{
-                position: 'fixed',
-                left: pos.left,
-                ...(pos.top !== undefined ? { top: pos.top } : { bottom: pos.bottom }),
-                zIndex: 1200,
-                minWidth: 168,
-                maxWidth: 'calc(100vw - 24px)',
-                padding: 6,
-                borderRadius: 14,
-                background: 'var(--surface)',
-                border: '0.5px solid var(--glass-border)',
-                boxShadow: 'var(--shadow-lg)',
-                display: 'grid',
-                gap: 2,
-              }}
-            >
-              {(
-                [
-                  ['non_tx', '非交易', '驗證碼、廣告通知'],
-                  ['duplicate', '重複', '帳本已有相同項目'],
-                  ['ignore', '這次不記', '暫時略過不入帳'],
-                ] as const
-              ).map(([reason, label, sub]) => (
-                <button
-                  key={reason}
-                  type="button"
-                  role="menuitem"
-                  disabled={disabled}
-                  onClick={() => {
-                    setOpen(false);
-                    void onSkip(reason);
-                  }}
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'flex-start',
-                    gap: 1,
-                    width: '100%',
-                    padding: '8px 10px',
-                    borderRadius: 10,
-                    textAlign: 'left',
-                    background: 'transparent',
-                    color: 'var(--text)',
-                  }}
-                >
-                  <span style={{ fontSize: '0.84rem', fontWeight: 600 }}>{label}</span>
-                  <span className="muted" style={{ fontSize: '0.72rem' }}>{sub}</span>
-                </button>
-              ))}
-            </div>
-          </>,
-          document.body,
-        )}
-    </span>
+    <button
+      type="button"
+      className="btn-secondary"
+      disabled={disabled}
+      aria-label="略過"
+      onClick={() => void onSkip('ignore')}
+    >
+      略過
+    </button>
   );
 }
 
@@ -474,27 +362,29 @@ export function ScopeRuleSheet({
           <p className="muted" style={{ fontSize: '0.82rem', margin: '0 4px 10px' }}>
             新建規則會先進入「觀察期（shadow）」，不影響自動入帳，確認兩次無誤後自動啟用。
           </p>
-          <div className="list">
-            {scopeOptions.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                className="row touch-action-row"
-                aria-pressed={scope === opt.id}
-                onClick={() => setScope(opt.id)}
-                style={{
-                  textAlign: 'left',
-                  background: scope === opt.id ? 'var(--accent-soft)' : undefined,
-                }}
-              >
-                <div className="row-main">
-                  <div className="row-title">{opt.title}</div>
-                  <div className="row-sub">{opt.desc}</div>
-                </div>
-                {scope === opt.id && <span style={{ color: 'var(--accent-text)', fontWeight: 700 }}>✓</span>}
-              </button>
-            ))}
-          </div>
+          <Disclosure summary="進階：調整套用範圍" className="set-details" style={{ marginBottom: 10 }}>
+            <div className="list" style={{ marginTop: 8 }}>
+              {scopeOptions.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className="row touch-action-row"
+                  aria-pressed={scope === opt.id}
+                  onClick={() => setScope(opt.id)}
+                  style={{
+                    textAlign: 'left',
+                    background: scope === opt.id ? 'var(--accent-soft)' : undefined,
+                  }}
+                >
+                  <div className="row-main">
+                    <div className="row-title">{opt.title}</div>
+                    <div className="row-sub">{opt.desc}</div>
+                  </div>
+                  {scope === opt.id && <span style={{ color: 'var(--accent-text)', fontWeight: 700 }}>✓</span>}
+                </button>
+              ))}
+            </div>
+          </Disclosure>
 
           <div className="section-title">條件細節</div>
           <div className="list">

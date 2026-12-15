@@ -12,7 +12,7 @@ import { useUI, ask } from '@/stores/ui';
 import { Segmented } from '@/ui/controls';
 import { CatIcon, Icon } from '@/ui/Icon';
 import { Sheet } from '@/ui/Sheet';
-import { Collapse } from '@/ui/Collapse';
+import { Collapse, Disclosure } from '@/ui/Collapse';
 import { DragHandle, SortableList } from '@/ui/SortableList';
 
 type Edit = { cat?: Category; parentId: string; kind: CategoryKind } | null;
@@ -20,11 +20,14 @@ type Edit = { cat?: Category; parentId: string; kind: CategoryKind } | null;
 export default function CategoriesPage() {
   const navigate = useNavigate();
   const [kind, setKind] = useState<CategoryKind>('expense');
-  const [showArchived, setShowArchived] = useState(false);
   const [expanded, setExpanded] = useState<string>('');
   const [edit, setEdit] = useState<Edit>(null);
   const { all } = useCategories();
-  const tree = useMemo(() => buildTree(all, kind, showArchived), [all, kind, showArchived]);
+  const tree = useMemo(() => buildTree(all, kind, false), [all, kind]);
+  const archivedMains = useMemo(
+    () => buildTree(all, kind, true).filter((t) => t.main.archived),
+    [all, kind],
+  );
 
   return (
     <main className="page categories-page" onContextMenu={(e) => e.preventDefault()}>
@@ -45,14 +48,6 @@ export default function CategoriesPage() {
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '10px 4px 6px' }}>
         <span className="muted" style={{ fontSize: '0.78rem' }}>按住左側 ≡ 可拖曳調整順序</span>
-        <button
-          type="button"
-          className="accent"
-          style={{ fontSize: '0.8rem', minHeight: 32 }}
-          onClick={() => setShowArchived((s) => !s)}
-        >
-          {showArchived ? '隱藏封存' : '顯示封存'}
-        </button>
       </div>
 
       <SortableList
@@ -129,6 +124,24 @@ export default function CategoriesPage() {
           );
         }}
       />
+
+      {archivedMains.length > 0 && (
+        <Disclosure summary={`已封存分類（${archivedMains.length}）`} className="set-details" style={{ marginTop: 12 }}>
+          <div className="list" style={{ marginTop: 8 }}>
+            {archivedMains.map(({ main }) => (
+              <button key={main.id} type="button" className="row with-icon" onClick={() => setEdit({ cat: main, parentId: '', kind })}>
+                <span className="cat-icon sm" style={{ ['--c' as string]: main.color }} aria-hidden="true">
+                  <CatIcon icon={main.icon} />
+                </span>
+                <span className="row-main">
+                  <span className="row-title">{main.name}（已封存）</span>
+                </span>
+                <Icon name="chevronR" className="row-chev" />
+              </button>
+            ))}
+          </div>
+        </Disclosure>
+      )}
 
       <CategoryEditor edit={edit} onClose={() => setEdit(null)} />
     </main>

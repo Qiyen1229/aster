@@ -56,8 +56,7 @@ function Inner({ onClose, account }: { onClose: () => void; account?: Account })
   const [name, setName] = useState(account?.name ?? '');
   const [type, setType] = useState<AccountType>(account?.type ?? 'bank');
   const [currency, setCurrency] = useState(account?.currency ?? base);
-  const [initial, setInitial] = useState(account ? fromMinor(Math.abs(account.initialBalanceMinor), account.currency).toString() : '');
-  const [initialNegative, setInitialNegative] = useState(account ? account.initialBalanceMinor < 0 : false);
+  const [initial, setInitial] = useState(account ? fromMinor(account.initialBalanceMinor, account.currency).toString() : '');
   const [icon, setIcon] = useState(account?.icon ?? '');
   const [color, setColor] = useState(account?.color ?? CATEGORY_COLORS[6]);
   const [include, setInclude] = useState(account?.includeInNetWorth ?? true);
@@ -68,11 +67,10 @@ function Inner({ onClose, account }: { onClose: () => void; account?: Account })
   const [autoPay, setAutoPay] = useState(account?.credit?.autoPayAccountId ?? '');
   const { list: allAccounts } = useAccounts();
   const [note, setNote] = useState(account?.note ?? '');
-  const [loanOn, setLoanOn] = useState(!!account?.loan);
   const [loanKind, setLoanKind] = useState<LoanInfo['kind']>(account?.loan?.kind ?? 'mortgage');
   const [loanPrincipal, setLoanPrincipal] = useState(account?.loan ? fromMinor(account.loan.principalMinor, account.currency).toString() : '');
   const [loanApr, setLoanApr] = useState(account?.loan?.aprDec ?? '2.2');
-  const [loanTerm, setLoanTerm] = useState(String(account?.loan?.termMonths ?? 360));
+  const [loanTerm, setLoanTerm] = useState(account?.loan ? String(account.loan.termMonths) : '');
   const [loanFirst, setLoanFirst] = useState(account?.loan?.firstPaymentDate ?? addMonths(todayKey(), 1));
   const info = ACCOUNT_TYPES.find((t) => t.type === type)!;
   const isLiability = info.liability;
@@ -81,19 +79,21 @@ function Inner({ onClose, account }: { onClose: () => void; account?: Account })
     if (!name.trim()) { useUI.getState().showSnack({ text: '請輸入帳戶名稱' }); return; }
     const v = evaluate(initial || '0');
     if (!v) { useUI.getState().showSnack({ text: '期初餘額格式錯誤' }); return; }
-    // 負債類帳戶：輸入「目前欠款」，以負數儲存
+    // 負債類帳戶：輸入「目前欠款」，以負數儲存；一般帳戶可直接輸入負數表示透支
     let initialMinor = toMinor(v, currency);
-    if (isLiability || initialNegative) initialMinor = -Math.abs(initialMinor);
+    if (isLiability) initialMinor = -Math.abs(initialMinor);
+    const loanPrincipalMinor = toMinor(evaluate(loanPrincipal || '0') ?? 0, currency);
+    const loanTermMonths = Math.round(Number(loanTerm) || 0);
+    const hasLoanSchedule = type === 'loan' && loanPrincipalMinor > 0 && loanTermMonths > 0 && loanApr.trim() !== '';
     const input = {
       name: name.trim(), type, currency, icon: icon || info.icon, color, includeInNetWorth: include, isLiability,
       initialBalanceMinor: initialMinor, note, last4: last4.replace(/\D/g, '').slice(0, 5) || undefined,
       credit: type === 'credit' ? { limitMinor: toMinor(evaluate(limit || '0') ?? 0, currency), statementDay, dueDay, autoPayAccountId: autoPay || undefined } : undefined,
-      loan: type === 'loan' && loanOn ? {
-        kind: loanKind, principalMinor: toMinor(evaluate(loanPrincipal || '0') ?? 0, currency), aprDec: loanApr || '0',
-        termMonths: Math.max(1, Math.round(Number(loanTerm) || 1)), firstPaymentDate: loanFirst, payFromAccountId: account?.loan?.payFromAccountId,
+      loan: hasLoanSchedule ? {
+        kind: loanKind, principalMinor: loanPrincipalMinor, aprDec: loanApr || '0',
+        termMonths: loanTermMonths, firstPaymentDate: loanFirst, payFromAccountId: account?.loan?.payFromAccountId,
       } : undefined,
     };
-    if (input.loan && input.loan.principalMinor <= 0) { useUI.getState().showSnack({ text: '請輸入原始貸款金額' }); return; }
     try {
       if (account) await updateAccount(account.id, input);
       else await addAccount(input);
@@ -143,17 +143,17 @@ function Inner({ onClose, account }: { onClose: () => void; account?: Account })
         </div>
         <div className="field">
           <label htmlFor="acc-init">{isLiability ? '期初欠款' : '期初餘額'}</label>
-          <input id="acc-init" inputMode="decimal" value={initial} disabled={!!account}
-            onChange={(e) => setInitial(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0" />
+          <input id="acc-init" inputMode={isLiability ? 'decimal' : 'text'} value={initial} disabled={!!account}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setInitial(isLiability ? raw.replace(/[^0-9.]/g, '') : raw.replace(/[^0-9.-]/g, '').replace(/(?!^)-/g, ''));
+            }} placeholder={isLiability ? '0' : '0（可填負數）'} />
           <span className="muted">{currencyInfo(currency).symbol}</span>
         </div>
         {account && (
           <p className="muted" style={{ fontSize: '0.78rem', margin: '4px 12px 8px' }}>
             開戶基準金額不可直接修改；若要調整目前{isLiability ? '欠款' : '餘額'}，請在帳戶明細使用「校正餘額」。
           </p>
-        )}
-        {!isLiability && !account && (
-          <div className="field"><span className="label" style={{ flex: 1 }}>期初為負數（透支）</span><Switch checked={initialNegative} onChange={setInitialNegative} label="期初為負數" /></div>
         )}
         <div className="field"><span className="label" style={{ flex: 1 }}>計入淨資產</span><Switch checked={include} onChange={setInclude} label="計入淨資產" /></div>
         {(type === 'bank' || type === 'epay' || type === 'stored' || type === 'credit') && (
@@ -246,33 +246,28 @@ function Inner({ onClose, account }: { onClose: () => void; account?: Account })
 
       {type === 'loan' && (
         <>
-          <div className="section-title">貸款攤還（房貸、車貸…）</div>
+          <div className="section-title">貸款攤還（選填：填了金額與期數自動產生）</div>
           <div className="list">
-            <div className="field"><span className="label" style={{ flex: 1 }}>產生攤還表</span><Switch checked={loanOn} onChange={setLoanOn} label="產生攤還表" /></div>
-            {loanOn && (
-              <>
-                <div className="field">
-                  <label htmlFor="ln-kind">種類</label>
-                  <CustomSelect
-                    id="ln-kind"
-                    title="貸款種類"
-                    value={loanKind}
-                    onChange={(val) => setLoanKind(val as LoanInfo['kind'])}
-                    options={(Object.keys(LOAN_KIND_LABEL) as LoanInfo['kind'][]).map((k) => ({ value: k, label: LOAN_KIND_LABEL[k] }))}
-                  />
-                </div>
-                <div className="field"><label htmlFor="ln-p">原始貸款金額</label><input id="ln-p" inputMode="decimal" value={loanPrincipal} onChange={(e) => setLoanPrincipal(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0" /></div>
-                <div className="field"><label htmlFor="ln-apr">年利率（%）</label><input id="ln-apr" inputMode="decimal" value={loanApr} onChange={(e) => setLoanApr(e.target.value.replace(/[^0-9.]/g, ''))} /></div>
-                <div className="field">
-                  <label htmlFor="ln-term">期數（月）</label>
-                  <input id="ln-term" inputMode="numeric" value={loanTerm} onChange={(e) => setLoanTerm(e.target.value.replace(/\D/g, ''))} />
-                  <span className="muted">{Number(loanTerm) ? `${(Number(loanTerm) / 12).toFixed(1)} 年` : ''}</span>
-                </div>
-                <div className="field"><label htmlFor="ln-first">第一期還款日</label><CustomDateInput id="ln-first" title="第一期還款日" value={loanFirst} onChange={setLoanFirst} /></div>
-              </>
-            )}
+            <div className="field">
+              <label htmlFor="ln-kind">種類</label>
+              <CustomSelect
+                id="ln-kind"
+                title="貸款種類"
+                value={loanKind}
+                onChange={(val) => setLoanKind(val as LoanInfo['kind'])}
+                options={(Object.keys(LOAN_KIND_LABEL) as LoanInfo['kind'][]).map((k) => ({ value: k, label: LOAN_KIND_LABEL[k] }))}
+              />
+            </div>
+            <div className="field"><label htmlFor="ln-p">原始貸款金額</label><input id="ln-p" inputMode="decimal" value={loanPrincipal} onChange={(e) => setLoanPrincipal(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="選填" /></div>
+            <div className="field"><label htmlFor="ln-apr">年利率（%）</label><input id="ln-apr" inputMode="decimal" value={loanApr} onChange={(e) => setLoanApr(e.target.value.replace(/[^0-9.]/g, ''))} /></div>
+            <div className="field">
+              <label htmlFor="ln-term">期數（月）</label>
+              <input id="ln-term" inputMode="numeric" value={loanTerm} onChange={(e) => setLoanTerm(e.target.value.replace(/\D/g, ''))} placeholder="選填，如 360" />
+              <span className="muted">{Number(loanTerm) ? `${(Number(loanTerm) / 12).toFixed(1)} 年` : ''}</span>
+            </div>
+            <div className="field"><label htmlFor="ln-first">第一期還款日</label><CustomDateInput id="ln-first" title="第一期還款日" value={loanFirst} onChange={setLoanFirst} /></div>
           </div>
-          {loanOn && <p className="muted" style={{ fontSize: '0.8rem', margin: '-4px 8px 12px' }}>「目前欠款」填實際剩餘本金；原始金額與期數用來計算每期應繳與攤還表（本息平均攤還）。</p>}
+          <p className="muted" style={{ fontSize: '0.8rem', margin: '-4px 8px 12px' }}>「目前欠款」填實際剩餘本金；填了原始金額與期數即自動產生每期應繳與攤還表。</p>
         </>
       )}
 

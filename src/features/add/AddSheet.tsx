@@ -115,7 +115,6 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
   const [split, setSplit] = useState<SplitState>({ mode: 'equal', people: [] });
   /** 應收／應付：對象、是否同時動到帳戶（借出／借入）、以及從記一筆直接還款／收款 */
   const [personName, setPersonName] = useState('');
-  const [loanViaAccount, setLoanViaAccount] = useState(true);
   const [loanSettle, setLoanSettle] = useState(false);
   const [settleDebtId, setSettleDebtId] = useState('');
   const openDebtsLive = useLiveQuery(() => db.debts.filter((d) => !d.deletedAt && !d.settled).toArray(), []);
@@ -209,9 +208,10 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
   const kind = mode === 'income' ? 'income' : 'expense';
   const tree = useMemo(() => buildTree(allCats, kind), [allCats, kind]);
   const categoryId = catByKind[kind];
-  const account = accMap.get(accountId);
-  const toAccount = accMap.get(toAccountId);
   const loan = isLoanMode(mode);
+  const loanViaAccount = !loan || accountId !== '__none__';
+  const account = accountId === '__none__' ? undefined : accMap.get(accountId);
+  const toAccount = accMap.get(toAccountId);
   // 借出／借入直接以帳戶幣別記錄；結清欠款強制使用債務幣別，避免跨幣別最小單位錯比
   const txCurrency = loan && loanSettle && selectedDebt
     ? selectedDebt.currency
@@ -1141,12 +1141,6 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
                           );
                         })}
                       </div>
-                      <div className="list" style={{ marginTop: 8 }}>
-                        <label className="field" style={{ cursor: 'pointer' }}>
-                          <span className="row-main">入帳到帳戶（更新帳戶餘額）</span>
-                          <Switch checked={loanViaAccount} onChange={setLoanViaAccount} label="入帳到帳戶" />
-                        </label>
-                      </div>
                       <p className="muted" style={{ fontSize: '0.75rem', margin: '4px 4px 0' }}>
                         {selectedDebt
                           ? '可調整上方金額進行全額或部分還款；完成後會自動更新該筆欠款狀態。'
@@ -1163,10 +1157,6 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
                       <input autoComplete="off" value={personName} onChange={(e) => setPersonName(e.target.value)} placeholder="名字" maxLength={30}
                         aria-label={mode === 'receivable' ? '欠款人' : '債權人'} />
                     </div>
-                    <label className="field" style={{ cursor: 'pointer' }}>
-                      <span className="row-main">{mode === 'receivable' ? '從帳戶借出（帳戶扣款）' : '存入帳戶（帳戶入帳）'}</span>
-                      <Switch checked={loanViaAccount} onChange={setLoanViaAccount} label={mode === 'receivable' ? '從帳戶借出' : '存入帳戶'} />
-                    </label>
                   </div>
                   {people.length > 0 && (
                     <div className="sub-row" aria-label="常用對象">
@@ -1185,16 +1175,14 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
 
               {/* 核心屬性列：帳戶／日期時間／單一「進階」按鈕 */}
               <div className="meta-row">
-                {!(loan && !loanViaAccount) && (
-                  accounts.length === 0 ? (
-                    <button type="button" className="pill accent-pill" onClick={() => { onClose(); window.history.pushState({}, '', '/accounts'); window.dispatchEvent(new PopStateEvent('popstate')); }}>
-                      ＋ 先建立第一個帳戶
-                    </button>
-                  ) : (
-                    <button type="button" className="pill" onClick={() => setPicker('account')}>
-                      {account ? <><CatIcon icon={account.icon} size={15} style={{ verticalAlign: -2, marginRight: 4 }} />{account.name}</> : '選擇帳戶'}
-                    </button>
-                  )
+                {accounts.length === 0 && !loan ? (
+                  <button type="button" className="pill accent-pill" onClick={() => { onClose(); window.history.pushState({}, '', '/accounts'); window.dispatchEvent(new PopStateEvent('popstate')); }}>
+                    ＋ 先建立第一個帳戶
+                  </button>
+                ) : (
+                  <button type="button" className="pill" onClick={() => setPicker('account')}>
+                    {loan && !loanViaAccount ? '不連動帳戶' : account ? <><CatIcon icon={account.icon} size={15} style={{ verticalAlign: -2, marginRight: 4 }} />{account.name}</> : '選擇帳戶'}
+                  </button>
                 )}
                 {mode === 'transfer' && (
                   <>
@@ -1348,13 +1336,6 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
                       <Icon name="chevronR" size={16} className="muted" />
                     </button>
                   )}
-                  {!editing && (
-                    <label className="add-adv-row">
-                      <Icon name="repeat" size={18} />
-                      <span className="adv-label">再記一筆</span>
-                      <Switch checked={settings.continuousAdd} onChange={(v) => settings.set('continuousAdd', v)} label="再記一筆模式" />
-                    </label>
-                  )}
                   {editMeta && (
                     <div className="add-adv-row" style={{ cursor: 'default', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
                       <span className="adv-label" style={{ fontSize: '0.8rem', color: 'var(--text-2)' }}>
@@ -1407,6 +1388,7 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
       />
 
       <AccountPicker open={picker === 'account'} onClose={() => setPicker(null)} accounts={accounts} value={accountId}
+        allowNone={loan} noneLabel="不連動帳戶"
         title={mode === 'transfer' ? '轉出帳戶' : mode === 'receivable' ? '從哪個帳戶借出' : mode === 'payable' ? '存入哪個帳戶' : '選擇帳戶'} onPick={(id) => { accTouched.current = true; setAccountId(id); if (!editing) setFxRate(''); }} />
       <AccountPicker open={picker === 'toAccount'} onClose={() => setPicker(null)} accounts={accounts} value={toAccountId}
         title="轉入帳戶" exclude={accountId} onPick={(id) => { setToAccountId(id); setFxRate(''); setToAmount(null); }} />

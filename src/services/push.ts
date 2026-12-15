@@ -152,19 +152,17 @@ export async function upcomingPushItems(days = 14, now = Date.now()): Promise<Pu
       add({ id: `daily:${d}`, at: at(d, cfg.dailyTime), title: '今天還沒記帳喔 ✍️', body: '花 10 秒記下今天的花費吧', url: '/add' });
     }
   }
-  if (cfg.cardDue) {
-    for (const acc of await db.accounts.where('type').equals('credit').toArray()) {
-      if (acc.archived || !acc.credit) continue;
-      const st = await creditCardStatement(acc);
-      if (!st) continue;
-      const due = creditAvailability(acc.credit.limitMinor, acc.balanceMinor, st.unbilledMinor, 0).billedUnpaidMinor;
-      if (due <= 0) continue;
-      const d = addDays(st.cycle.dueDate, -cfg.cardDueDays);
-      add({
-        id: `card:${acc.id}:${st.cycle.dueDate}`, at: at(d < today ? today : d, '09:00'), title: priv ? '💳 信用卡繳款提醒' : `💳 ${acc.name} 繳款提醒`,
-        body: priv ? `繳款截止日 ${st.cycle.dueDate}` : `本期應繳 ${formatMoney(due, acc.currency)}，截止日 ${st.cycle.dueDate}`, url: `/accounts/${acc.id}`,
-      });
-    }
+  for (const acc of await db.accounts.where('type').equals('credit').toArray()) {
+    if (acc.archived || !acc.credit || acc.credit.autoPayAccountId) continue;
+    const st = await creditCardStatement(acc);
+    if (!st) continue;
+    const due = creditAvailability(acc.credit.limitMinor, acc.balanceMinor, st.unbilledMinor, 0).billedUnpaidMinor;
+    if (due <= 0) continue;
+    const d = addDays(st.cycle.dueDate, -cfg.cardDueDays);
+    add({
+      id: `card:${acc.id}:${st.cycle.dueDate}`, at: at(d < today ? today : d, '09:00'), title: priv ? '💳 信用卡繳款提醒' : `💳 ${acc.name} 繳款提醒`,
+      body: priv ? `繳款截止日 ${st.cycle.dueDate}` : `本期應繳 ${formatMoney(due, acc.currency)}，截止日 ${st.cycle.dueDate}`, url: `/accounts/${acc.id}`,
+    });
   }
   // 單次排程：到那天那個時間由伺服器送出（App 沒開也會響）；金額在隱私模式下不放進通知
   // （當天早上開過 App 時規則已經結束、但還沒確認的那一筆仍在 pendingDates，所以兩邊都要看，不然會被取消排程）
@@ -177,15 +175,13 @@ export async function upcomingPushItems(days = 14, now = Date.now()): Promise<Pu
       });
     }
   }
-  if (cfg.subscription) {
-    for (const r of await db.recurring_rules.where('active').equals(1).toArray()) {
-      if (r.kind !== 'subscription') continue;
-      const d = addDays(r.nextDue, -r.remindDaysBefore);
-      add({
-        id: `sub:${r.id}:${r.nextDue}`, at: at(d, '09:00'), title: priv ? '📅 訂閱即將續約' : `📅 ${r.name} 即將續約`,
-        body: priv ? `${r.nextDue} 將扣款` : `${r.nextDue} 將扣款 ${formatMoney(r.template.amountMinor ?? 0, r.template.currency ?? s.baseCurrency)}`, url: '/plan?tab=recurring',
-      });
-    }
+  for (const r of await db.recurring_rules.where('active').equals(1).toArray()) {
+    if (r.kind !== 'subscription') continue;
+    const d = addDays(r.nextDue, -r.remindDaysBefore);
+    add({
+      id: `sub:${r.id}:${r.nextDue}`, at: at(d, '09:00'), title: priv ? '📅 訂閱即將續約' : `📅 ${r.name} 即將續約`,
+      body: priv ? `${r.nextDue} 將扣款` : `${r.nextDue} 將扣款 ${formatMoney(r.template.amountMinor ?? 0, r.template.currency ?? s.baseCurrency)}`, url: '/plan?tab=recurring',
+    });
   }
   for (const w of await db.wishes.where('decideAt').belowOrEqual(addDays(today, days)).toArray()) {
     if (w.status !== 'waiting') continue;
@@ -205,7 +201,7 @@ export async function upcomingPushItems(days = 14, now = Date.now()): Promise<Pu
       }
     }
   }
-  if (cfg.budget) {
+  {
     const { computeBudgets } = await import('@/db/repo/plan');
     const views = await computeBudgets(today).catch(() => []);
     for (const v of views) {
@@ -223,7 +219,7 @@ export async function upcomingPushItems(days = 14, now = Date.now()): Promise<Pu
       });
     }
   }
-  if (cfg.debtRemind !== false) {
+  {
     const threshold = cfg.debtRemindDays ?? 30;
     const [allDebts, allPeople] = await Promise.all([
       db.debts.toArray().catch(() => []),
@@ -245,13 +241,14 @@ export async function upcomingPushItems(days = 14, now = Date.now()): Promise<Pu
       });
     }
   }
-  if (cfg.backup) {
+  {
+    const BACKUP_REMIND_DAYS = 14;
     const last = (await db.meta.get('lastBackupAt'))?.value as number | undefined;
-    const due = last ? last + cfg.backupDays * 86400_000 : now + 60_000;
+    const due = last ? last + BACKUP_REMIND_DAYS * 86400_000 : now + 60_000;
     const d = new Date(Math.max(due, now + 60_000));
     const dayKey = toDateKey(d);
     const weekKey = weekRange(dayKey, s.weekStart).start;
-    add({ id: `backup:${weekKey}`, at: Math.max(at(dayKey, '20:00'), now + 60_000), title: '💾 該備份囉', body: last ? `距離上次備份已 ${cfg.backupDays} 天` : '你還沒有備份過資料', url: '/settings/backup' });
+    add({ id: `backup:${weekKey}`, at: Math.max(at(dayKey, '20:00'), now + 60_000), title: '💾 該備份囉', body: last ? `距離上次備份已 ${BACKUP_REMIND_DAYS} 天` : '你還沒有備份過資料', url: '/settings/backup' });
   }
   return items.sort((a, b) => a.at - b.at).slice(0, 200);
 }

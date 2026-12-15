@@ -4,7 +4,7 @@
  * 配置圓餅（個股／產業／市場／幣別）、資產與損益曲線（每日快照）、持股列表、損益排行、已出清、免責聲明。
  */
 import { ExplainButton } from '@/ui/Explain';
-import { Suspense, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { MARKET_STATE_LABEL, marketState } from '@/domain/invest/market-hours';
@@ -49,11 +49,12 @@ export function StaleBadge({ h }: { h: Pick<Holding, 'price' | 'stale'> }) {
   return null;
 }
 
+let lastAutoQuoteAt = 0;
+
 export default function InvestTab() {
   const navigate = useNavigate();
   const pf = usePortfolio();
   const base = useSettings((s) => s.baseCurrency);
-  const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [alloc, setAlloc] = useState<'stock' | 'industry' | 'market' | 'currency'>('stock');
   const [range, setRange] = useState<30 | 90 | 365 | 3650>(90);
@@ -63,12 +64,17 @@ export default function InvestTab() {
   // 讓 AI 對話知道你正在看投資頁（只有檔數、市值與損益合計，沒有股數與成本）
   useScreenDetail(pf && pf.holdings.length ? `投資：${pf.holdings.length} 檔持股，總市值 ${formatMoney(pf.marketValueBase, base, { decimals: 0 })}，未實現損益 ${formatMoney(pf.unrealizedBase, base, { decimals: 0 })}` : null);
 
+  useEffect(() => {
+    if (!pf || !pf.holdings.length || !navigator.onLine) return;
+    if (pf.lastUpdated && Date.now() - pf.lastUpdated <= 5 * 60_000) return;
+    if (Date.now() - lastAutoQuoteAt <= 60_000) return;
+    lastAutoQuoteAt = Date.now();
+    void updateAllQuotes({ silent: true }).catch(() => undefined);
+  }, [pf?.holdings.length, pf?.lastUpdated]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const refresh = async () => {
-    setBusy(true);
-    try {
-      const r = await updateAllQuotes();
-      if (r) useUI.getState().showSnack({ text: r.failed.length ? `已更新 ${r.updated} 檔，${r.failed.length} 檔失敗：${describeQuoteErrors(r.errors)}` : `已更新 ${r.updated} 檔（${[...r.sources].join('、')}）`, duration: r.failed.length ? 7000 : undefined });
-    } finally { setBusy(false); }
+    const r = await updateAllQuotes();
+    if (r) useUI.getState().showSnack({ text: r.failed.length ? `已更新 ${r.updated} 檔，${r.failed.length} 檔失敗：${describeQuoteErrors(r.errors)}` : `已更新 ${r.updated} 檔（${[...r.sources].join('、')}）`, duration: r.failed.length ? 7000 : undefined });
   };
 
   const markets = useMemo(() => [...new Set((pf?.holdings ?? []).map((h) => (h.stock.market === 'US' ? 'US' : h.stock.market === 'HK' ? 'HK' : 'TWSE')))], [pf]);
@@ -130,7 +136,6 @@ export default function InvestTab() {
           return <span key={m} className="chip" style={{ ['--c' as string]: st === 'open' ? 'var(--success)' : 'var(--text-3)' }}>{m === 'TWSE' ? '台股' : m === 'US' ? '美股' : '港股'} {MARKET_STATE_LABEL[st]}</span>;
         })}
         <span className="muted" style={{ fontSize: '0.75rem', flex: 1 }}>{pf.lastUpdated ? `更新於 ${new Date(pf.lastUpdated).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}` : '尚未更新'}</span>
-        <button className="icon-btn" aria-label="重新整理報價" onClick={() => void refresh()} disabled={busy}><Icon name="repeat" className={busy ? 'spin' : ''} /></button>
       </div>
 
       {pf.holdings.length === 0 && pf.closed.length === 0 ? (

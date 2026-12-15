@@ -15,16 +15,26 @@ import { CATEGORY_COLORS } from '@/db/seed/categories';
 import { accountTypeInfo } from '@/db/repo/accounts';
 import { lifeLabel } from '@/domain/durable';
 
-export function AccountPicker({ open, onClose, accounts, value, onPick, title = '選擇帳戶', exclude }: {
-  open: boolean; onClose: () => void; accounts: Account[]; value?: string; onPick: (id: string) => void; title?: string; exclude?: string;
+export function AccountPicker({ open, onClose, accounts, value, onPick, title = '選擇帳戶', exclude, allowNone, noneLabel = '不連動帳戶' }: {
+  open: boolean; onClose: () => void; accounts: Account[]; value?: string; onPick: (id: string) => void; title?: string; exclude?: string; allowNone?: boolean; noneLabel?: string;
 }) {
   const list = accounts.filter((a) => a.id !== exclude);
   return (
     <Sheet open={open} onClose={onClose} title={title}>
-      {list.length === 0 ? (
+      {list.length === 0 && !allowNone ? (
         <p className="muted" style={{ textAlign: 'center' }}>尚無其他帳戶，請先到「帳戶」頁新增。</p>
       ) : (
         <div className="list">
+          {allowNone && (
+            <button className="row with-icon" onClick={() => { onPick('__none__'); onClose(); }} aria-pressed={value === '__none__'}>
+              <span className="cat-icon sm" aria-hidden="true"><Icon name="ban" size={16} /></span>
+              <div className="row-main">
+                <div className="row-title">{noneLabel}</div>
+                <div className="row-sub">僅記錄欠款／應收，不動用任何帳戶餘額</div>
+              </div>
+              {value === '__none__' && <Icon name="check" className="accent" />}
+            </button>
+          )}
           {list.map((a) => (
             <button key={a.id} className="row with-icon" onClick={() => { onPick(a.id); onClose(); }} aria-pressed={a.id === value}>
               <span className="cat-icon sm" style={{ ['--c' as string]: a.color }} aria-hidden="true"><CatIcon icon={a.icon} size={16} /></span>

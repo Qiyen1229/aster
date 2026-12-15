@@ -379,17 +379,8 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
       skipToggle!.click();
     });
 
-    const nonTxBtn = findButton(document.body, '非交易');
-    const dupBtn = findButton(document.body, '重複');
-    const ignoreBtn = findButton(document.body, '這次不記');
-    expect(nonTxBtn).toBeTruthy();
-    expect(dupBtn).toBeTruthy();
-    expect(ignoreBtn).toBeTruthy();
-
-    await act(async () => {
-      nonTxBtn!.click();
-    });
-    expect(mockSkipInboxEntry).toHaveBeenCalledWith(expect.objectContaining({ item: expect.objectContaining({ id: 202 }) }), 'non_tx');
+    expect(findButton(document.body, '非交易')).toBeUndefined();
+    expect(mockSkipInboxEntry).toHaveBeenCalledWith(expect.objectContaining({ item: expect.objectContaining({ id: 202 }) }), 'ignore');
   });
 
   it('首頁顯示待處理入口，收件匣透過共用的自動化入口建立觀察期規則', async () => {
@@ -433,7 +424,12 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
       scopeBtn!.click();
     });
 
-    // Sheet mounts to document.body via portal
+    // Sheet mounts to document.body via portal；範圍四選一收進「進階：調整套用範圍」
+    const advScopeBtn = findButton(document.body, '進階：調整套用範圍');
+    expect(advScopeBtn).toBeTruthy();
+    await act(async () => {
+      advScopeBtn!.click();
+    });
     expect(document.body.textContent).toContain('只此商家');
     expect(document.body.textContent).toContain('此卡＋此商家');
     expect(document.body.textContent).toContain('此來源');
@@ -572,20 +568,19 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
     expect(host.textContent).toContain('啟用中');
     expect(host.textContent).toContain('信心');
 
-    // Toggle shadow -> active
-    const promoteBtn = findButton(host, '升為啟用');
-    expect(promoteBtn).toBeTruthy();
+    // 列表移除「升為啟用」手動按鈕
+    expect(findButton(host, '升為啟用')).toBeUndefined();
+
+    // 展開進階工具（規則模擬器／規則健康）
+    const toolsToggle = findButton(host, '進階工具');
+    expect(toolsToggle).toBeTruthy();
     await act(async () => {
-      promoteBtn!.click();
+      toolsToggle!.click();
     });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20));
-    });
-    const promoted = await db.rules.get('rule-shadow');
-    expect(promoted?.status).toBe('active');
 
     // Switch to 規則模擬器
-    const simTab = findButton(host, '規則模擬器');
+    const toolsBar = host.querySelector('[aria-label="進階規則工具"]')!;
+    const simTab = findButton(toolsBar, '規則模擬器');
     expect(simTab).toBeTruthy();
     await act(async () => {
       simTab!.click();
@@ -630,7 +625,7 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
     expect(txAfter?.categoryId).toBe('exp-other_exp');
 
     // Switch to 規則健康
-    const healthTab = findButton(host, '規則健康');
+    const healthTab = findButton(host.querySelector('[aria-label="進階規則工具"]')!, '規則健康');
     expect(healthTab).toBeTruthy();
     await act(async () => {
       healthTab!.click();

@@ -16,6 +16,7 @@ import { useUI, ask } from '@/stores/ui';
 import { Segmented, Switch } from '@/ui/controls';
 import { DateField } from '@/ui/form';
 import { Icon } from '@/ui/Icon';
+import { Disclosure } from '@/ui/Collapse';
 
 export default function BackupPage() {
   const navigate = useNavigate();
@@ -59,8 +60,7 @@ export default function BackupPage() {
 
       <div className="section-title">完整備份（JSON）</div>
       <div className="list">
-        <div className="field"><span className="label" style={{ flex: 1 }}>包含收據照片</span><Switch checked={photos} onChange={setPhotos} label="包含照片" /></div>
-        <div className="field"><LabelHint id="bk.enc" label="用密碼加密備份檔" hint="備份檔含全部帳目與收據，弄丟時別人打不開（AES-256；忘記密碼無法復原）" /><Switch checked={enc} onChange={setEnc} label="加密備份檔" /></div>
+        <div className="field" data-setting-id="backup.encrypt"><LabelHint id="bk.enc" label="用密碼加密備份檔" hint="備份檔含全部帳目與收據，弄丟時別人打不開（AES-256；忘記密碼無法復原）" /><Switch checked={enc} onChange={setEnc} label="加密備份檔" /></div>
         {enc && (
           <>
             <div className="field"><span className="label">備份密碼</span><input type="password" autoComplete="new-password" value={pass} placeholder={`至少 ${MIN_BACKUP_PASSPHRASE} 個字元`} onChange={(e) => setPass(e.target.value)} /></div>
@@ -73,6 +73,11 @@ export default function BackupPage() {
         })}>{busy === 'backup' ? '產生中…（加密需要幾秒）' : enc ? '匯出加密備份檔' : '匯出備份檔'}</button>
         {enc && pass && pass2 && pass !== pass2 && <p className="insight-limit" role="alert" style={{ margin: '4px 12px 8px' }}>兩次輸入的密碼不一樣</p>}
       </div>
+      <Disclosure summary="進階備份選項" className="set-details" style={{ marginTop: 8 }} focusIds={['backup.photos']}>
+        <div className="list" style={{ marginTop: 8 }}>
+          <div className="field" data-setting-id="backup.photos"><span className="label" style={{ flex: 1 }}>包含收據照片</span><Switch checked={photos} onChange={setPhotos} label="包含照片" /></div>
+        </div>
+      </Disclosure>
 
       <div className="section-title">還原備份</div>
       <div className="list">

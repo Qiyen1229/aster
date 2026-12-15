@@ -37,7 +37,7 @@ import { Sheet } from '@/ui/Sheet';
 import { Collapse } from '@/ui/Collapse';
 import { SwipeRow } from '@/ui/SwipeRow';
 import { AiMark, CatIcon, Icon } from '@/ui/Icon';
-import { bookForecast, confirmRulePending, loadForecast, registerForecast, skipForecast, skipRulePending, type ForecastData } from '@/services/forecast';
+import { bookForecast, confirmRulePending, loadForecast, skipForecast, skipRulePending, type ForecastData } from '@/services/forecast';
 import type { ForecastItem } from '@/domain/forecast';
 import { blankRule, RuleEditorSheet, type RuleDraft } from '@/features/settings/RuleEditorSheet';
 import { formatFriendlyDriftWarning, InboxBlockSheet, InboxDecisionMeta, redactNoticeAmounts, ScopeRuleSheet, SplitSkipControl } from './InboxDecisionUI';
@@ -133,6 +133,12 @@ export default function InboxPage() {
   const bookedIds = useLiveQuery(async () => new Set((await db.auto_decisions.toArray())
     .filter((decision) => inboxBookingOutcome(decision) && decision.inboxItemId)
     .map((decision) => Number(decision.inboxItemId))), [], new Set<number>());
+  useEffect(() => {
+    const staleBooked = (entries ?? []).filter((e) => bookedIds.has(e.item.id) && !e.item.merge_with_id).map((e) => e.item.id);
+    if (!staleBooked.length) return;
+    const t = window.setTimeout(() => { void ackInbox(staleBooked).catch(() => undefined); }, 2000);
+    return () => window.clearTimeout(t);
+  }, [entries, bookedIds]);
   useEffect(() => {
     if (busy || !focusAfterHandling.current) return;
     focusAfterHandling.current = false;
@@ -563,21 +569,7 @@ export default function InboxPage() {
       );
     }
     if (pairedIds.has(e.item.id) || foldedChildIds.has(e.item.id)) return null;
-    if (bookedIds.has(e.item.id) && !e.item.merge_with_id) {
-      return <div key={e.item.id} className="row inbox-card-row" data-notice-id={e.item.id}>
-        <strong>{e.item.merchant || e.drafts[0]?.note || src.label}</strong>
-        <div className="inbox-note-bar" role="status">帳目已儲存，通知待清除</div>
-        <button type="button" className="touch-action-text" disabled={busy} onClick={async () => {
-          if (!beginHandling()) return;
-          try {
-            await ackInbox([e.item.id]);
-            focusAfterHandling.current = true;
-            await reload(true);
-          } catch { snack('通知清除失敗，請稍後重試'); }
-          finally { endHandling(); }
-        }}>重試清除</button>
-      </div>;
-    }
+    if (bookedIds.has(e.item.id) && !e.item.merge_with_id) return null;
 
     if (!e.drafts.length) {
       return (
@@ -619,7 +611,7 @@ export default function InboxPage() {
               {e.dup?.from === 'inbox' && (
                 <button type="button" className="btn-secondary" disabled={busy} onClick={() => void skip(e, 'duplicate')}>標為重複</button>
               )}
-              {aiEnabledLocally() && (e.item.text || e.item.merchant) && (
+              {aiEnabledLocally() && !useSettings.getState().inbox.aiAutoParse && (e.item.text || e.item.merchant) && (
                 <button type="button" className="btn-secondary" disabled={aiBusyId === e.item.id} onClick={() => void aiParse(e)}>
                   {aiBusyId === e.item.id ? '解析中…' : <><AiMark /> Cilo 解析</>}
                 </button>
@@ -867,7 +859,6 @@ export default function InboxPage() {
         <button className="icon-btn" aria-label="返回" onClick={() => navigate(-1)}><Icon name="chevronL" /></button>
         <h1>收件匣</h1>
         <button className="icon-btn" aria-label="自動入帳偏好" title="自動入帳偏好" onClick={() => navigate('/settings/inbox-whitelist')}><Icon name="shieldCheck" /></button>
-        <button className="icon-btn" aria-label="重新整理" onClick={() => void reload()}><Icon name="repeat" /></button>
       </header>
 
       <div className="inbox-tabs" role="tablist" aria-label="收件匣檢視">
@@ -1017,8 +1008,7 @@ export default function InboxPage() {
                             <button type="button" className="btn-secondary inbox-more-btn" aria-label="更多操作" onClick={() => setFcMoreId(isFcMore ? null : p.id)}>⋯</button>
                           </div>
                           {isFcMore && (
-                            <div className="inbox-more-menu inbox-more-menu-2">
-                              <button type="button" className="btn-secondary" disabled={busy} onClick={() => { void fcRun(() => registerForecast(p)); setFcMoreId(null); }}>登記成週期</button>
+                            <div className="inbox-more-menu">
                               <button type="button" className="btn-secondary" disabled={busy} onClick={() => { void fcRun(() => skipForecast(p.id)); setFcMoreId(null); }}>略過</button>
                             </div>
                           )}

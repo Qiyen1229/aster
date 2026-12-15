@@ -15,6 +15,8 @@ import { describeTerm, parseSearch, preferPlainSearch } from '@/domain/search';
 import { todayKey } from '@/domain/period';
 import { searchLedger } from '@/services/search';
 import { useSettings } from '@/stores/settings';
+import { AUTH_ENABLED } from '@/stores/auth';
+import { buildSettingUrl, searchSettings } from '@/features/settings/settingsIndex';
 import { CatIcon, Icon } from '@/ui/Icon';
 import { EmptyState, SkeletonRows } from '@/ui/controls';
 import { LedgerRow } from '../ledger/LedgerRow';
@@ -118,6 +120,27 @@ export default function SearchPage() {
               {chips.map((c, i) => <span key={i} className="chip">{c}</span>)}
             </div>
           )}
+          {(() => {
+            const matchedSettings = searchSettings(dq, { authEnabled: AUTH_ENABLED, limit: 5 });
+            if (!matchedSettings.length) return null;
+            return (
+              <>
+                <div className="section-title">設定</div>
+                <div className="list">
+                  {matchedSettings.map((item) => (
+                    <button key={item.id} className="row" onClick={() => navigate(buildSettingUrl(item))}>
+                      <span aria-hidden="true"><Icon name="slidersHorizontal" size={16} /></span>
+                      <span className="row-main">
+                        <span className="row-title">{item.label}</span>
+                        <span className="row-sub">{item.page}</span>
+                      </span>
+                      <Icon name="chevronR" className="row-chev" />
+                    </button>
+                  ))}
+                </div>
+              </>
+            );
+          })()}
           {matchedAccounts.length > 0 && (
             <>
               <div className="section-title">帳戶</div>

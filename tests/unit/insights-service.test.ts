@@ -30,12 +30,12 @@ describe('智慧提醒執行層', () => {
     await db.transactions.bulkAdd([...filler, ...netflix] as never);
   });
 
-  it('偵測到沒登記的訂閱，結果寫入快取；關掉偵測就不算', async () => {
+  it('偵測到沒登記的訂閱，結果寫入快取；舊設定為 false 仍固定啟用', async () => {
     const s = await computeInsights();
     expect(s.findings.find((f) => f.kind === 'subscription')?.subscription?.name).toBe('Netflix');
     expect((await loadSnapshot())?.findings.length).toBe(s.findings.length);
     useSettings.setState({ insights: { anomaly: false, budgetWarn: false, dismissed: [] } } as never);
-    expect(await runInsights()).toBeNull();
+    expect(await runInsights()).not.toBeNull();
   });
 
   it('快取還新且帳目沒變 → 直接用快取（不重算）；帳目變了就重算', async () => {

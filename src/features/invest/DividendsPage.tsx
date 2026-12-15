@@ -17,6 +17,7 @@ import { useSettings } from '@/stores/settings';
 import { useUI, ask, snackUndo } from '@/stores/ui';
 import { Amount, EmptyState, Segmented, SkeletonRows } from '@/ui/controls';
 import { AccountField, AmountField, DateField, SelectField, SwitchField } from '@/ui/form';
+import { Disclosure } from '@/ui/Collapse';
 import { Icon } from '@/ui/Icon';
 import { Sheet } from '@/ui/Sheet';
 import { SwipeRow } from '@/ui/SwipeRow';
@@ -192,7 +193,15 @@ function DividendForm({ stockId: initialStock, dividend, onClose }: { stockId?: 
   const [fee, setFee] = useState(dividend ? fromMinor(dividend.feeMinor, dividend.currency).toString() : cur === 'TWD' ? '10' : '0');
   const [accountId, setAccountId] = useState(dividend?.accountId ?? accounts.list.find((a) => a.type === 'brokerage')?.brokerage?.settlementAccountId ?? accounts.list.find((a) => a.type === 'brokerage')?.id ?? accounts.list[0]?.id ?? '');
   const [status, setStatus] = useState<Dividend['status']>(dividend?.status ?? 'paid');
-  const [sync, setSync] = useState(dividend ? !!dividend.transactionId : true);
+  const [sync, setSync] = useState(() => {
+    if (dividend) return !!dividend.transactionId;
+    try {
+      const saved = localStorage.getItem('aster.pref.divSync');
+      if (saved === '0') return false;
+      if (saved === '1') return true;
+    } catch { /* 忽略 */ }
+    return true;
+  });
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -283,9 +292,22 @@ function DividendForm({ stockId: initialStock, dividend, onClose }: { stockId?: 
           </>
         )}
         <SelectField label="狀態" value={status} onChange={setStatus} options={[{ value: 'paid', label: '已發放' }, { value: 'announced', label: '已公告，尚未發放' }]} />
-        {kind === 'cash' && <AccountField label="入帳帳戶" value={accountId} onChange={setAccountId} accounts={accounts.list} />}
-        {kind === 'cash' && <SwitchField label="自動入帳（產生收入帳目）" checked={sync} onChange={setSync} />}
+        {kind === 'cash' && sync && <AccountField label="入帳帳戶" value={accountId} onChange={setAccountId} accounts={accounts.list} />}
       </div>
+      {kind === 'cash' && (
+        <Disclosure summary="進階選項" className="set-details" style={{ marginBottom: 10 }}>
+          <div className="list" style={{ marginTop: 8 }}>
+            <SwitchField
+              label="自動入帳（產生收入帳目）"
+              checked={sync}
+              onChange={(v) => {
+                setSync(v);
+                try { localStorage.setItem('aster.pref.divSync', v ? '1' : '0'); } catch { /* 忽略 */ }
+              }}
+            />
+          </div>
+        </Disclosure>
+      )}
       {stockDivShares !== null && (
         <p className="muted">將配發 {stockDivShares} 股（不足一股的部分通常以現金發放）。</p>
       )}

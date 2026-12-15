@@ -9,6 +9,7 @@ import type { Account, Category } from '@/db/types';
 import { formatMoney, toMinor } from '@/domain/money';
 import { shortDate } from '@/domain/nlp';
 import { todayKey } from '@/domain/period';
+import { aiEnabledLocally } from '@/services/ai';
 import { bookDrafts, draftsSmart, type ResolvedDraft } from '@/services/quickentry';
 import { useSettings } from '@/stores/settings';
 import { deleteTransactions, deleteTransfers } from '@/db/repo/ledger';
@@ -30,6 +31,7 @@ export function QuickEntry({ initialText, sourceId, accMap, catMap, onApply, onB
   const [open, setOpen] = useState(!!initialText);
   const [text, setText] = useState(initialText ?? '');
   const [drafts, setDrafts] = useState<ResolvedDraft[]>([]);
+  const [previewDraft, setPreviewDraft] = useState<ResolvedDraft | null>(null);
   const [hint, setHint] = useState('');
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
@@ -65,6 +67,36 @@ export function QuickEntry({ initialText, sourceId, accMap, catMap, onApply, onB
     if (initialText) void run(initialText, !sourceId || useSettings.getState().inbox.aiAutoParse === true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (open && !initialText) inputRef.current?.focus(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 打字停頓時以純本機規則即時預覽（不扣 AI 額度）
+  useEffect(() => {
+    const trimmed = text.trim();
+    if (!open || !trimmed) {
+      setPreviewDraft(null);
+      return;
+    }
+    let alive = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const { list } = await draftsSmart(trimmed, false);
+        if (!alive) return;
+        if (list.length === 1) {
+          setPreviewDraft(list[0]);
+          setDrafts([]);
+          setHint('');
+        } else if (list.length > 1) {
+          setPreviewDraft(null);
+          setDrafts(list);
+          setHint('');
+        } else {
+          setPreviewDraft(null);
+        }
+      } catch {
+        if (alive) setPreviewDraft(null);
+      }
+    }, 350);
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [open, text]);
   const listen = () => {
     if (!SR) return;
     const rec = new SR();
@@ -128,9 +160,39 @@ export function QuickEntry({ initialText, sourceId, accMap, catMap, onApply, onB
             <button className="icon-btn" onClick={listen} aria-label="用說的" aria-pressed={listening}
               style={listening ? { background: 'var(--danger)', color: 'var(--on-danger, #fff)' } : undefined}><Icon name="mic" /></button>
           )}
-          <button className="btn small" disabled={busy || !text.trim()} onClick={() => void run()}>{busy ? '解析中…' : '帶入'}</button>
+          {text.trim() && !previewDraft && !drafts.length && aiEnabledLocally() && (
+            <button className="btn small" disabled={busy} onClick={() => void run(text, true)}>{busy ? '解析中…' : '請 Cilo 解析'}</button>
+          )}
         </div>
       </div>
+      {previewDraft && (() => {
+        const c = previewDraft.categoryId ? catMap.get(previewDraft.categoryId) : undefined;
+        const acc = accMap.get(previewDraft.accountId);
+        const cur = previewDraft.currency ?? acc?.currency ?? 'TWD';
+        return (
+          <button
+            type="button"
+            className="row with-icon"
+            style={{ width: '100%', borderRadius: 12, marginTop: 6 }}
+            onClick={() => {
+              onApply(previewDraft);
+              setPreviewDraft(null);
+              setOpen(false);
+              setText('');
+              useUI.getState().showSnack({ text: '已帶入，確認後按「完成」' });
+            }}
+          >
+            <span className="cat-icon sm" style={{ ['--c' as string]: c?.color }}><CatIcon icon={previewDraft.kind === 'transfer' ? 'repeat' : c?.icon ?? 'sparkles'} size={16} /></span>
+            <span className="row-main">
+              <span className="row-title">{previewDraft.note || c?.name || '點擊帶入'}</span>
+              <span className="row-sub">{shortDate(previewDraft.date, today)} · {c?.name ?? '未分類'} · {acc?.name ?? ''}</span>
+            </span>
+            <span className={`num ${previewDraft.kind === 'income' ? 'cf-in' : previewDraft.kind === 'expense' ? 'cf-out' : ''}`}>
+              {formatMoney(toMinor(previewDraft.amount, cur), cur)}
+            </span>
+          </button>
+        );
+      })()}
       {hint && <p className="quick-hint" role="status">{hint}</p>}
       {!drafts.length && !hint && (
         <div className="quick-examples" aria-label="範例">

@@ -17,6 +17,7 @@ import { EmptyState, Segmented, SkeletonRows, Switch } from '@/ui/controls';
 import { SwitchField, TextField } from '@/ui/form';
 import { Icon } from '@/ui/Icon';
 import { Sheet } from '@/ui/Sheet';
+import { Disclosure } from '@/ui/Collapse';
 import { Guide } from './GuideView';
 import { ChannelBrandIcon } from './ChannelBrandIcon';
 import { NotifTabs } from './NotifTabs';
@@ -105,11 +106,13 @@ function ChannelCard({ c, busy, onTest, onChange }: { c: Channel; busy: boolean;
       <div className="row-sub" style={{ margin: '8px 0', whiteSpace: 'normal', color: c.last_error ? 'var(--danger)' : undefined }}>
         {c.last_error ? `❌ ${c.last_error}` : c.last_ok_at ? `✅ 最近成功 ${when(c.last_ok_at)}` : '尚未發送過，按「傳送測試」確認'}
       </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        {(Object.keys(EVENT_INFO) as OutEvent[]).map((ev) => (
-          <button key={ev} className="pill" aria-pressed={c.events.includes(ev)} title={EVENT_INFO[ev].sub} onClick={() => void toggle(ev)}>{EVENT_INFO[ev].label}</button>
-        ))}
-      </div>
+      <Disclosure summary="進階：通知事件篩選" className="set-details" style={{ marginBottom: 8 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+          {(Object.keys(EVENT_INFO) as OutEvent[]).map((ev) => (
+            <button key={ev} className="pill" aria-pressed={c.events.includes(ev)} title={EVENT_INFO[ev].sub} onClick={() => void toggle(ev)}>{EVENT_INFO[ev].label}</button>
+          ))}
+        </div>
+      </Disclosure>
       <div className="btn-row" style={{ marginTop: 12 }}>
         <button className="btn small tinted" style={{ flex: 1 }} disabled={busy} onClick={onTest}>{busy ? '傳送中…' : '傳送測試'}</button>
         <button className="btn small secondary" style={{ flex: 1 }} onClick={() => setEdit(true)}>換權杖</button>

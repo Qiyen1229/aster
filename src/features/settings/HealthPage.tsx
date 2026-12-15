@@ -31,7 +31,7 @@ export default function HealthPage() {
       <header className="topbar">
         <button className="icon-btn" aria-label="返回" onClick={() => navigate(-1)}><Icon name="chevronL" /></button>
         <h1>資料健康檢查</h1>
-        <button className="icon-btn" aria-label="重新檢查" onClick={() => void check()}><Icon name="repeat" /></button>
+        <span style={{ width: 40 }} aria-hidden="true" />
       </header>
       {store && (
         <div className="card glass">

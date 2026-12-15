@@ -8,7 +8,7 @@ import { formatMoney } from '@/domain/money';
 import { shortDate } from '@/domain/nlp';
 import { todayKey } from '@/domain/period';
 import { buildCashflow, type CashflowData } from '@/services/cashflow';
-import { Segmented, SkeletonRows, Switch } from '@/ui/controls';
+import { Segmented, SkeletonRows } from '@/ui/controls';
 import { CatIcon, Icon } from '@/ui/Icon';
 import { chartTheme, useChartTheme } from './chart-theme';
 
@@ -18,16 +18,15 @@ const KIND_ICON = { recurring: '🔁', card: '💳', installment: '🧾', loan: 
 export default function CashflowPage() {
   const navigate = useNavigate();
   const [days, setDays] = useState(90);
-  const [withSpend, setWithSpend] = useState(true);
   const [data, setData] = useState<CashflowData | null>(null);
   const [error, setError] = useState('');
   const today = todayKey();
 
   useEffect(() => {
     let alive = true;
-    buildCashflow(days, withSpend).then((d) => { if (alive) { setData(d); setError(''); } }, (e) => alive && setError((e as Error).message));
+    buildCashflow(days, true).then((d) => { if (alive) { setData(d); setError(''); } }, (e) => alive && setError((e as Error).message));
     return () => { alive = false; };
-  }, [days, withSpend]);
+  }, [days]);
 
   const base = data?.base ?? 'TWD';
   const money = (v: number) => formatMoney(v, base, { decimals: 0 });
@@ -77,13 +76,9 @@ export default function CashflowPage() {
               <div className="stat"><div className="k">{days} 天後</div><div className="v num">{money(data.end)}</div></div>
             </div>
             {option && <Suspense fallback={<div style={{ height: 220 }} />}><EChart option={option} height={220} ariaLabel={`未來 ${days} 天可動用金額走勢`} /></Suspense>}
-            <label className="field" style={{ padding: '8px 0 0', minHeight: 0 }}>
-              <span className="row-main" style={{ fontSize: '0.85rem' }}>
-                包含日常花費推估
-                <span className="row-sub" style={{ display: 'block' }}>近 90 天平均每天 {money(data.dailySpend)}（吃飯、交通等不固定的支出）</span>
-              </span>
-              <Switch checked={withSpend} onChange={setWithSpend} label="包含日常花費推估" />
-            </label>
+            <p className="muted" style={{ fontSize: '0.8rem', margin: '8px 0 0' }}>
+              已包含近 90 天平均每日日常花費推估 {money(data.dailySpend)}（吃飯、交通等不固定支出）。
+            </p>
           </section>
 
           {data.missingCurrencies?.length > 0 && (

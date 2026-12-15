@@ -20,7 +20,7 @@ import { useSettings } from '@/stores/settings';
 import { useUI, ask } from '@/stores/ui';
 import { AccountField, SwitchField } from '@/ui/form';
 import { Icon } from '@/ui/Icon';
-import { Collapse } from '@/ui/Collapse';
+import { Collapse, Disclosure } from '@/ui/Collapse';
 
 const summary = (r: InvoiceImportResult) =>
   [`新記 ${r.created} 筆`, r.matched ? `對到 ${r.matched} 筆手動記帳` : '', r.skipped ? `略過 ${r.skipped} 張（已記過或作廢）` : '',
@@ -183,10 +183,7 @@ export default function InvoicePage() {
           <button className="row accent" onClick={saveCarrier}>儲存載具</button>
         )}
         {server?.configured && cfg.cardNo && (
-          <>
-            <SwitchField label="開啟 App 時自動記帳" sub="抓取新的雲端發票，依規則與過去記帳判斷分類和帳戶" checked={cfg.autoSync} onChange={(v) => update({ autoSync: v })} />
-            <button className="row accent" disabled={!!busy} onClick={() => void runSync()}>{busy === 'sync' ? '向財政部查詢中…' : '立即抓取發票並記帳'}</button>
-          </>
+          <button className="row accent" disabled={!!busy} onClick={() => void runSync()}>{busy === 'sync' ? '向財政部查詢中…' : '立即抓取發票並記帳'}</button>
         )}
         {lastResult && <div className="row"><span className="row-main row-sub" style={{ whiteSpace: 'normal' }}>{lastResult}</span></div>}
         {cfg.cardNo && cardNo === cfg.cardNo && code === cfg.verifyCode && (
@@ -209,14 +206,23 @@ export default function InvoicePage() {
 
       <div className="section-title">記到哪個帳戶</div>
       <div className="list">
-        <AccountField label="預設帳戶" value={defaultAcc?.id ?? ''} onChange={(v) => update({ defaultAccountId: v })} accounts={accounts}
-          filter={(a) => a.type !== 'loan' && a.type !== 'brokerage'} />
         <button className="row" onClick={() => navigate('/settings/rules')}>
           <span className="row-main"><span className="row-title">依商家指定帳戶</span>
             <span className="row-sub" style={{ display: 'block', whiteSpace: 'normal' }}>先看自動分類規則有沒有指定帳戶（例如「全聯」→ 全支付），再看你在同一商家最常用的帳戶，都沒有才記到預設帳戶</span></span>
           <Icon name="chevronR" className="row-chev" />
         </button>
       </div>
+      <Disclosure summary="進階自動記帳設定" className="set-details" style={{ marginTop: 8 }} focusIds={['invoice.autoBook', 'invoice.defaultAccount']}>
+        <div className="list" style={{ marginTop: 8 }}>
+          {server?.configured && cfg.cardNo && (
+            <SwitchField settingId="invoice.autoBook" label="開啟 App 時自動記帳" sub="抓取新的雲端發票，依規則與過去記帳判斷分類和帳戶" checked={cfg.autoSync} onChange={(v) => update({ autoSync: v })} />
+          )}
+          <div data-setting-id="invoice.defaultAccount">
+            <AccountField label="預設帳戶" value={defaultAcc?.id ?? ''} onChange={(v) => update({ defaultAccountId: v })} accounts={accounts}
+              filter={(a) => a.type !== 'loan' && a.type !== 'brokerage'} />
+          </div>
+        </div>
+      </Disclosure>
 
       <div className="section-title">掃描紙本發票</div>
       <div className="list">

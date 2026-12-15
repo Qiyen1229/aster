@@ -61,9 +61,9 @@ export function SelectField<T extends string | number>({ label, value, onChange,
   );
 }
 
-export function SwitchField({ label, checked, onChange, sub }: { label: string; checked: boolean; onChange: (v: boolean) => void; sub?: string }) {
+export function SwitchField({ label, checked, onChange, sub, settingId }: { label: string; checked: boolean; onChange: (v: boolean) => void; sub?: string; settingId?: string }) {
   return (
-    <div className="field">
+    <div className="field" data-setting-id={settingId}>
       {sub ? <LabelHint id={`sw.${label}`} label={label} hint={sub} /> : <span className="label" style={{ flex: 1, width: 'auto' }}>{label}</span>}
       <Switch checked={checked} onChange={onChange} label={label} />
     </div>

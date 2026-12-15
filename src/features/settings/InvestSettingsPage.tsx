@@ -12,8 +12,8 @@ import { getAccessToken, isBearerMode } from '@/services/api';
 import { useSettings } from '@/stores/settings';
 import { useUI } from '@/stores/ui';
 import { EmptyState, Segmented, Switch } from '@/ui/controls';
-import { CustomSelect } from '@/ui/form';
 import { Icon } from '@/ui/Icon';
+import { Disclosure } from '@/ui/Collapse';
 import { DragHandle, SortableList } from '@/ui/SortableList';
 import type { InvestSettings, QuoteSettings } from '@/db/repo/settings';
 
@@ -117,22 +117,10 @@ export default function InvestSettingsPage() {
       </div>
       <p className="muted" style={{ fontSize: '0.78rem', margin: '0 8px 8px' }}>NAS Docker 版預設 /proxy（同源，免設定）。部署在其他靜態主機時，請依 proxy/README.md 部署 Cloudflare Worker 並填入網址。</p>
 
-      <div className="section-title">更新</div>
-      <div className="list">
-        <div className="field"><span className="label">盤中自動刷新</span>
-          <CustomSelect
-            title="盤中自動刷新"
-            value={String(q.refreshSec)}
-            onChange={(val) => setQ({ refreshSec: Number(val) })}
-            options={[0, 30, 60, 120, 300].map((n) => ({ value: String(n), label: n ? `每 ${n} 秒` : '關閉' }))}
-          />
-        </div>
-      </div>
-
       <Order title="台股資料源" value={q.twOrder} onChange={(v) => setQ({ twOrder: v })} />
       <Order title="美股／全球資料源" value={q.usOrder} onChange={(v) => setQ({ usOrder: v })} />
 
-      <div className="section-title">API Key（選填，免費申請）</div>
+      <div className="section-title" data-setting-id="invest.sources">API Key（選填，免費申請）</div>
       <div className="list">
         {text('Finnhub', q.keys.finnhub, (v) => setQ({ keys: { ...q.keys, finnhub: v } }), { type: 'password', placeholder: 'finnhub.io' })}
         {text('Twelve Data', q.keys.twelvedata, (v) => setQ({ keys: { ...q.keys, twelvedata: v } }), { type: 'password', placeholder: 'twelvedata.com' })}
@@ -141,14 +129,18 @@ export default function InvestSettingsPage() {
       </div>
       <p className="muted" style={{ fontSize: '0.78rem', margin: '0 8px 8px' }}>API Key 會隨設定同步到你自己的伺服器，其他裝置登入後不必重填。Finnhub／Twelve Data／Alpha Vantage 支援直接連線，Key 不會經過代理。</p>
 
-      <div className="section-title">成本與記帳</div>
+      <div className="section-title" data-setting-id="invest.costMethod">成本與記帳</div>
       <div className="list">
         <div className="row" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
           <div className="row-title" style={{ marginBottom: 6 }}>成本計算方式</div>
           <Segmented value={inv.costMethod} onChange={(v) => setI({ costMethod: v })} options={[{ value: 'avg', label: '加權平均（台股習慣）' }, { value: 'fifo', label: '先進先出 FIFO' }]} ariaLabel="成本法" />
         </div>
-        <div className="field"><span className="label" style={{ flex: 1 }}>交易預設同步記帳</span><Switch checked={inv.syncToLedger} onChange={(v) => setI({ syncToLedger: v })} label="預設同步記帳" /></div>
       </div>
+      <Disclosure summary="進階投資設定" className="set-details" style={{ marginTop: 8 }} focusIds={['invest.syncToLedger']}>
+        <div className="list" style={{ marginTop: 8 }}>
+          <div className="field" data-setting-id="invest.syncToLedger"><span className="label" style={{ flex: 1 }}>交易預設同步記帳</span><Switch checked={inv.syncToLedger} onChange={(v) => setI({ syncToLedger: v })} label="預設同步記帳" /></div>
+        </div>
+      </Disclosure>
 
       <div className="section-title">台股手續費與稅</div>
       <div className="list">

@@ -5,8 +5,10 @@
  * 結果快取在本機，同樣的資料不會重複扣額度。
  */
 import { AiMark } from '@/ui/Icon';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '@/db/schema';
 import { useCategories } from '@/app/hooks';
 import { periodToAi } from '@/domain/aisummary';
 import { currencyInfo } from '@/domain/money';
@@ -19,25 +21,51 @@ import { Collapse } from '@/ui/Collapse';
 
 type Run = (force: boolean) => Promise<{ value: InsightsValue; cached: boolean; quota?: AiQuota }>;
 
-/** 共用殼：沒開 AI 時引導去設定；開了就顯示按鈕與結果。resetKey 變了（例如換了一期）就不顯示上一期的結果 */
-function ExplainShell({ title, hint, offHint, runLabel, run, resetKey, margin, footer }: {
-  title: ReactNode; hint: string; offHint: string; runLabel: string; run: Run; resetKey: string; margin: 'top' | 'bottom'; footer: string;
+/** 共用殼：沒開 AI 時引導去設定；開了就於捲動進畫面時自動解讀（快取未命中才扣額度），資料變動或失敗時才顯示重新分析。 */
+function ExplainShell({ title, hint, offHint, run, resetKey, margin, footer }: {
+  title: ReactNode; hint: string; offHint: string; runLabel?: string; run: Run; resetKey: string; margin: 'top' | 'bottom'; footer: string;
 }) {
   const navigate = useNavigate();
   const enabled = useSettings((s) => !!s.ai?.enabled && !!s.ai?.allowData);
-  const [res, setRes] = useState<{ v: InsightsValue; cached: boolean; quota?: string; key: string } | null>(null);
+  const latestTxMs = useLiveQuery(async () => {
+    const last = await db.transactions.orderBy('updatedAt').last();
+    return last?.updatedAt ?? 0;
+  }, []) ?? 0;
+  const [res, setRes] = useState<{ v: InsightsValue; cached: boolean; quota?: string; key: string; analyzedTxMs: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const cardRef = useRef<HTMLElement>(null);
+  const autoTriggeredKey = useRef<string | null>(null);
   const shown = res?.key === resetKey ? res : null;
+  const dataChanged = !!shown && latestTxMs > shown.analyzedTxMs;
   const style = margin === 'top' ? { marginTop: 12 } : { marginBottom: 12 };
 
-  const go = async () => {
+  const go = async (force: boolean) => {
     setBusy(true); setErr('');
     try {
-      const r = await run(!!shown);
-      setRes({ v: r.value, cached: r.cached, quota: r.quota ? quotaLabel(r.quota) : undefined, key: resetKey });
+      const r = await run(force);
+      setRes({ v: r.value, cached: r.cached, quota: r.quota ? quotaLabel(r.quota) : undefined, key: resetKey, analyzedTxMs: latestTxMs });
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
+
+  useEffect(() => {
+    if (!enabled || busy || shown || autoTriggeredKey.current === resetKey) return;
+    const el = cardRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      autoTriggeredKey.current = resetKey;
+      void go(false);
+      return;
+    }
+    const obs = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting) && autoTriggeredKey.current !== resetKey) {
+        autoTriggeredKey.current = resetKey;
+        obs.disconnect();
+        void go(false);
+      }
+    }, { threshold: 0.1 });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [enabled, resetKey, busy, shown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!enabled) {
     return (
@@ -48,9 +76,11 @@ function ExplainShell({ title, hint, offHint, runLabel, run, resetKey, margin, f
     );
   }
   return (
-    <section className="card" style={style} aria-live="polite">
+    <section ref={cardRef} className="card" style={style} aria-live="polite">
       <Hint id="ai.explain" title={title} hint={hint}
-        right={<button className="btn small" disabled={busy} onClick={() => void go()}>{busy ? '分析中…' : shown ? '重新分析' : runLabel}</button>} />
+        right={busy ? <span className="muted" style={{ fontSize: '0.78rem' }}>分析中…</span>
+          : (dataChanged || err) ? <button className="btn small" onClick={() => void go(!!shown)}>{err ? '重試' : '重新分析'}</button>
+            : undefined} />
       {err && <p className="row-sub" style={{ color: 'var(--danger)', whiteSpace: 'normal' }}>{err}</p>}
       <Collapse open={!!shown}>
         {shown && (

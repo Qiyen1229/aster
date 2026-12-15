@@ -87,10 +87,10 @@ describe('每新增一筆支出就檢查一次（先看習慣與分類市價，�
     expect(await checkNewTransactions(['m2'])).toBe(1);
   });
 
-  it('關閉偵測就完全不檢查；一次最多只問 5 筆 AI', async () => {
+  it('舊設定關閉 anomaly 仍固定檢查；一次最多只問 5 筆 AI', async () => {
     useSettings.setState({ insights: { anomaly: false, budgetWarn: true, dismissed: [], aiPrice: true } } as never);
     await db.transactions.add(tx('off1', today, '海鮮餐廳', 5200, 'exp-food-lunch') as never);
-    expect(await checkNewTransactions(['off1'])).toBe(0);
+    expect(await checkNewTransactions(['off1'])).toBe(1);
     useSettings.setState({ insights: { anomaly: true, budgetWarn: true, dismissed: [], aiPrice: true } } as never);
     aiPriceCheck.mockResolvedValue({ verdict: 'reasonable', typical_min: null, typical_max: null, reason: '' });
     const many = Array.from({ length: 8 }, (_, i) => tx(`b${i}`, today, `不明${i}`, 1700 + i, 'exp-other'));

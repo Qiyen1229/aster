@@ -79,7 +79,7 @@ export function Amount({ minor, currency, tone, animate, opts, className = '' }:
   opts?: FormatOptions;
   className?: string;
 }) {
-  const { decimals, thousands, hideAmounts } = useSettings();
+  const { decimals, hideAmounts } = useSettings();
   const { value: shown, dir } = useAnimatedInt(minor, animate ? 420 : 0);
   const value = animate ? shown : minor;
   const t = tone === 'auto'
@@ -90,7 +90,7 @@ export function Amount({ minor, currency, tone, animate, opts, className = '' }:
         ? ''
         : tone;
   const animCls = animate && dir ? ` amount-tick-${dir}` : '';
-  const text = hideAmounts ? '••••' : formatMoney(value, currency, { decimals, thousands, ...opts });
+  const text = hideAmounts ? '••••' : formatMoney(value, currency, { decimals, thousands: true, ...opts });
   return <span className={`amount ${t}${animCls} ${className}`}>{text}</span>;
 }
 

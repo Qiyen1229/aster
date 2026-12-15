@@ -56,6 +56,7 @@ function VoiceHost() {
 }
 
 import { loadAccountsPage, loadPlanPage, loadReportsPage, loadSettingsPage, prefetchCoreTabsIdle } from './app/routePrefetch';
+import { SettingFocusWatcher } from './features/settings/useSettingFocus';
 
 const LedgerPage = lazy(() => import('./features/ledger/LedgerPage'));
 const AccountsPage = lazy(loadAccountsPage);
@@ -361,6 +362,7 @@ export default function App() {
     <div className={`app${desktop ? ' desktop' : ''}`} data-nav={nav.dir} data-dock={nav.dock ? '1' : undefined}>
       {/* 鎖定時整個主畫面（頁面、導覽列、各種面板與提示）都不渲染：DOM 裡沒有任何餘額或帳目，Tab 鍵也移不進去 */}
       {!locked && (<>
+      <SettingFocusWatcher />
       {travelModeProjectId && <TravelScenery />}
       <RouteErrorBoundary>
         <Suspense fallback={<main className="page"><SkeletonRows n={5} /></main>}>

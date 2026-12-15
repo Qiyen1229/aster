@@ -2,7 +2,7 @@
  * 預算：月／週／自訂週期、總額或分類／專案預算、結轉、警示門檻。
  * 卡片顯示進度條、剩餘金額、剩餘天數、今日可用（Moze 式動態每日額度）、推估期末花費、超支警示。
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/schema';
 import type { Budget } from '@/db/types';
@@ -86,8 +86,6 @@ export default function BudgetSection() {
 
 /** 預算預警：照目前花法會超支時，在卡片下方顯示一行提示與白話說明（本機規則計算，不使用 AI） */
 function BudgetWarnNote({ v }: { v: BudgetView }) {
-  const on = useSettings((s) => !!s.insights?.budgetWarn);
-  if (!on) return null;
   const w = forecastBudget({ id: v.budget.id, name: v.budget.name, limit: v.status.limit, spent: v.status.spent, period: v.period, today: todayKey(), projected: v.projection.projected }, (m) => formatMoney(m, v.budget.currency, { decimals: 0 }));
   if (!w) return null;
   return (
@@ -188,6 +186,7 @@ function BudgetForm({ budget, onClose }: { budget?: Budget; onClose: () => void 
   const [customDays, setCustomDays] = useState(String(budget?.customDays ?? 14));
   const [startDate, setStartDate] = useState(budget?.startDate ?? todayKey().slice(0, 8) + '01');
   const [amount, setAmount] = useState(budget ? fromMinor(budget.amountMinor, budget.currency).toString() : '');
+  const [amountEdited, setAmountEdited] = useState(false);
   const [categoryId, setCategoryId] = useState(budget?.categoryId ?? '');
   const [projectId, setProjectId] = useState(budget?.projectId ?? '');
   const [rollover, setRollover] = useState(budget?.rollover ?? false);
@@ -196,6 +195,12 @@ function BudgetForm({ budget, onClose }: { budget?: Budget; onClose: () => void 
   // 依過去 3 個完整月份的支出給建議（只有「總預算」或大分類有；子分類沒有）
   const sug = useLiveQuery(() => suggestBudgets(), []);
   const hint = !sug ? null : categoryId === '' ? sug.total : (cats.map.get(categoryId)?.parentId ? null : sug.byCategory.find((x) => x.categoryId === categoryId)?.suggestion ?? null);
+
+  useEffect(() => {
+    if (!budget && periodType === 'month' && hint && !amountEdited) {
+      setAmount(fromMinor(hint.suggestedMinor, base).toString());
+    }
+  }, [budget, periodType, hint, amountEdited, base]);
 
   const save = async () => {
     const v = evaluate(amount || '0');
@@ -214,7 +219,7 @@ function BudgetForm({ budget, onClose }: { budget?: Budget; onClose: () => void 
         options={[{ value: 'month', label: '每月' }, { value: 'week', label: '每週' }, { value: 'custom', label: '自訂天數' }]} />
       <div className="list" style={{ marginTop: 12 }}>
         <TextField label="名稱" value={name} onChange={setName} />
-        <AmountField label="每期額度" value={amount} onChange={setAmount} currency={base} />
+        <AmountField label="每期額度" value={amount} onChange={(v) => { setAmountEdited(true); setAmount(v); }} currency={base} />
         <CategoryField label="分類" value={categoryId} onChange={(id) => { setCategoryId(id); if (id && (!budget && (name === '每月總預算' || !name))) setName(`${cats.map.get(id)?.name ?? ''}預算`); }}
           categories={cats.all} kind="expense" allowEmpty emptyLabel="全部支出（總預算）" />
         <SelectField label="專案" value={projectId} onChange={setProjectId}
@@ -226,9 +231,8 @@ function BudgetForm({ budget, onClose }: { budget?: Budget; onClose: () => void 
         {budget && <SwitchField label="啟用" checked={active} onChange={setActive} />}
       </div>
       {hint && periodType === 'month' && (
-        <p className="muted" style={{ fontSize: '0.82rem', margin: '0 4px 12px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span>過去 {hint.months.length} 個月平均每月 {fromMinor(hint.avgMinor, base).toFixed(0)}，建議 {fromMinor(hint.suggestedMinor, base).toFixed(0)}</span>
-          <button className="pill" onClick={() => setAmount(fromMinor(hint.suggestedMinor, base).toString())}>套用建議</button>
+        <p className="muted" style={{ fontSize: '0.82rem', margin: '0 4px 12px' }}>
+          過去 {hint.months.length} 個月平均每月 {fromMinor(hint.avgMinor, base).toFixed(0)}，已自動帶入建議額度 {fromMinor(hint.suggestedMinor, base).toFixed(0)}（可自行調整）
         </p>
       )}
       <button className="btn" onClick={() => void save()}>儲存</button>

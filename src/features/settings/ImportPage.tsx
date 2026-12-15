@@ -9,7 +9,8 @@ import {
 } from '@/services/importer';
 import { uid } from '@/db/schema';
 import { categoryLabel, useAccounts, useCategories } from '@/app/hooks';
-import { CustomSelect, SwitchField } from '@/ui/form';
+import { CustomSelect } from '@/ui/form';
+import { Disclosure } from '@/ui/Collapse';
 import { useSettings } from '@/stores/settings';
 import { askInput, useUI } from '@/stores/ui';
 import { Icon } from '@/ui/Icon';
@@ -17,6 +18,22 @@ import { NewMark } from '@/ui/NewMark';
 import { Intro } from '@/ui/Hint';
 import { aiEnabledLocally, aiStatement, quotaLabel, type StatementEntry } from '@/services/ai';
 import { ReconcilePanel } from './ReconcilePanel';
+
+function inferPositiveIsExpense(rows: string[][], amountCol: number): boolean {
+  let pos = 0;
+  let neg = 0;
+  for (const r of rows) {
+    const raw = (r[amountCol] ?? '').replace(/[,\s$NTWD¥€£]/gi, '').trim();
+    if (!raw) continue;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n === 0) continue;
+    if (n > 0) pos += 1;
+    else neg += 1;
+  }
+  const total = pos + neg;
+  if (!total) return false;
+  return pos > neg && neg / total < 0.35;
+}
 
 /** 帳戶名稱建議（匯入到既有帳戶） */
 function AccountNames() {
@@ -39,7 +56,8 @@ export default function ImportPage() {
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [busy, setBusy] = useState(false);
   const [positiveIsExpense, setPositiveIsExpense] = useState(false);
-  const [skipDups, setSkipDups] = useState(true);
+  const [hasSavedProfile, setHasSavedProfile] = useState(false);
+  const [includedDupLines, setIncludedDupLines] = useState<Set<number>>(() => new Set());
   const [enriched, setEnriched] = useState<ParsedRow[]>([]);
   const [profileName, setProfileName] = useState('');
   /** 對帳模式：不匯入，只拿帳單跟帳本核對（CSV 或帳單截圖） */
@@ -49,7 +67,8 @@ export default function ImportPage() {
   const { map: catMap } = useCategories();
   const header = rows[0] ?? [];
   const body = rows.slice(1);
-  const parsed = useMemo(() => enriched.filter((r) => !(skipDups && r.dup)), [enriched, skipDups]);
+  const dupRows = useMemo(() => enriched.filter((r) => r.dup && !r.error), [enriched]);
+  const parsed = useMemo(() => enriched.filter((r) => !(r.dup && !includedDupLines.has(r.line))), [enriched, includedDupLines]);
   useEffect(() => { if (step === 2) void planImport(parsed).then(setPlan); }, [parsed, step]);
 
   const onShot = async (files: FileList | null) => {
@@ -88,24 +107,34 @@ export default function ImportPage() {
       setMapping(saved.mapping);
       setDefAccount(saved.defAccount);
       setPositiveIsExpense(saved.positiveIsExpense);
+      setHasSavedProfile(true);
       setProfileName(saved.name);
       useUI.getState().showSnack({ text: `已套用格式「${saved.name}」` });
     } else {
       setMapping(m.mapping);
+      setHasSavedProfile(false);
       setProfileName('');
     }
+    setIncludedDupLines(new Set());
     setIsMoze(m.isMoze);
     setStep(1);
   };
 
-  const preview = async () => {
+  const preview = async (overridePositive?: boolean) => {
     const hasAmount = mapping.amount !== undefined || mapping.debit !== undefined || mapping.credit !== undefined;
     if (mapping.date === undefined || !hasAmount) { useUI.getState().showSnack({ text: '至少要對應「日期」與「金額」（或支出／存入金額）' }); return; }
+    const nextPos = overridePositive !== undefined
+      ? overridePositive
+      : (mapping.type === undefined && mapping.amount !== undefined && !hasSavedProfile)
+        ? inferPositiveIsExpense(body, mapping.amount)
+        : positiveIsExpense;
+    if (nextPos !== positiveIsExpense) setPositiveIsExpense(nextPos);
     setBusy(true);
     try {
       setPlan(null);
-      const parsedRows = parseRows(body, mapping, { currency: base, account: defAccount }, { positiveIsExpense });
+      const parsedRows = parseRows(body, mapping, { currency: base, account: defAccount }, { positiveIsExpense: nextPos });
       if (mode === 'reconcile') { setRecon({ csv: parsedRows }); setStep(2); return; }
+      setIncludedDupLines(new Set());
       setEnriched(await enrichRows(parsedRows));
       setStep(2);
     } finally { setBusy(false); }
@@ -195,12 +224,9 @@ export default function ImportPage() {
             {mapping.account === undefined && (
               <div className="field"><span className="label">{mode === 'reconcile' ? '對帳的帳戶' : '匯入到帳戶'}</span><input value={defAccount} onChange={(e) => setDefAccount(e.target.value)} list="import-accounts" aria-label="匯入到帳戶" /></div>
             )}
-            {mapping.type === undefined && mapping.amount !== undefined && (
-              <SwitchField label="正數代表支出" sub="信用卡帳單通常以正數表示消費、負數表示退款" checked={positiveIsExpense} onChange={setPositiveIsExpense} />
-            )}
           </div>
           <AccountNames />
-          <p className="muted" style={{ fontSize: '0.8rem', margin: '0 8px 12px' }}>沒有「類型」欄位時，負數視為支出、正數視為收入（可用上方開關反轉）。帳戶名稱和現有帳戶相同就記入，否則建立新帳戶。</p>
+          <p className="muted" style={{ fontSize: '0.8rem', margin: '0 8px 12px' }}>沒有「類型」欄位時，系統會在預覽頁依金額正負分布自動判斷支出／收入方向。帳戶名稱和現有帳戶相同就記入，否則建立新帳戶。</p>
           {!isMoze && <button className="btn tinted" style={{ marginBottom: 8 }} onClick={saveProfile}>{profileName ? `更新格式「${profileName}」` : '把這個欄位對應存成格式'}</button>}
           <button className="btn" disabled={busy} onClick={() => void preview()}>{busy ? '檢查中…' : '下一步：預覽'}</button>
         </>
@@ -216,10 +242,50 @@ export default function ImportPage() {
             <div className="stat-grid">
               <div className="stat"><div className="k">帳目</div><div className="v num">{plan.txs}</div></div>
               <div className="stat"><div className="k">轉帳</div><div className="v num">{plan.transfers}</div></div>
-              <div className="stat"><div className="k">略過</div><div className="v num">{plan.skipped + plan.errors.length + (skipDups ? enriched.filter((r) => r.dup && !r.error).length : 0)}</div></div>
+              <div className="stat"><div className="k">略過</div><div className="v num">{plan.skipped + plan.errors.length + dupRows.filter((r) => !includedDupLines.has(r.line)).length}</div></div>
             </div>
-            {enriched.some((r) => r.dup && !r.error) && (
-              <SwitchField label={`略過疑似重複（${enriched.filter((r) => r.dup && !r.error).length} 筆）`} sub="同帳戶、同金額、日期相差一天內已有帳目" checked={skipDups} onChange={setSkipDups} />
+            {mapping.type === undefined && mapping.amount !== undefined && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+                <span className="muted" style={{ fontSize: '0.82rem' }}>
+                  自動判為：{positiveIsExpense ? '正數＝支出（負數＝退款）' : '負數＝支出（正數＝收入）'}
+                </span>
+                <button type="button" className="pill" disabled={busy} onClick={() => void preview(!positiveIsExpense)}>
+                  切換正負方向
+                </button>
+              </div>
+            )}
+            {dupRows.length > 0 && (
+              <Disclosure
+                className="set-details"
+                summary={<span>已自動略過 {dupRows.filter((r) => !includedDupLines.has(r.line)).length} 筆疑似重複（點開檢視／復原）</span>}
+              >
+                <div className="list" style={{ marginTop: 8 }}>
+                  {dupRows.map((r) => {
+                    const included = includedDupLines.has(r.line);
+                    return (
+                      <div key={r.line} className="row">
+                        <div className="row-main">
+                          <div className="row-title">{r.note || r.sub || r.main || '（無備註）'}</div>
+                          <div className="row-sub">{r.date} · {r.amount.abs().toString()} {r.currency} · {r.dup}</div>
+                        </div>
+                        <button
+                          type="button"
+                          className="pill"
+                          aria-pressed={included}
+                          onClick={() => setIncludedDupLines((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(r.line)) next.delete(r.line);
+                            else next.add(r.line);
+                            return next;
+                          })}
+                        >
+                          {included ? '維持略過' : '仍要匯入'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </Disclosure>
             )}
             {enriched.some((r) => r.autoCategoryId) && <p style={{ fontSize: '0.85rem' }}>🪄 {enriched.filter((r) => r.autoCategoryId).length} 筆依規則／過去記帳自動分類</p>}
             {plan.newAccounts.length > 0 && <p style={{ fontSize: '0.85rem' }}>將建立帳戶：{plan.newAccounts.join('、')}</p>}

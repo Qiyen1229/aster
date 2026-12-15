@@ -6,18 +6,15 @@
  * 入口：收件匣右上角盾牌圖示、加入 iPhone 捷徑頁的「自動入帳偏好」。
  */
 import { useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { useNavigate } from 'react-router-dom';
-import { useAccounts, useCategories } from '@/app/hooks';
-import { db } from '@/db/schema';
-import { deleteRule } from '@/services/autocat';
+import { useAccounts } from '@/app/hooks';
 import { syncInboxBlockRulesToServer } from '@/services/inbox';
 import { useSettings } from '@/stores/settings';
-import { ask, askInput, useUI } from '@/stores/ui';
+import { askInput, useUI } from '@/stores/ui';
 import { EmptyState, Segmented } from '@/ui/controls';
+import { Disclosure } from '@/ui/Collapse';
 import { AccountField, CustomSelect, SwitchField } from '@/ui/form';
 import { Icon, iconEmoji } from '@/ui/Icon';
-import { blankRule, RULE_MATCH_LABEL, RuleEditorSheet, ruleTargetSummary, type RuleDraft } from './RuleEditorSheet';
 
 const snack = (text: string) => useUI.getState().showSnack({ text });
 
@@ -34,14 +31,11 @@ export default function InboxWhitelistPage() {
     }
   };
   const { list: accounts, map: accMap } = useAccounts();
-  const { map: catMap } = useCategories();
-  const rules = useLiveQuery(() => db.rules.orderBy('priority').toArray(), []) ?? [];
-  const [ruleDraft, setRuleDraft] = useState<RuleDraft | null>(null);
   const list = cfg.whitelist ?? [];
   const blacklist = cfg.blacklist ?? [];
   const blockRules = cfg.blockRules ?? [];
   const blockLabels = { sender: '發送者完全相符', merchant: '商家完全相符', keyword: '通知內容包含關鍵字' };
-  const [tab, setTab] = useState<'white' | 'black' | 'rules' | 'tools'>('white');
+  const [tab, setTab] = useState<'white' | 'black'>('white');
   const [name, setName] = useState('');
   const [blockWord, setBlockWord] = useState('');
   const [infoOpen, setInfoOpen] = useState(false);
@@ -117,182 +111,60 @@ export default function InboxWhitelistPage() {
       <div className="section-title">自動入帳設定</div>
       <div className="list">
         <SwitchField
+          settingId="inbox.autoBook"
           label="看得懂的直接記帳"
           sub="開啟 App 時自動記下有金額且明確的項目。Apple Pay 偶爾會送來空白或被拒絕的交易，建議先手動確認一陣子再開啟"
           checked={cfg.autoBook}
           onChange={(v) => update({ autoBook: v })}
         />
         <SwitchField
+          settingId="inbox.aiAutoParse"
           label="Cilo 自動解析收件匣"
           sub={`${aiEnabled ? '' : '需先在 Cilo 設定啟用 Cilo。'}本機規則無法解析時，會將通知文字、商家及所需的帳戶與分類名稱送交 Cilo，並可能使用額度。手動解析由 Cilo 主開關控制。`}
           checked={cfg.aiAutoParse === true}
           onChange={(v) => update({ aiAutoParse: v })}
         />
-        <AccountField
-          label="判斷不出帳戶時"
-          value={cfg.defaultAccountId}
-          onChange={(v) => update({ defaultAccountId: v })}
-          accounts={accounts}
-          allowEmpty
-          emptyLabel="上次記帳的帳戶（需確認）"
-          filter={(a) => a.type !== 'loan' && a.type !== 'brokerage'}
-        />
-        <div className="field" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8, paddingTop: 10, paddingBottom: 10 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="label">自動入帳最低信心度</span>
-            <span className="muted" style={{ fontSize: '0.75rem' }}>未達門檻將留於收件匣確認</span>
+      </div>
+
+      <Disclosure
+        summary="進階自動化設定"
+        className="set-details"
+        style={{ marginTop: 10 }}
+        focusIds={['inbox.defaultAccount', 'inbox.minConfidence', 'inbox.cardMap']}
+      >
+        <div className="list" style={{ marginTop: 8 }}>
+          <div data-setting-id="inbox.defaultAccount">
+            <AccountField
+              label="判斷不出帳戶時"
+              value={cfg.defaultAccountId}
+              onChange={(v) => update({ defaultAccountId: v })}
+              accounts={accounts}
+              allowEmpty
+              emptyLabel="上次記帳的帳戶（需確認）"
+              filter={(a) => a.type !== 'loan' && a.type !== 'brokerage'}
+            />
           </div>
-          <Segmented
-            value={cfg.autoBookMinConfidence ?? 'any'}
-            onChange={(v) => update({ autoBookMinConfidence: v })}
-            ariaLabel="自動入帳最低信心度"
-            options={[
-              { value: 'high', label: '僅高信心' },
-              { value: 'medium', label: '中信心以上' },
-              { value: 'any', label: '全部（含預設）' },
-            ]}
-          />
+          <div className="field" data-setting-id="inbox.minConfidence" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8, paddingTop: 10, paddingBottom: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span className="label">自動入帳最低信心度</span>
+              <span className="muted" style={{ fontSize: '0.75rem' }}>未達門檻將留於收件匣確認</span>
+            </div>
+            <Segmented
+              value={cfg.autoBookMinConfidence ?? 'any'}
+              onChange={(v) => update({ autoBookMinConfidence: v })}
+              ariaLabel="自動入帳最低信心度"
+              options={[
+                { value: 'high', label: '僅高信心' },
+                { value: 'medium', label: '中信心以上' },
+                { value: 'any', label: '全部（含預設）' },
+              ]}
+            />
+          </div>
         </div>
-      </div>
-
-      <div style={{ margin: '14px 0 12px' }}>
-        <Segmented
-          value={tab}
-          onChange={setTab}
-          ariaLabel="自動入帳管理分頁"
-          options={[
-            { value: 'white', label: `白名單 (${list.length})` },
-            { value: 'black', label: `黑名單 (${blacklist.length + blockRules.length})` },
-            { value: 'rules', label: `規則 (${rules.length})` },
-            { value: 'tools', label: '預設卡片' },
-          ]}
-        />
-      </div>
-
-      {tab === 'white' && (
-        <section aria-label="白名單管理">
-          <div className="list" style={{ marginBottom: 10 }}>
-            <div className="field">
-              <input
-                value={name}
-                maxLength={40}
-                placeholder="新增發送者，例如：中國信託、LINE Pay"
-                aria-label="發送者名稱"
-                style={{ flex: 1 }}
-                onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                    add();
-                  }
-                }}
-              />
-              <button className="pill accent-pill" disabled={!name.trim()} onClick={add}>加入</button>
-            </div>
-          </div>
-          {list.length === 0 ? (
-            <EmptyState emoji="" title="白名單是空的" text="加入信任的發送者後，即使沒開「看得懂的直接記帳」，它的消費通知也會直接入帳。" />
-          ) : (
-            <div className="list">
-              {list.map((n, idx) => (
-                <div key={`${n}-${idx}`} className="row">
-                  <span className="row-main">
-                    <span className="row-title" style={{ display: 'block' }}>{n}</span>
-                    <span className="row-sub">發送者或卡片名稱完全相符時套用</span>
-                  </span>
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                    <button className="pill" onClick={() => void edit(n, idx)}>編輯</button>
-                    <button className="pill" style={{ color: 'var(--danger)' }} onClick={() => remove(n)}>移除</button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {tab === 'black' && (
-        <section aria-label="黑名單管理">
-          <div className="list" style={{ marginBottom: 10 }}>
-            <div className="field">
-              <input
-                value={blockWord}
-                maxLength={40}
-                placeholder="封鎖發送者或關鍵字，如：停車折抵、小明"
-                aria-label="新增黑名單"
-                style={{ flex: 1 }}
-                onChange={(e) => setBlockWord(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                    addBlacklist();
-                  }
-                }}
-              />
-              <button type="button" className="pill" disabled={!blockWord.trim()} onClick={addBlacklist}>封鎖</button>
-            </div>
-          </div>
-          {blacklist.length + blockRules.length === 0 ? (
-            <EmptyState emoji="" title="黑名單是空的" text="如果某些對話或廣告通知常被誤判進收件匣，加入黑名單就會永久安靜。" />
-          ) : (
-            <div className="list">
-              {blockRules.map((rule, idx) => (
-                <div key={`${rule.field}-${rule.value}`} className="row">
-                  <span className="row-main"><span className="row-title">{rule.value}</span><span className="row-sub">{blockLabels[rule.field]}</span></span>
-                  <button type="button" className="touch-action-text" onClick={() => update({ blockRules: blockRules.filter((_, i) => i !== idx) })}>解除封鎖</button>
-                </div>
-              ))}
-              {blacklist.map((b, idx) => (
-                <div key={`${b}-${idx}`} className="row">
-                  <span className="row-main">
-                    <span className="row-title" style={{ display: 'block' }}>{b}</span>
-                    <span className="row-sub">命中時自動忽略，不跳審核通知</span>
-                  </span>
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                    <button type="button" className="pill" onClick={() => void editBlacklist(b, idx)}>編輯</button>
-                    <button type="button" className="pill" style={{ color: 'var(--danger)' }} onClick={() => update({ blacklist: blacklist.filter((x) => x !== b) })}>移除</button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {tab === 'rules' && (
-        <section aria-label="自動改名與分類規則">
-          <div className="section-title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
-            <span>自動改名與分類規則（{rules.length}）</span>
-            <button type="button" className="pill accent-pill" onClick={() => setRuleDraft(blankRule())}>＋ 新增規則</button>
-          </div>
-          {rules.length === 0 ? (
-            <EmptyState emoji="✨" title="還沒有自訂改名／分類規則" text="設定關鍵字（例如通知裡的「遠東百貨板橋分公司」），之後自動入帳就會自動改成你指定的名稱（如「牛肉麵」）與類別（如「晚餐」）。" />
-          ) : (
-            <div className="list">
-              {rules.map((r) => (
-                <div key={r.id} className="row" style={{ opacity: r.enabled ? 1 : 0.55 }}>
-                  <span className="row-main">
-                    <span className="row-title" style={{ display: 'block' }}>「{r.keyword}」</span>
-                    <span className="row-sub">
-                      {RULE_MATCH_LABEL[r.match]} · {ruleTargetSummary(r, catMap)}{r.hits > 0 ? ` · 命中 ${r.hits} 次` : ''}
-                    </span>
-                  </span>
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                    <button type="button" className="pill" onClick={() => setRuleDraft({ ...r })}>編輯</button>
-                    <button type="button" className="pill" style={{ color: 'var(--danger)' }} onClick={async () => { if (await ask(`刪除「${r.keyword}」這條規則？`)) { await deleteRule(r.id); snack('已刪除規則'); } }}>移除</button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {tab === 'tools' && (
-        <section aria-label="預設卡片對應">
+        <div data-setting-id="inbox.cardMap" style={{ marginTop: 10 }}>
           <div className="section-title" style={{ marginTop: 4 }}>已學習的卡片對應帳戶</div>
           {Object.keys(cfg.cardMap).length === 0 ? (
-            <EmptyState emoji="💳" title="還沒有卡片對應紀錄" text="之後在確認或自動記帳時，系統會記住每張卡對應的帳戶；你也可以在這裡手動調整。" />
+            <p className="muted" style={{ fontSize: '0.8rem', margin: '4px 8px' }}>目前沒有卡片對應紀錄，系統會在確認記帳時自動學習。</p>
           ) : (
             <>
               <div className="list">
@@ -319,10 +191,114 @@ export default function InboxWhitelistPage() {
               <p className="muted" style={{ fontSize: '0.78rem', margin: '6px 8px' }}>你在這裡手動指定的對應不會被系統自動覆蓋。</p>
             </>
           )}
+        </div>
+      </Disclosure>
+
+      <div style={{ margin: '14px 0 12px' }}>
+        <Segmented
+          value={tab}
+          onChange={setTab}
+          ariaLabel="自動入帳管理分頁"
+          options={[
+            { value: 'white', label: `白名單 (${list.length})` },
+            { value: 'black', label: `黑名單 (${blacklist.length + blockRules.length})` },
+          ]}
+        />
+      </div>
+
+      {tab === 'white' && (
+        <section aria-label="白名單管理">
+          {list.length === 0 ? (
+            <EmptyState emoji="" title="白名單是空的" text="加入信任的發送者後，即使沒開「看得懂的直接記帳」，它的消費通知也會直接入帳。" />
+          ) : (
+            <div className="list">
+              {list.map((n, idx) => (
+                <div key={`${n}-${idx}`} className="row">
+                  <span className="row-main">
+                    <span className="row-title" style={{ display: 'block' }}>{n}</span>
+                    <span className="row-sub">發送者或卡片名稱完全相符時套用</span>
+                  </span>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    <button className="pill" onClick={() => void edit(n, idx)}>編輯</button>
+                    <button className="pill" style={{ color: 'var(--danger)' }} onClick={() => remove(n)}>移除</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <Disclosure summary="手動輸入新增" className="set-details" style={{ marginTop: 10 }}>
+            <div className="list" style={{ marginTop: 8 }}>
+              <div className="field">
+                <input
+                  value={name}
+                  maxLength={40}
+                  placeholder="新增發送者，例如：中國信託、LINE Pay"
+                  aria-label="發送者名稱"
+                  style={{ flex: 1 }}
+                  onChange={(e) => setName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                      add();
+                    }
+                  }}
+                />
+                <button className="pill accent-pill" disabled={!name.trim()} onClick={add}>加入</button>
+              </div>
+            </div>
+          </Disclosure>
         </section>
       )}
 
-      <RuleEditorSheet draft={ruleDraft} onChange={setRuleDraft} onClose={() => setRuleDraft(null)} />
+      {tab === 'black' && (
+        <section aria-label="黑名單管理">
+          {blacklist.length + blockRules.length === 0 ? (
+            <EmptyState emoji="" title="黑名單是空的" text="如果某些對話或廣告通知常被誤判進收件匣，加入黑名單就會永久安靜。" />
+          ) : (
+            <div className="list">
+              {blockRules.map((rule, idx) => (
+                <div key={`${rule.field}-${rule.value}`} className="row">
+                  <span className="row-main"><span className="row-title">{rule.value}</span><span className="row-sub">{blockLabels[rule.field]}</span></span>
+                  <button type="button" className="touch-action-text" onClick={() => update({ blockRules: blockRules.filter((_, i) => i !== idx) })}>解除封鎖</button>
+                </div>
+              ))}
+              {blacklist.map((b, idx) => (
+                <div key={`${b}-${idx}`} className="row">
+                  <span className="row-main">
+                    <span className="row-title" style={{ display: 'block' }}>{b}</span>
+                    <span className="row-sub">命中時自動忽略，不跳審核通知</span>
+                  </span>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    <button type="button" className="pill" onClick={() => void editBlacklist(b, idx)}>編輯</button>
+                    <button type="button" className="pill" style={{ color: 'var(--danger)' }} onClick={() => update({ blacklist: blacklist.filter((x) => x !== b) })}>移除</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <Disclosure summary="手動輸入新增" className="set-details" style={{ marginTop: 10 }}>
+            <div className="list" style={{ marginTop: 8 }}>
+              <div className="field">
+                <input
+                  value={blockWord}
+                  maxLength={40}
+                  placeholder="封鎖發送者或關鍵字，如：停車折抵、小明"
+                  aria-label="新增黑名單"
+                  style={{ flex: 1 }}
+                  onChange={(e) => setBlockWord(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                      addBlacklist();
+                    }
+                  }}
+                />
+                <button type="button" className="pill" disabled={!blockWord.trim()} onClick={addBlacklist}>封鎖</button>
+              </div>
+            </div>
+          </Disclosure>
+        </section>
+      )}
 
       {infoOpen && (
         <div className="whatsnew-wrap" role="dialog" aria-modal="true" aria-labelledby="whitelist-info-title">

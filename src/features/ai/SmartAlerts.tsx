@@ -35,54 +35,30 @@ export function SmartAlerts({ aiStatus }: { aiStatus?: AiStatus | null }) {
         </div>
       </div>
 
-      {/* 2. 即時防護開關 */}
-      <div className="section-title">即時偵測防護</div>
-      <div className="list">
-        <div className="row with-icon">
-          <span className="set-tile" style={{ ['--c' as string]: '#BF5AF2' }} aria-hidden="true">
-            <Icon name="repeat" size={18} />
-          </span>
-          <div className="row-main">
-            <div className="row-title">消費異常與訂閱偵測</div>
-          </div>
-          <Switch
-            checked={insights.anomaly}
-            label="消費異常與訂閱偵測"
-            onChange={(v) => set('insights', { ...insights, anomaly: v })}
-          />
-        </div>
-        <div className="row with-icon">
-          <span className="set-tile" style={{ ['--c' as string]: '#FF9F0A' }} aria-hidden="true">
-            <Icon name="target" size={18} />
-          </span>
-          <div className="row-main">
-            <div className="row-title">預算進度超支預警</div>
-          </div>
-          <Switch
-            checked={insights.budgetWarn}
-            label="預算進度超支預警"
-            onChange={(v) => set('insights', { ...insights, budgetWarn: v })}
-          />
-        </div>
-        {AUTH_ENABLED && insights.anomaly && (
-          <div className="row with-icon">
-            <span className="set-tile" style={{ ['--c' as string]: '#0A84FF' }} aria-hidden="true">
-              <Icon name="sparkles" size={18} />
-            </span>
-            <div className="row-main">
-              <div className="row-title">疑難支出請 Cilo 比對市價</div>
+      {/* 2. 即時防護（永遠開啟） */}
+      {AUTH_ENABLED && (
+        <>
+          <div className="section-title">即時偵測防護</div>
+          <div className="list">
+            <div className="row with-icon">
+              <span className="set-tile" style={{ ['--c' as string]: '#0A84FF' }} aria-hidden="true">
+                <Icon name="sparkles" size={18} />
+              </span>
+              <div className="row-main">
+                <div className="row-title">疑難支出請 Cilo 比對市價</div>
+              </div>
+              <Switch
+                checked={insights.aiPrice && !!ai?.enabled}
+                label="請 Cilo 查市價"
+                onChange={(v) => {
+                  if (ai?.enabled) set('insights', { ...insights, aiPrice: v });
+                  else navigate('/settings/ai');
+                }}
+              />
             </div>
-            <Switch
-              checked={insights.aiPrice && !!ai?.enabled}
-              label="請 Cilo 查市價"
-              onChange={(v) => {
-                if (ai?.enabled) set('insights', { ...insights, aiPrice: v });
-                else navigate('/settings/ai');
-              }}
-            />
           </div>
-        )}
-      </div>
+        </>
+      )}
 
       {/* 3. Cilo 智慧延伸 */}
       {AUTH_ENABLED && (

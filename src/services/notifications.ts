@@ -134,29 +134,25 @@ export async function runReminderChecks(now = new Date()) {
     }
   }
 
-  // 信用卡繳款提醒
-  if (cfg.cardDue) {
-    for (const acc of await db.accounts.where('type').equals('credit').toArray()) {
-      if (acc.archived || !acc.credit) continue;
-      const st = await creditCardStatement(acc);
-      if (!st) continue;
-      const due = creditAvailability(acc.credit.limitMinor, acc.balanceMinor, st.unbilledMinor, 0).billedUnpaidMinor;
-      if (due <= 0) continue;
-      if (st.cycle.dueDate >= today && st.cycle.dueDate <= addDays(today, cfg.cardDueDays)) {
-        await notify(`💳 ${acc.name} 繳款提醒`, `本期應繳 ${formatMoney(due, acc.currency)}，截止日 ${st.cycle.dueDate}`,
-          `/accounts/${acc.id}`, 'card_due', `card:${acc.id}:${st.cycle.dueDate}`);
-      }
+  // 信用卡繳款提醒（固定開啟；已設自動扣繳的卡片不提醒）
+  for (const acc of await db.accounts.where('type').equals('credit').toArray()) {
+    if (acc.archived || !acc.credit || acc.credit.autoPayAccountId) continue;
+    const st = await creditCardStatement(acc);
+    if (!st) continue;
+    const due = creditAvailability(acc.credit.limitMinor, acc.balanceMinor, st.unbilledMinor, 0).billedUnpaidMinor;
+    if (due <= 0) continue;
+    if (st.cycle.dueDate >= today && st.cycle.dueDate <= addDays(today, cfg.cardDueDays)) {
+      await notify(`💳 ${acc.name} 繳款提醒`, `本期應繳 ${formatMoney(due, acc.currency)}，截止日 ${st.cycle.dueDate}`,
+        `/accounts/${acc.id}`, 'card_due', `card:${acc.id}:${st.cycle.dueDate}`);
     }
   }
 
-  // 預算警示
-  if (cfg.budget) {
-    for (const v of await computeBudgets(today)) {
-      if (v.status.level === 'ok') continue;
-      const over = v.status.level === 'over';
-      await notify(over ? `⚠️ 「${v.budget.name}」已超支` : `「${v.budget.name}」已用 ${Math.round(v.status.pct)}%`,
-        `本期剩餘 ${formatMoney(v.status.remaining, v.budget.currency)}`, '/plan?tab=budget', 'budget', `budget:${v.budget.id}:${v.period.start}:${v.status.level}`);
-    }
+  // 預算警示（固定開啟）
+  for (const v of await computeBudgets(today)) {
+    if (v.status.level === 'ok') continue;
+    const over = v.status.level === 'over';
+    await notify(over ? `⚠️ 「${v.budget.name}」已超支` : `「${v.budget.name}」已用 ${Math.round(v.status.pct)}%`,
+      `本期剩餘 ${formatMoney(v.status.remaining, v.budget.currency)}`, '/plan?tab=budget', 'budget', `budget:${v.budget.id}:${v.period.start}:${v.status.level}`);
   }
 
   // 單次排程（對話框「下週二 15:30 記一筆午餐 200」）：到那天、那個時間主動通知；在收件匣按一下才入帳
@@ -172,16 +168,14 @@ export async function runReminderChecks(now = new Date()) {
     }
   }
 
-  // 訂閱續約與週期待確認
-  if (cfg.subscription) {
-    for (const r of await db.recurring_rules.where('active').equals(1).toArray()) {
-      if (r.pendingDates.length && r.rule.count !== 1) {
-        await notify(`🔁 ${r.name} 待確認`, `有 ${r.pendingDates.length} 筆週期帳目等待確認入帳`, '/plan?tab=recurring', 'subscription', `pending:${r.id}:${r.pendingDates.join(',')}`);
-      }
-      if (r.kind === 'subscription' && r.nextDue >= today && r.nextDue <= addDays(today, r.remindDaysBefore)) {
-        await notify(`📅 ${r.name} 即將續約`, `${r.nextDue} 將扣款 ${formatMoney(r.template.amountMinor ?? 0, r.template.currency ?? s.baseCurrency)}`,
-          '/plan?tab=recurring', 'subscription', `sub:${r.id}:${r.nextDue}`);
-      }
+  // 訂閱續約與週期待確認（固定開啟）
+  for (const r of await db.recurring_rules.where('active').equals(1).toArray()) {
+    if (r.pendingDates.length && r.rule.count !== 1) {
+      await notify(`🔁 ${r.name} 待確認`, `有 ${r.pendingDates.length} 筆週期帳目等待確認入帳`, '/plan?tab=recurring', 'subscription', `pending:${r.id}:${r.pendingDates.join(',')}`);
+    }
+    if (r.kind === 'subscription' && r.nextDue >= today && r.nextDue <= addDays(today, r.remindDaysBefore)) {
+      await notify(`📅 ${r.name} 即將續約`, `${r.nextDue} 將扣款 ${formatMoney(r.template.amountMinor ?? 0, r.template.currency ?? s.baseCurrency)}`,
+        '/plan?tab=recurring', 'subscription', `sub:${r.id}:${r.nextDue}`);
     }
   }
 
@@ -207,12 +201,13 @@ export async function runReminderChecks(now = new Date()) {
       sum.insights.slice(0, 2).join(' '), `/reports/summary?unit=${unit}&date=${sum.range.start}`, 'insight', id, { system: !cfg.push });
   }
 
-  // 備份提醒：同一週（依週一起始日計算）最多通知一次，避免未備份時每天重複洗版
-  if (cfg.backup) {
+  // 備份提醒（固定開啟，預設每 14 天檢查一次）：同一週最多通知一次
+  {
+    const BACKUP_REMIND_DAYS = 14;
     const last = (await db.meta.get('lastBackupAt'))?.value as number | undefined;
     const txCount = await db.transactions.count();
     const weekKey = weekRange(today, s.weekStart).start;
-    if (txCount > 20 && (!last || Date.now() - last > cfg.backupDays * 86400000)) {
+    if (txCount > 20 && (!last || Date.now() - last > BACKUP_REMIND_DAYS * 86400000)) {
       await notify('💾 該備份囉', last ? `距離上次備份已 ${Math.floor((Date.now() - last) / 86400000)} 天` : '你還沒有備份過資料', '/settings/backup', 'backup', `backup:${weekKey}`);
     }
   }

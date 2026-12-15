@@ -4,8 +4,8 @@
  * 主頁面俐落清爽、一目瞭然；性質相近的功能合併於專屬面板內。
  */
 import { Capacitor } from '@capacitor/core';
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/schema';
 import { clearSampleData, hasSampleData, loadSampleData } from '@/db/seed/sample';
@@ -16,7 +16,8 @@ import { haptic } from '@/services/haptics';
 import { useSettings } from '@/stores/settings';
 import { useUI, ask, askInput } from '@/stores/ui';
 import type { AccentKey, ThemePalette } from '@/db/repo/settings';
-import { Segmented, Switch } from '@/ui/controls';
+import { EmptyState, Segmented, Switch } from '@/ui/controls';
+import { buildSettingUrl, searchSettings } from './settingsIndex';
 import { CustomSelect } from '@/ui/form';
 import { Icon, type IconName } from '@/ui/Icon';
 import { Sheet } from '@/ui/Sheet';
@@ -129,14 +130,14 @@ export const PALETTES: { key: ThemePalette; name: string; desc: string; preview:
 ];
 
 /** 設定列：左側單色圖示 + 標題 (+ ⓘ 浮窗) + 右側狀態/控制項 */
-function Row({ label, children, onClick, sub, hint, icon, danger, newSince }: {
-  label: string; children?: React.ReactNode; onClick?: () => void; sub?: string; hint?: React.ReactNode; icon?: IconName; danger?: boolean; newSince?: string;
+function Row({ label, children, onClick, sub, hint, icon, danger, newSince, settingId }: {
+  label: string; children?: React.ReactNode; onClick?: () => void; sub?: string; hint?: React.ReactNode; icon?: IconName; danger?: boolean; newSince?: string; settingId?: string;
 }) {
   const [infoOpen, setInfoOpen] = useState(false);
   const Tag = onClick ? 'button' : 'div';
   return (
     <>
-      <Tag className={`row${icon ? ' with-icon' : ''}`} onClick={onClick}>
+      <Tag className={`row${icon ? ' with-icon' : ''}`} data-setting-id={settingId} onClick={onClick}>
         {icon && <span className="set-tile" style={danger ? { ['--c' as string]: 'var(--danger)' } : undefined} aria-hidden="true"><Icon name={icon} size={18} /></span>}
         <div className="row-main">
           <div className="row-title" style={danger ? { color: 'var(--danger)' } : undefined}>
@@ -192,11 +193,11 @@ function AppearanceSheet({ open, onClose }: { open: boolean; onClose: () => void
   return (
     <Sheet open={open} onClose={onClose} title="主題">
       <div className="list">
-        <div className="row set-stack">
+        <div className="row set-stack" data-setting-id="look.theme">
           <Segmented value={s.theme} onChange={(v) => s.set('theme', v)} ariaLabel="深淺色"
             options={[{ value: 'system', label: '跟隨系統' }, { value: 'light', label: '淺色' }, { value: 'dark', label: '深色' }]} />
         </div>
-        <div className="row set-stack">
+        <div className="row set-stack" data-setting-id="look.fontSize">
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <div className="row-main">
               <div className="row-title">文字大小</div>
@@ -205,15 +206,11 @@ function AppearanceSheet({ open, onClose }: { open: boolean; onClose: () => void
             <Switch checked={s.fontSize === 'system'} label="跟隨系統文字大小"
               onChange={(v) => s.set('fontSize', v ? 'system' : FONT_SIZES[1].px)} />
           </div>
-          {s.fontSize !== 'system' && (
-            <Segmented value={s.fontSize} onChange={(v) => s.set('fontSize', v)} ariaLabel="文字大小"
-              options={FONT_SIZES.map((f) => ({ value: f.px, label: f.label }))} />
-          )}
           <div className="font-preview" aria-hidden="true">
             <span>午餐・便當</span><span className="num">$120</span>
           </div>
         </div>
-        <Row label="股票漲跌顏色" sub="套用於投資持倉、個股走勢與損益">
+        <Row settingId="look.upColor" label="股票漲跌顏色" sub="套用於投資持倉、個股走勢與損益">
           <div className="settings-seg-sm">
             <Segmented value={s.upColor} onChange={(v) => s.set('upColor', v)} ariaLabel="股票漲跌顏色"
               options={[
@@ -222,18 +219,31 @@ function AppearanceSheet({ open, onClose }: { open: boolean; onClose: () => void
               ]} />
           </div>
         </Row>
-        <Row
-          label="收支跟隨漲跌色"
-          sub={s.cashflowFollowUpDown ? '收支與資產／負債同步套用上方漲跌色' : '預設收入綠、支出紅，與股票漲跌色分開'}
-        >
-          <Switch
-            checked={!!s.cashflowFollowUpDown}
-            onChange={(v) => s.set('cashflowFollowUpDown', v)}
-            label="收支跟隨漲跌色"
-          />
-        </Row>
-        <Row icon="grip" label="首頁快覽配置" onClick={() => navTo('/settings/widgets')} />
+        <Row settingId="look.widgets" icon="grip" label="首頁快覽配置" onClick={() => navTo('/settings/widgets')} />
       </div>
+      <Disclosure summary="進階外觀設定" className="set-details" style={{ marginTop: 10 }} focusIds={['look.fontSize', 'look.cashflowColor']}>
+        <div className="list" style={{ marginTop: 8 }}>
+          <div className="row set-stack">
+            <div className="row-main">
+              <div className="row-title">手動調整字級</div>
+              <div className="row-sub">選擇後將覆蓋「跟隨系統」文字大小</div>
+            </div>
+            <Segmented value={s.fontSize === 'system' ? FONT_SIZES[1].px : s.fontSize} onChange={(v) => s.set('fontSize', v)} ariaLabel="文字大小"
+              options={FONT_SIZES.map((f) => ({ value: f.px, label: f.label }))} />
+          </div>
+          <Row
+            settingId="look.cashflowColor"
+            label="收支跟隨漲跌色"
+            sub={s.cashflowFollowUpDown ? '收支與資產／負債同步套用上方漲跌色' : '預設收入綠、支出紅，與股票漲跌色分開'}
+          >
+            <Switch
+              checked={!!s.cashflowFollowUpDown}
+              onChange={(v) => s.set('cashflowFollowUpDown', v)}
+              label="收支跟隨漲跌色"
+            />
+          </Row>
+        </div>
+      </Disclosure>
     </Sheet>
   );
 }
@@ -247,7 +257,7 @@ function PrefsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Sheet open={open} onClose={onClose} title="記帳格式與幣別">
       <div className="list">
-        <div className="field">
+        <div className="field" data-setting-id="prefs.baseCurrency">
           <label htmlFor="s-base">主幣別</label>
           <CustomSelect
             id="s-base"
@@ -261,51 +271,58 @@ function PrefsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
             options={Object.values(CURRENCIES).map((c) => ({ value: c.code, label: `${c.code} ${c.name}` }))}
           />
         </div>
-        <div className="field">
-          <label htmlFor="s-msd">記帳月起算</label>
-          <CustomSelect
-            id="s-msd"
-            title="記帳月起算"
-            value={String(s.monthStartDay)}
-            onChange={(val) => s.set('monthStartDay', Number(val))}
-            options={[
-              ...Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: `每月 ${i + 1} 日` })),
-              { value: '31', label: '每月最後一天' },
-            ]}
-          />
+        <div className="field" data-setting-id="prefs.continuousAdd">
+          <span className="label" style={{ flex: 1 }}>連續記帳（再記一筆）</span>
+          <Switch checked={s.continuousAdd} onChange={(v) => s.set('continuousAdd', v)} label="連續記帳（再記一筆）" />
         </div>
-        <div className="field">
-          <label htmlFor="s-ws">一週起始</label>
-          <CustomSelect
-            id="s-ws"
-            title="一週起始"
-            value={String(s.weekStart)}
-            onChange={(val) => s.set('weekStart', Number(val) as 0 | 1)}
-            options={[
-              { value: '0', label: '週日' },
-              { value: '1', label: '週一' },
-            ]}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="s-dec">小數位數</label>
-          <CustomSelect
-            id="s-dec"
-            title="小數位數"
-            value={String(s.decimals)}
-            onChange={(val) => s.set('decimals', val === 'auto' ? 'auto' : (Number(val) as 0 | 1 | 2))}
-            options={[
-              { value: 'auto', label: '自動（有零頭才顯示）' },
-              { value: '0', label: '0 位' },
-              { value: '1', label: '1 位' },
-              { value: '2', label: '2 位' },
-            ]}
-          />
-        </div>
-        <div className="field"><span className="label" style={{ flex: 1 }}>千分位逗號</span><Switch checked={s.thousands} onChange={(v) => s.set('thousands', v)} label="千分位" /></div>
-        <Row icon="globe" label="幣別與即時匯率" onClick={() => navTo('/settings/fx')}
+        <Row settingId="prefs.fx" icon="globe" label="幣別與即時匯率" onClick={() => navTo('/settings/fx')}
           sub={fxAt ? `上次更新 ${new Date(fxAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}` : undefined} />
       </div>
+      <Disclosure summary="進階顯示設定" className="set-details" style={{ marginTop: 10 }} focusIds={['prefs.monthStartDay', 'prefs.weekStart', 'prefs.decimals']}>
+        <div className="list" style={{ marginTop: 8 }}>
+          <div className="field" data-setting-id="prefs.monthStartDay">
+            <label htmlFor="s-msd">記帳月起算</label>
+            <CustomSelect
+              id="s-msd"
+              title="記帳月起算"
+              value={String(s.monthStartDay)}
+              onChange={(val) => s.set('monthStartDay', Number(val))}
+              options={[
+                ...Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: `每月 ${i + 1} 日` })),
+                { value: '31', label: '每月最後一天' },
+              ]}
+            />
+          </div>
+          <div className="field" data-setting-id="prefs.weekStart">
+            <label htmlFor="s-ws">一週起始</label>
+            <CustomSelect
+              id="s-ws"
+              title="一週起始"
+              value={String(s.weekStart)}
+              onChange={(val) => s.set('weekStart', Number(val) as 0 | 1)}
+              options={[
+                { value: '0', label: '週日' },
+                { value: '1', label: '週一' },
+              ]}
+            />
+          </div>
+          <div className="field" data-setting-id="prefs.decimals">
+            <label htmlFor="s-dec">小數位數</label>
+            <CustomSelect
+              id="s-dec"
+              title="小數位數"
+              value={String(s.decimals)}
+              onChange={(val) => s.set('decimals', val === 'auto' ? 'auto' : (Number(val) as 0 | 1 | 2))}
+              options={[
+                { value: 'auto', label: '自動（有零頭才顯示）' },
+                { value: '0', label: '0 位' },
+                { value: '1', label: '1 位' },
+                { value: '2', label: '2 位' },
+              ]}
+            />
+          </div>
+        </div>
+      </Disclosure>
     </Sheet>
   );
 }
@@ -455,6 +472,8 @@ export default function SettingsPage() {
   const navigate = useNavigate();
   const s = useSettings();
   const auth = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [query, setQuery] = useState('');
   const [pwOpen, setPwOpen] = useState(false);
   const [encOpen, setEncOpen] = useState(false);
   const [lookOpen, setLookOpen] = useState(false);
@@ -465,6 +484,36 @@ export default function SettingsPage() {
   const [secOpen, setSecOpen] = useState(false);
   const [dataOpen, setDataOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+
+  const sheetParam = searchParams.get('sheet');
+  useEffect(() => {
+    if (!sheetParam) return;
+    setCatOpen(sheetParam === 'cat');
+    setPrefsOpen(sheetParam === 'prefs');
+    setAutoOpen(sheetParam === 'auto');
+    setAiOpen(sheetParam === 'ai');
+    setLookOpen(sheetParam === 'look');
+    setSecOpen(sheetParam === 'sec');
+    setDataOpen(sheetParam === 'data');
+    setAboutOpen(sheetParam === 'about');
+    setPwOpen(sheetParam === 'pw');
+    setEncOpen(sheetParam === 'enc');
+  }, [sheetParam]);
+
+  const closeSheet = (setter: (v: boolean) => void) => () => {
+    setter(false);
+    if (searchParams.has('sheet') || searchParams.has('focus')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('sheet');
+      next.delete('focus');
+      setSearchParams(next, { replace: true });
+    }
+  };
+
+  const searchResults = useMemo(
+    () => (query.trim() ? searchSettings(query, { authEnabled: AUTH_ENABLED }) : []),
+    [query],
+  );
 
   // 下拉刷新（Pull-to-Refresh）：共用 hook
   const { armed, refreshing, result, indicatorRef, bind: ptrBind } = usePullToRefresh(() => refreshAsterData(s.baseCurrency));
@@ -496,6 +545,50 @@ export default function SettingsPage() {
       </div>
 
       <h1 className="large-title" style={{ marginTop: 12 }}>設定</h1>
+
+      <div className="settings-search-box">
+        <Icon name="search" size={16} className="muted" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="搜尋設定（指紋、通知、備份、深淺色…）"
+          aria-label="搜尋設定"
+        />
+        {query && (
+          <button type="button" className="settings-search-clear" aria-label="清除搜尋" onClick={() => setQuery('')}>
+            <Icon name="close" size={14} />
+          </button>
+        )}
+      </div>
+
+      {query.trim() ? (
+        searchResults.length === 0 ? (
+          <EmptyState emoji="🔎" title="找不到相關設定" text="試試其他關鍵字，例如：指紋、通知、備份、深色、載具。" />
+        ) : (
+          <div className="list">
+            {searchResults.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="row"
+                onClick={() => {
+                  setQuery('');
+                  navigate(buildSettingUrl(item));
+                }}
+              >
+                <span aria-hidden="true"><Icon name="slidersHorizontal" size={16} /></span>
+                <span className="row-main">
+                  <span className="row-title">{item.label}</span>
+                  <span className="row-sub">{item.page}</span>
+                </span>
+                <Icon name="chevronR" className="row-chev" />
+              </button>
+            ))}
+          </div>
+        )
+      ) : (
+      <>
 
       {account && auth.user && (
         <>
@@ -629,26 +722,28 @@ export default function SettingsPage() {
       </Group>
 
       <p className="disclaimer">2026.02.03 · Qiyen 著</p>
+      </>
+      )}
 
       {/* 集合面板 Sheet */}
-      <TaxonomyHubSheet open={catOpen} onClose={() => setCatOpen(false)} />
-      <AutoRecordHubSheet open={autoOpen} onClose={() => setAutoOpen(false)} />
-      <AiHubSheet open={aiOpen} onClose={() => setAiOpen(false)} />
-      <AppearanceSheet open={lookOpen} onClose={() => setLookOpen(false)} />
-      <PrefsSheet open={prefsOpen} onClose={() => setPrefsOpen(false)} />
+      <TaxonomyHubSheet open={catOpen} onClose={closeSheet(setCatOpen)} />
+      <AutoRecordHubSheet open={autoOpen} onClose={closeSheet(setAutoOpen)} />
+      <AiHubSheet open={aiOpen} onClose={closeSheet(setAiOpen)} />
+      <AppearanceSheet open={lookOpen} onClose={closeSheet(setLookOpen)} />
+      <PrefsSheet open={prefsOpen} onClose={closeSheet(setPrefsOpen)} />
       <SecurityHubSheet
         open={secOpen}
-        onClose={() => setSecOpen(false)}
+        onClose={closeSheet(setSecOpen)}
         onOpenEnc={() => setEncOpen(true)}
         onOpenPw={() => setPwOpen(true)}
       />
-      <DataHubSheet open={dataOpen} onClose={() => setDataOpen(false)} />
-      <AboutHubSheet open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <DataHubSheet open={dataOpen} onClose={closeSheet(setDataOpen)} />
+      <AboutHubSheet open={aboutOpen} onClose={closeSheet(setAboutOpen)} />
 
       {/* 細部彈窗 */}
-      <EncryptionSheet open={encOpen} onClose={() => setEncOpen(false)} />
-      <Sheet open={pwOpen} onClose={() => setPwOpen(false)} title="變更密碼">
-        {pwOpen && <ChangePasswordForm onDone={() => { setPwOpen(false); useUI.getState().showSnack({ text: '密碼已變更，其他裝置已登出' }); }} />}
+      <EncryptionSheet open={encOpen} onClose={closeSheet(setEncOpen)} />
+      <Sheet open={pwOpen} onClose={closeSheet(setPwOpen)} title="變更密碼">
+        {pwOpen && <ChangePasswordForm onDone={() => { closeSheet(setPwOpen)(); useUI.getState().showSnack({ text: '密碼已變更，其他裝置已登出' }); }} />}
       </Sheet>
     </main>
   );

@@ -147,31 +147,40 @@ export function RuleEditorSheet({ draft, onChange, onClose, onSaved }: {
             </div>
             <CategoryField value={draft.categoryId} onChange={(v) => onChange({ ...draft, categoryId: v, kind: v ? catMap.get(v)?.kind ?? draft.kind : draft.kind })} categories={cats}
               kind={draft.kind === 'income' ? 'income' : draft.kind === 'expense' ? 'expense' : catMap.get(draft.categoryId)?.kind ?? 'expense'} allowEmpty emptyLabel="不指定（依原本判斷）" />
-            <AccountField label="指定帳戶" value={draft.accountId ?? ''} onChange={(v) => onChange({ ...draft, accountId: v || undefined })} accounts={accounts} allowEmpty emptyLabel="不指定" />
-            <SelectField label="優先順序" value={draft.priority} onChange={(v) => onChange({ ...draft, priority: v })}
-              options={[{ value: 10, label: '最高' }, { value: 50, label: '高' }, { value: 100, label: '一般' }, { value: 200, label: '低' }]} />
-            <SwitchField label="啟用" checked={draft.enabled} onChange={(v) => onChange({
-              ...draft,
-              enabled: v,
-              status: v
-                ? (draft.status === 'paused' || draft.status === 'retired' ? 'active' : draft.status)
-                : (draft.status !== 'retired' ? 'paused' : draft.status),
-              statusReason: v
-                ? (draft.status === 'paused' || draft.status === 'retired' ? '從規則編輯器恢復啟用' : draft.statusReason)
-                : (draft.status !== 'retired' ? '從規則編輯器暫停' : draft.statusReason),
-            })} />
           </div>
-          {tags.length > 0 && (
-            <>
-              <div className="section-title">同時加上標籤</div>
-              <div className="chips" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '0 4px 12px' }}>
-                {tags.map((t) => {
-                  const on = draft.tagIds?.includes(t.id) ?? false;
-                  return <button key={t.id} className="pill" aria-pressed={on} onClick={() => onChange({ ...draft, tagIds: on ? draft.tagIds!.filter((x) => x !== t.id) : [...(draft.tagIds ?? []), t.id] })}>#{t.name}</button>;
-                })}
-              </div>
-            </>
-          )}
+          <Disclosure
+            summary="進階設定（帳戶／優先順序／啟用狀態／標籤）"
+            className="settings-danger-fold rule-context-fold"
+            style={{ marginTop: 8 }}
+            defaultOpen={Boolean(draft.accountId || draft.priority !== 100 || !draft.enabled || draft.tagIds?.length)}
+          >
+            <div className="list" style={{ marginTop: 8 }}>
+              <AccountField label="指定帳戶" value={draft.accountId ?? ''} onChange={(v) => onChange({ ...draft, accountId: v || undefined })} accounts={accounts} allowEmpty emptyLabel="不指定" />
+              <SelectField label="優先順序" value={draft.priority} onChange={(v) => onChange({ ...draft, priority: v })}
+                options={[{ value: 10, label: '最高' }, { value: 50, label: '高' }, { value: 100, label: '一般' }, { value: 200, label: '低' }]} />
+              <SwitchField label="啟用" checked={draft.enabled} onChange={(v) => onChange({
+                ...draft,
+                enabled: v,
+                status: v
+                  ? (draft.status === 'paused' || draft.status === 'retired' ? 'active' : draft.status)
+                  : (draft.status !== 'retired' ? 'paused' : draft.status),
+                statusReason: v
+                  ? (draft.status === 'paused' || draft.status === 'retired' ? '從規則編輯器恢復啟用' : draft.statusReason)
+                  : (draft.status !== 'retired' ? '從規則編輯器暫停' : draft.statusReason),
+              })} />
+            </div>
+            {tags.length > 0 && (
+              <>
+                <div className="section-title">同時加上標籤</div>
+                <div className="chips" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '0 4px 12px' }}>
+                  {tags.map((t) => {
+                    const on = draft.tagIds?.includes(t.id) ?? false;
+                    return <button key={t.id} className="pill" aria-pressed={on} onClick={() => onChange({ ...draft, tagIds: on ? draft.tagIds!.filter((x) => x !== t.id) : [...(draft.tagIds ?? []), t.id] })}>#{t.name}</button>;
+                  })}
+                </div>
+              </>
+            )}
+          </Disclosure>
           {draft.id && (
             <button className="btn danger" style={{ width: '100%' }} onClick={async () => {
               if (!await ask('刪除這條規則？')) return;
