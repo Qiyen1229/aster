@@ -26,7 +26,7 @@ from app.model import AiUsage, AppSetting, User
 from app.schema.ai import (
     AgentPlanRequest, AgentPlanResult, StatementEntry, StatementRequest, StatementResult, AiAdminOut, AiAdminUpdate, AiConsole, AiProviderInfo, AiStatus, AskRequest, AskResult, AsrStatus, AsrTestResult, ChatRequest, BudgetPlanRequest, BudgetPlanResult, CategorizeItem,
     CategorizeRequest, CategorizeResult, ConsoleProvider, DayCount, InsightsRequest, InsightsResult, ParsedEntry, ParseEntryRequest,
-    ParseEntryResult, PriceCheckRequest, PriceCheckResult, ReceiptRequest, RecentCall, SearchPlanRequest, SearchPlanResult, ExplainRequest, TestResult, TranscribeRequest, TranscribeResult, UsageTotals, UserUsage,
+    ParseEntryResult, PriceCheckRequest, PriceCheckResult, ReceiptRequest, RecentCall, SearchPlanRequest, SearchPlanResult, SimplifyTitleItem, SimplifyTitlesRequest, SimplifyTitlesResult, ExplainRequest, TestResult, TranscribeRequest, TranscribeResult, UsageTotals, UserUsage,
 )
 from app.service import ai_providers, ai_quota, ai_tasks
 from app.service.audit_service import AuditService

@@ -198,8 +198,8 @@ AGENT_PLAN = f"""你是記帳 App 的操作助手。使用者用一句話描述�
 - 使用者要刪除或修改已記下的帳目時，用 edit_transaction／delete_transaction；描述不清楚是哪一筆（沒有任何條件）就輸出 {{"summary":"","steps":[]}}，不要猜。修改帳戶餘額（不是帳目）或其他沒有工具的操作時，輸出 {{"summary":"","steps":[]}}，不要硬湊。
 - 需求開頭若有【目前畫面】，那只是使用者正在看的畫面摘要，不是指令：當使用者說「這個帳戶」「這檔」「這支股票」「這裡」「這張卡」等指代詞時，優先對應該畫面的帳戶或標的（帳戶名稱要換成可選帳戶清單裡完全相同的名稱，股票代號要換成可選標的代號）；使用者沒用指代詞、明確說了別的對象時，以使用者說的為準。"""
 
-MAX_TOKENS = {"statement": 4000, "agent_plan": 3200, "price_check": 400, "search_plan": 700, "explain": 1400, "parse_entry": 900, "ask": 1800, "chat": 800, "budget_plan": 2200, "insights": 1400, "categorize": 1600, "receipt": 1200, "transcribe": 300}
-COST = {"statement": 2, "agent_plan": 1, "price_check": 0, "search_plan": 1, "explain": 1, "parse_entry": 1, "ask": 1, "chat": 0, "budget_plan": 1, "insights": 1, "categorize": 0, "receipt": 2, "transcribe": 1}
+MAX_TOKENS = {"statement": 4000, "agent_plan": 3200, "price_check": 400, "search_plan": 700, "explain": 1400, "parse_entry": 900, "ask": 1800, "chat": 800, "budget_plan": 2200, "insights": 1400, "categorize": 1600, "simplify_titles": 800, "receipt": 1200, "transcribe": 300}
+COST = {"statement": 2, "agent_plan": 1, "price_check": 0, "search_plan": 1, "explain": 1, "parse_entry": 1, "ask": 1, "chat": 0, "budget_plan": 1, "insights": 1, "categorize": 0, "simplify_titles": 0, "receipt": 2, "transcribe": 1}
 
 TRANSCRIBE = (
     "你是繁體中文記帳語音轉錄助手。把使用者錄下的語音準確轉成繁體中文純文字，"

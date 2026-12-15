@@ -100,3 +100,55 @@ def test_block_official_long_sender_names_on_generic_app(api: Api, monkeypatch) 
 
     assert sent == []
     assert api.get("/api/inbox/items").json() == []
+
+
+def test_block_linepay_linebank_no_space_variants(api: Api, monkeypatch) -> None:
+    """無空格的 LINEPay / LINEBank 變體在一般訊息 App 下也能被 sender 規則正確命中且不推播。"""
+    from app.service.push_service import PushService
+
+    sent: list[dict] = []
+    monkeypatch.setattr(PushService, "send_to_user", lambda _self, _uid, msg: sent.append(msg) or 1)
+
+    api.register("carol")
+    token = api.post("/api/inbox/tokens", {"name": "iPhone"}).json()["token"]
+
+    put_res = api.c.put(
+        "/api/inbox/block-rules",
+        json={
+            "blacklist": [],
+            "block_rules": [
+                {"field": "sender", "value": "LINEPay"},
+                {"field": "sender", "value": "LINEBank"},
+            ],
+        },
+        headers=api._h(),
+    )
+    assert put_res.status_code == 200
+
+    r_lp = _hook(token, {"source": "notify", "card": "訊息", "text": "LINEPay 付款完成 NT$120"})
+    assert r_lp.status_code == 200 and r_lp.json()["message"] == "已依封鎖規則略過"
+
+    r_lb = _hook(token, {"source": "notify", "card": "訊息", "text": "LINEBank 刷卡消費 NT$350"})
+    assert r_lb.status_code == 200 and r_lb.json()["message"] == "已依封鎖規則略過"
+
+    assert sent == []
+    assert api.get("/api/inbox/items").json() == []
+
+
+def test_ai_simplify_titles_has_max_tokens_and_succeeds(api: Api, monkeypatch) -> None:
+    """POST /api/ai/simplify-titles 不可因 MAX_TOKENS 缺 simplify_titles 鍵而回傳 500。"""
+    from types import SimpleNamespace
+    from app.service import ai_providers, ai_tasks
+
+    assert "simplify_titles" in ai_tasks.MAX_TOKENS
+    monkeypatch.setattr(ai_providers, "providers", lambda: [SimpleNamespace(configured=True)])
+    monkeypatch.setattr(
+        ai_providers,
+        "complete_json",
+        lambda *_args, **_kwargs: ({"items": [{"i": 0, "title": "台灣中油"}]}, "gemini", "test-model"),
+    )
+
+    api.register("dave")
+    res = api.post("/api/ai/simplify-titles", {"items": [{"note": "台灣中油條碼支付台北處人工島", "kind": "expense"}]})
+    assert res.status_code == 200
+    assert res.json()["items"][0]["title"] == "台灣中油"
