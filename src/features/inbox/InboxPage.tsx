@@ -71,15 +71,70 @@ export default function InboxPage() {
   const [entries, setEntries] = useState<InboxEntry[] | null>(null);
   const [healthAlerts, setHealthAlerts] = useState<ChannelHealthAlert[]>([]);
   const [loadError, setLoadError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const handlingRef = useRef(false);
-  const beginHandling = () => {
-    if (handlingRef.current) return false;
-    handlingRef.current = true;
-    setBusy(true);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const batchHandlingRef = useRef(false);
+  const beginBatch = () => {
+    if (batchHandlingRef.current) return false;
+    batchHandlingRef.current = true;
+    setBatchBusy(true);
     return true;
   };
-  const endHandling = () => { handlingRef.current = false; setBusy(false); };
+  const endBatch = () => { batchHandlingRef.current = false; setBatchBusy(false); };
+
+  const [busyIds, setBusyIds] = useState<Set<number>>(() => new Set());
+  const busyIdsRef = useRef<Set<number>>(new Set());
+  const beginItem = (ids: number[]) => {
+    if (batchHandlingRef.current || ids.some((id) => busyIdsRef.current.has(id))) return false;
+    const next = new Set(busyIdsRef.current);
+    for (const id of ids) next.add(id);
+    busyIdsRef.current = next;
+    setBusyIds(next);
+    return true;
+  };
+  const endItem = (ids: number[]) => {
+    const next = new Set(busyIdsRef.current);
+    for (const id of ids) next.delete(id);
+    busyIdsRef.current = next;
+    setBusyIds(next);
+  };
+  const isItemDisabled = (id: number) => batchBusy || busyIds.has(id);
+
+  const [fcBusyIds, setFcBusyIds] = useState<Set<string>>(() => new Set());
+  const fcBusyIdsRef = useRef<Set<string>>(new Set());
+  const beginFc = (key: string) => {
+    if (batchHandlingRef.current || fcBusyIdsRef.current.has(key)) return false;
+    const next = new Set(fcBusyIdsRef.current);
+    next.add(key);
+    fcBusyIdsRef.current = next;
+    setFcBusyIds(next);
+    return true;
+  };
+  const endFc = (key: string) => {
+    const next = new Set(fcBusyIdsRef.current);
+    next.delete(key);
+    fcBusyIdsRef.current = next;
+    setFcBusyIds(next);
+  };
+
+  const optimisticRemovedRef = useRef<Set<number>>(new Set());
+  const optimisticRemove = (ids: number[]) => {
+    for (const id of ids) optimisticRemovedRef.current.add(id);
+    const idSet = new Set(ids);
+    setEntries((prev) => (prev ? prev.filter((x) => !idSet.has(x.item.id)) : prev));
+  };
+  const clearOptimisticRemoved = (ids: number[]) => {
+    for (const id of ids) optimisticRemovedRef.current.delete(id);
+  };
+  const rollbackRemove = (restored: InboxEntry[]) => {
+    const idSet = new Set(restored.map((x) => x.item.id));
+    for (const id of idSet) optimisticRemovedRef.current.delete(id);
+    setEntries((prev) => {
+      if (!prev) return prev;
+      const existingIds = new Set(prev.map((x) => x.item.id));
+      const toAdd = restored.filter((x) => !existingIds.has(x.item.id));
+      return toAdd.length ? [...toAdd, ...prev].sort((a, b) => a.item.id - b.item.id) : prev;
+    });
+  };
   const [ruleDraft, setRuleDraft] = useState<RuleDraft | null>(null);
   const [scopeEntry, setScopeEntry] = useState<InboxEntry | null>(null);
   const [automationEntry, setAutomationEntry] = useState<InboxEntry | null>(null);
@@ -140,14 +195,14 @@ export default function InboxPage() {
     return () => window.clearTimeout(t);
   }, [entries, bookedIds]);
   useEffect(() => {
-    if (busy || !focusAfterHandling.current) return;
+    if (batchBusy || !focusAfterHandling.current) return;
     focusAfterHandling.current = false;
     if (!document.activeElement || document.activeElement === document.body) {
       const target = listRef.current?.querySelector<HTMLElement>('.inbox-row-trigger')
         ?? listRef.current?.querySelector<HTMLElement>('.inbox-tab.active');
       target?.focus({ preventScroll: true });
     }
-  }, [entries, busy]);
+  }, [entries, batchBusy]);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -184,14 +239,19 @@ export default function InboxPage() {
   const [fc, setFc] = useState<ForecastData | null>(null);
   const loadFc = useCallback(() => loadForecast().then(setFc, () => setFc({ rules: [], predicted: [] })), []);
   useEffect(() => { void loadFc(); }, [loadFc]);
-  const fcRun = async (fn: () => Promise<unknown>) => {
-    if (!beginHandling()) return;
-    try { await fn(); await loadFc(); } catch (e) { snack((e as Error).message); } finally { endHandling(); }
+  const fcRun = async (key: string, fn: () => Promise<unknown>, optimisticUpdate?: () => void) => {
+    if (!beginFc(key)) return;
+    optimisticUpdate?.();
+    try { await fn(); } catch (e) { snack((e as Error).message); void loadFc(); } finally { endFc(key); }
   };
-  const bookFc = (p: ForecastItem) => fcRun(async () => {
-    const id = await bookForecast(p);
-    snackUndo(`已記下 ${p.name} ${inboxMoney(p.amountMinor, p.currency)}`, async () => { await deleteTransactions([id]); await loadFc(); });
-  });
+  const bookFc = (p: ForecastItem) => fcRun(
+    `pred:${p.id}`,
+    async () => {
+      const id = await bookForecast(p);
+      snackUndo(`已記下 ${p.name} ${inboxMoney(p.amountMinor, p.currency)}`, async () => { await deleteTransactions([id]); await loadFc(); });
+    },
+    () => setFc((prev) => (prev ? { ...prev, predicted: prev.predicted.filter((x) => x.id !== p.id) } : prev)),
+  );
   const editFc = (p: ForecastItem) => useUI.getState().openAdd({
     mode: 'expense', amount: fromMinor(p.amountMinor, p.currency).toString(), date: p.dueDate, accountId: p.accountId, categoryId: p.categoryId, note: p.name,
   });
@@ -221,7 +281,8 @@ export default function InboxPage() {
       initialDraftsRef.current = map;
       const activeIds = new Set(loaded.map(({ item }) => item.id));
       for (const id of editsRef.current.keys()) if (!activeIds.has(id)) editsRef.current.delete(id);
-      setEntries(loaded.map((entry) => withInboxEdits(entry, editsRef.current.get(entry.item.id))));
+      const visibleLoaded = loaded.filter((entry) => !optimisticRemovedRef.current.has(entry.item.id));
+      setEntries(visibleLoaded.map((entry) => withInboxEdits(entry, editsRef.current.get(entry.item.id))));
       setLoadError('');
       void getChannelHealthAlerts().then(setHealthAlerts).catch(() => undefined);
     } catch (e) {
@@ -237,9 +298,14 @@ export default function InboxPage() {
       if (revision === reloadRevision.current) loadingEntries.current = null;
     }
   }, []);
+  const prevCountRef = useRef(count);
   useEffect(() => {
     void reload();
-  }, [reload, count]);
+  }, [reload]);
+  useEffect(() => {
+    if (count > prevCountRef.current) void reload();
+    prevCountRef.current = count;
+  }, [count, reload]);
   useEffect(() => {
     const onRefresh = () => { void reload(); };
     const onVis = () => { if (document.visibilityState === 'visible') void reload(); };
@@ -294,22 +360,31 @@ export default function InboxPage() {
   const ready = entries?.filter((e) => !isAttentionEntry(e)) ?? [];
 
   const book = async (list: InboxEntry[]) => {
-    if (!beginHandling()) return;
+    if (!beginBatch()) return;
     try {
       const r = await bookInboxEntries(list);
       const itemIds = list.map((x) => x.item.id);
+      const removed = r.clearedItemIds.length ? r.clearedItemIds : (r.skipped === 0 ? itemIds : []);
+      if (removed.length) {
+        optimisticRemove(removed);
+        clearOptimisticRemoved(removed);
+      }
       snackUndo(`已記下 ${r.count} 筆${r.alreadyBooked ? `，${r.alreadyBooked} 則先前已入帳` : ''}${r.skipped ? `，${r.skipped} 則入帳失敗，保留待確認` : ''}${r.ackPending ? `，${r.ackPending} 則已儲存但尚待清除通知` : ''}`, async () => {
         if (r.txIds.length) await deleteTransactions(r.txIds);
         if (r.transferIds.length) await deleteTransfers(r.transferIds);
         await clearInboxBookingReceipt(itemIds);
         await reload(true);
       });
-      await reload(true);
-    } catch (e) { snack((e as Error).message); } finally { endHandling(); }
+      if (r.skipped > 0 || r.ackPending > 0) void reload(true);
+    } catch (e) { snack((e as Error).message); } finally { endBatch(); }
   };
 
   const confirmSingle = async (e: InboxEntry) => {
-    if (!beginHandling()) return;
+    if (!beginItem([e.item.id])) return;
+    const folded = foldedByHost.get(e.item.id) ?? [];
+    const removedEntries = [e, ...folded];
+    const removedIds = removedEntries.map((x) => x.item.id);
+    let didOptimisticRemove = false;
     try {
       if (needsInboxAccountConfirmation(e.drafts, defaultAccountId)) {
         const usable = e.drafts.every((d) => accMap.has(d.accountId));
@@ -333,20 +408,25 @@ export default function InboxPage() {
           editedFields.push({ field: 'amount', ...position, beforeValue: String(orig.amount ?? ''), afterValue: String(d.amount) });
         }
       });
+      optimisticRemove(removedIds);
+      didOptimisticRemove = true;
+      focusAfterHandling.current = true;
       const r = await confirmInboxEntry(e, { editedFields });
-      const folded = foldedByHost.get(e.item.id);
-      if (folded?.length && r.count > 0) {
+      if (folded.length && r.count > 0) {
         await ackInbox(folded.map((x) => x.item.id)).catch(() => undefined);
       }
-      focusAfterHandling.current = true;
+      clearOptimisticRemoved(removedIds);
       snackUndo(`已記下 ${r.count} 筆${r.alreadyBooked ? `，${r.alreadyBooked} 則先前已入帳` : ''}${r.skipped ? `，${r.skipped} 則入帳失敗，保留待確認` : ''}${r.ackPending ? `，${r.ackPending} 則已儲存但尚待清除通知` : ''}`, async () => {
         if (r.txIds.length) await deleteTransactions(r.txIds);
         if (r.transferIds.length) await deleteTransfers(r.transferIds);
         await clearInboxBookingReceipt([e.item.id]);
         await reload(true);
       });
-      await reload(true);
-    } catch (err) { snack((err as Error).message); } finally { endHandling(); }
+      if (r.skipped > 0) rollbackRemove(removedEntries);
+    } catch (err) {
+      if (didOptimisticRemove) rollbackRemove(removedEntries);
+      snack((err as Error).message);
+    } finally { endItem([e.item.id]); }
   };
 
   const applySecondCandidate = (itemId: number, cand: NonNullable<InboxEntry['secondCandidate']>) => {
@@ -358,7 +438,10 @@ export default function InboxPage() {
 
   const merge = async (e: InboxEntry) => {
     const pair = pairFor(e);
-    if (!beginHandling()) return;
+    const involvedEntries = pair ? [pair.first, pair.second] : [e];
+    const involvedIds = involvedEntries.map((x) => x.item.id);
+    if (!beginItem(involvedIds)) return;
+    let didOptimisticRemove = false;
     try {
       if (pair) {
         const accountId = pairAccounts[pair.first.item.id] ?? pair.chosen.accountId;
@@ -368,38 +451,52 @@ export default function InboxPage() {
           if (!account) throw new Error('請先選擇有效的付款帳戶，再進行合併');
           if (!await ask(`要將這組通知合併，並使用「${account.name}」入帳一次嗎？`)) return;
         }
+        optimisticRemove(involvedIds);
+        didOptimisticRemove = true;
         const result = await mergePendingInboxPair(e, pair.first === e ? pair.second : pair.first, accountId);
+        clearOptimisticRemoved(involvedIds);
         snack(result.ackPending ? '已入帳，通知清除待同步' : '已合併，記下一筆帳目');
-      } else if (await mergeDuplicate(e)) snack('已合併，沒有重複記帳');
-      await reload(true);
+      } else {
+        optimisticRemove(involvedIds);
+        didOptimisticRemove = true;
+        const merged = await mergeDuplicate(e);
+        clearOptimisticRemoved(involvedIds);
+        if (merged) snack('已合併，沒有重複記帳');
+        else rollbackRemove(involvedEntries);
+      }
     } catch (err) {
+      if (didOptimisticRemove) rollbackRemove(involvedEntries);
       snack((err as Error).message);
-      await reload(true);
-    } finally { endHandling(); }
+      void reload(true);
+    } finally { endItem(involvedIds); }
   };
 
   const settleDebtEntry = async (e: InboxEntry, debtId: string, personName: string) => {
-    if (!beginHandling()) return;
+    if (!beginItem([e.item.id])) return;
+    optimisticRemove([e.item.id]);
     try {
       const accId = e.drafts[0]?.accountId;
       await settleInboxEntryWithDebt(e, debtId, accId ? { accountId: accId } : undefined);
+      clearOptimisticRemoved([e.item.id]);
       snackUndo(`已沖銷 ${personName} 的應收帳款`, async () => {
         await unsettleDebt(debtId);
         await clearInboxBookingReceipt([e.item.id]);
         await reload(true);
       });
-      await reload(true);
     } catch (err) {
+      rollbackRemove([e]);
       snack((err as Error).message);
     } finally {
-      endHandling();
+      endItem([e.item.id]);
     }
   };
 
   const offsetRefundEntry = async (e: InboxEntry, cand: MatchedRefundCandidate) => {
-    if (!beginHandling()) return;
+    if (!beginItem([e.item.id])) return;
+    optimisticRemove([e.item.id]);
     try {
       const res = await offsetInboxEntryAsRefund(e, cand.txId);
+      clearOptimisticRemoved([e.item.id]);
       const md = cand.date.slice(5).replace('-', '/');
       const label = cand.merchant || cand.note || '原消費';
       snackUndo(`已抵銷 ${md} ${label} 消費`, async () => {
@@ -407,16 +504,16 @@ export default function InboxPage() {
         await clearInboxBookingReceipt([e.item.id]);
         await reload(true);
       });
-      await reload(true);
     } catch (err) {
+      rollbackRemove([e]);
       snack((err as Error).message);
     } finally {
-      endHandling();
+      endItem([e.item.id]);
     }
   };
 
   const blockNotice = async (rule: InboxBlockRule) => {
-    if (!beginHandling()) return;
+    if (!beginBatch()) return;
     try {
       const current = useSettings.getState().inbox;
       const rules = current.blockRules ?? [];
@@ -429,12 +526,12 @@ export default function InboxPage() {
       await reload(true);
       snack('已儲存封鎖條件');
     } catch (error) { snack((error as Error).message); }
-    finally { endHandling(); }
+    finally { endBatch(); }
   };
 
   const allowSender = async (entry: InboxEntry) => {
     const sender = inboxSender(entry.item);
-    if (!sender || !beginHandling()) return;
+    if (!sender || !beginBatch()) return;
     try {
       if (!await ask(`要信任「${sender}」嗎？符合條件的通知可能直接入帳，即使未開啟全域自動入帳。`)) return;
       const current = useSettings.getState().inbox;
@@ -450,7 +547,7 @@ export default function InboxPage() {
       snack('已加入白名單');
       await reload(true);
     } catch (error) { snack((error as Error).message); }
-    finally { endHandling(); }
+    finally { endBatch(); }
   };
 
   /** 規則看不懂的簡訊／通知：請 AI 解析成草稿（扣 1 點額度）。解析結果只改在畫面上，確認記帳才會寫入帳本 */
@@ -473,13 +570,17 @@ export default function InboxPage() {
     } catch (err) { snack((err as Error).message); } finally { setAiBusyId(null); }
   };
   const skip = async (e: InboxEntry, reason: 'non_tx' | 'duplicate' | 'ignore') => {
-    if (!beginHandling()) return;
+    if (!beginItem([e.item.id])) return;
+    setMoreId((cur) => (cur === e.item.id ? null : cur));
+    optimisticRemove([e.item.id]);
+    focusAfterHandling.current = true;
     try {
       await skipInboxEntry(e, reason);
-      focusAfterHandling.current = true;
-      await reload(true);
-    } catch (err) { snack(`略過失敗，通知仍保留：${(err as Error).message}`); }
-    finally { endHandling(); }
+      clearOptimisticRemoved([e.item.id]);
+    } catch (err) {
+      rollbackRemove([e]);
+      snack(`略過失敗，通知仍保留：${(err as Error).message}`);
+    } finally { endItem([e.item.id]); }
   };
 
   const edit = (e: InboxEntry) => {
@@ -494,14 +595,17 @@ export default function InboxPage() {
     } else useUI.getState().openAdd({ ...base, note: (e.item.merchant || e.item.text).slice(0, 200) });
   };
 
-  const renderNoticeMenu = (entry: InboxEntry, onEdit: () => void) => (
-    <div className="inbox-more-menu">
-      <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setMoreId(null); onEdit(); }}>編輯</button>
-      <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setMoreId(null); setAutomationEntry(entry); }}>自動化</button>
-      <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setMoreId(null); setBlockEntry(entry); }}>封鎖</button>
-      <SplitSkipControl disabled={busy} onSkip={(reason) => skip(entry, reason)} />
-    </div>
-  );
+  const renderNoticeMenu = (entry: InboxEntry, onEdit: () => void) => {
+    const itemDisabled = isItemDisabled(entry.item.id);
+    return (
+      <div className="inbox-more-menu">
+        <button type="button" className="btn-secondary" disabled={itemDisabled} onClick={() => { setMoreId(null); onEdit(); }}>編輯</button>
+        <button type="button" className="btn-secondary" disabled={itemDisabled} onClick={() => { setMoreId(null); setAutomationEntry(entry); }}>自動化</button>
+        <button type="button" className="btn-secondary" disabled={itemDisabled} onClick={() => { setMoreId(null); setBlockEntry(entry); }}>封鎖</button>
+        <SplitSkipControl disabled={itemDisabled} onSkip={(reason) => skip(entry, reason)} />
+      </div>
+    );
+  };
 
   const renderEntryRow = (e: InboxEntry) => {
     const src = SOURCE_LABEL[effectiveChannelSource(e.item)] ?? SOURCE_LABEL.other;
@@ -510,9 +614,11 @@ export default function InboxPage() {
     const isMoreOpen = moreId === e.item.id;
     const accountNeedsReview = needsInboxAccountConfirmation(e.drafts, defaultAccountId);
     const canQuickBook = e.drafts.length > 0 && e.dup?.level !== 'strong' && !e.review && !accountNeedsReview && !e.item.merge_with_id;
+    const itemDisabled = isItemDisabled(e.item.id);
     const pair = pairs.get(e.item.id);
     if (pair) {
       const { first, second, chosen } = pair;
+      const pairDisabled = isItemDisabled(first.item.id) || isItemDisabled(second.item.id);
       const accountId = pairAccounts[first.item.id] ?? chosen.accountId;
       const currency = draftCurrency(chosen);
       const reserved = Boolean(e.item.merge_with_id);
@@ -562,8 +668,8 @@ export default function InboxPage() {
             </div>
           )}
           <div className="inbox-row-actions">
-            <button type="button" className="btn-primary" disabled={busy} onClick={() => void merge(e)}>{reserved ? '重試合併' : '合併成一筆'}</button>
-            {!reserved && <button type="button" className="btn-secondary" disabled={busy} onClick={() => setSeparateIds((ids) => new Set([...ids, first.item.id, second.item.id]))}>分開確認</button>}
+            <button type="button" className="btn-primary" disabled={pairDisabled} onClick={() => void merge(e)}>{reserved ? '重試合併' : '合併成一筆'}</button>
+            {!reserved && <button type="button" className="btn-secondary" disabled={pairDisabled} onClick={() => setSeparateIds((ids) => new Set([...ids, first.item.id, second.item.id]))}>分開確認</button>}
           </div>
         </div>
       );
@@ -576,7 +682,7 @@ export default function InboxPage() {
         <SwipeRow
           key={e.item.id}
           flat
-          disabled={busy}
+          disabled={itemDisabled}
           revealDelete
           action={{ label: '略過', icon: 'close', tone: 'neutral' }}
           onDelete={() => void skip(e, 'ignore')}
@@ -606,10 +712,10 @@ export default function InboxPage() {
             )}
             <div className="inbox-row-actions">
               {e.dup?.from === 'ledger' && (
-                <button type="button" className="btn-secondary" disabled={busy} onClick={() => void merge(e)}>合併</button>
+                <button type="button" className="btn-secondary" disabled={itemDisabled} onClick={() => void merge(e)}>合併</button>
               )}
               {e.dup?.from === 'inbox' && (
-                <button type="button" className="btn-secondary" disabled={busy} onClick={() => void skip(e, 'duplicate')}>標為重複</button>
+                <button type="button" className="btn-secondary" disabled={itemDisabled} onClick={() => void skip(e, 'duplicate')}>標為重複</button>
               )}
               {aiEnabledLocally() && !useSettings.getState().inbox.aiAutoParse && (e.item.text || e.item.merchant) && (
                 <button type="button" className="btn-secondary" disabled={aiBusyId === e.item.id} onClick={() => void aiParse(e)}>
@@ -640,7 +746,7 @@ export default function InboxPage() {
       <SwipeRow
         key={e.item.id}
         flat
-        disabled={busy}
+        disabled={itemDisabled}
         revealDelete
         leftAction={canQuickBook ? { label: '入帳', icon: 'check', tone: 'accent' } : undefined}
         action={{ label: '略過', icon: 'close', tone: 'neutral' }}
@@ -724,7 +830,7 @@ export default function InboxPage() {
                               <button
                                 type="button"
                                 className="btn-ghost"
-                                disabled={busy}
+                                disabled={itemDisabled}
                                 onClick={() => setSeparateIds((ids) => new Set([...ids, child.item.id]))}
                               >
                                 分開處理
@@ -778,7 +884,7 @@ export default function InboxPage() {
                     <button
                       type="button"
                       className="btn-primary"
-                      disabled={busy}
+                      disabled={itemDisabled}
                       onClick={() => void settleDebtEntry(e, e.matchedDebts![0].debtId, e.matchedDebts![0].personName)}
                     >
                       沖銷 {e.matchedDebts[0].personName} 應收
@@ -789,7 +895,7 @@ export default function InboxPage() {
                       key={md.debtId}
                       type="button"
                       className="btn-primary"
-                      disabled={busy}
+                      disabled={itemDisabled}
                       onClick={() => void settleDebtEntry(e, md.debtId, md.personName)}
                     >
                       沖銷 {md.personName}
@@ -800,7 +906,7 @@ export default function InboxPage() {
                       key={mr.txId}
                       type="button"
                       className="btn-primary"
-                      disabled={busy}
+                      disabled={itemDisabled}
                       onClick={() => void offsetRefundEntry(e, mr)}
                     >
                       抵銷 {mr.date.slice(5).replace('-', '/')} {mr.merchant || mr.note || '原消費'}
@@ -810,24 +916,24 @@ export default function InboxPage() {
                     <span className="inbox-note-bar warning">這則通知已登記合併，請重新整理後處理整組通知。</span>
                   ) : e.dup?.level === 'strong' ? (
                     <>
-                      {(e.dup.from === 'ledger' || pairFor(e)) && !separateIds.has(e.item.id) && <button type="button" className="btn-primary" disabled={busy} onClick={() => void merge(e)}>合併</button>}
-                      <button type="button" className="btn-secondary" disabled={busy} onClick={() => void confirmSingle(e)}>仍要入帳</button>
+                      {(e.dup.from === 'ledger' || pairFor(e)) && !separateIds.has(e.item.id) && <button type="button" className="btn-primary" disabled={itemDisabled} onClick={() => void merge(e)}>合併</button>}
+                      <button type="button" className="btn-secondary" disabled={itemDisabled} onClick={() => void confirmSingle(e)}>仍要入帳</button>
                     </>
                   ) : (
                     <>
                       <button
                         type="button"
                         className={e.matchedDebts?.length || e.matchedRefunds?.length ? 'btn-secondary' : 'btn-primary'}
-                        disabled={busy}
+                        disabled={itemDisabled}
                         onClick={() => void confirmSingle(e)}
                       >
                         {accountNeedsReview ? '確認帳戶後入帳' : '入帳'}
                       </button>
-                      {(e.dup?.from === 'ledger' || pairFor(e)) && !separateIds.has(e.item.id) && <button type="button" className="btn-secondary" disabled={busy} onClick={() => void merge(e)}>合併</button>}
+                      {(e.dup?.from === 'ledger' || pairFor(e)) && !separateIds.has(e.item.id) && <button type="button" className="btn-secondary" disabled={itemDisabled} onClick={() => void merge(e)}>合併</button>}
                     </>
                   )}
                   {accountNeedsReview && !e.item.merge_with_id && (
-                    <button type="button" className="btn-secondary" disabled={busy} aria-expanded={isExpanded} onClick={() => toggleExpand(e.item.id)}>更改帳戶</button>
+                    <button type="button" className="btn-secondary" disabled={itemDisabled} aria-expanded={isExpanded} onClick={() => toggleExpand(e.item.id)}>更改帳戶</button>
                   )}
                   <button
                     type="button"
@@ -922,7 +1028,7 @@ export default function InboxPage() {
           {ready.length > 1 && (
             <div className="inbox-sticky-bar">
               <span className="inbox-sticky-text">共 {ready.length} 筆可直接入帳</span>
-              <button type="button" className="btn-primary" disabled={busy} onClick={() => void book(ready)}>
+              <button type="button" className="btn-primary" disabled={batchBusy} onClick={() => void book(ready)}>
                 全部入帳（{ready.length} 筆）
               </button>
             </div>
@@ -966,6 +1072,9 @@ export default function InboxPage() {
                       const t = it.rule.template;
                       const cur = t.currency ?? 'TWD';
                       const c = t.categoryId ? catMap.get(t.categoryId) : undefined;
+                      const fcKey = `rule:${it.id}`;
+                      const fcDisabled = batchBusy || fcBusyIds.has(fcKey);
+                      const dropRule = () => setFc((prev) => (prev ? { ...prev, rules: prev.rules.filter((x) => x.id !== it.id) } : prev));
                       return (
                         <div key={it.id} className="row inbox-card-row">
                           <div className="inbox-row-top">
@@ -979,8 +1088,8 @@ export default function InboxPage() {
                             <span className="num inbox-row-amt cf-out">{inboxMoney(t.amountMinor ?? 0, cur)}</span>
                           </div>
                           <div className="inbox-row-actions">
-                            <button type="button" className="btn-primary" disabled={busy} onClick={() => void fcRun(() => confirmRulePending(it))}>入帳</button>
-                            <button type="button" className="btn-ghost" disabled={busy} onClick={() => void fcRun(() => skipRulePending(it))}>略過</button>
+                            <button type="button" className="btn-primary" disabled={fcDisabled} onClick={() => void fcRun(fcKey, () => confirmRulePending(it), dropRule)}>入帳</button>
+                            <button type="button" className="btn-ghost" disabled={fcDisabled} onClick={() => void fcRun(fcKey, () => skipRulePending(it), dropRule)}>略過</button>
                           </div>
                         </div>
                       );
@@ -988,6 +1097,9 @@ export default function InboxPage() {
                     {fc?.predicted.map((p) => {
                       const c = catMap.get(p.categoryId);
                       const isFcMore = fcMoreId === p.id;
+                      const fcKey = `pred:${p.id}`;
+                      const fcDisabled = batchBusy || fcBusyIds.has(fcKey);
+                      const dropPred = () => setFc((prev) => (prev ? { ...prev, predicted: prev.predicted.filter((x) => x.id !== p.id) } : prev));
                       return (
                         <div key={p.id} className="row inbox-card-row">
                           <div className="inbox-row-top">
@@ -1003,13 +1115,13 @@ export default function InboxPage() {
                             <span className="num inbox-row-amt neg">{inboxMoney(p.amountMinor, p.currency)}</span>
                           </div>
                           <div className="inbox-row-actions">
-                            <button type="button" className="btn-primary" disabled={busy} onClick={() => void bookFc(p)}>入帳</button>
-                            <button type="button" className="btn-secondary" disabled={busy} onClick={() => editFc(p)}>編輯</button>
+                            <button type="button" className="btn-primary" disabled={fcDisabled} onClick={() => void bookFc(p)}>入帳</button>
+                            <button type="button" className="btn-secondary" disabled={fcDisabled} onClick={() => editFc(p)}>編輯</button>
                             <button type="button" className="btn-secondary inbox-more-btn" aria-label="更多操作" onClick={() => setFcMoreId(isFcMore ? null : p.id)}>⋯</button>
                           </div>
                           {isFcMore && (
                             <div className="inbox-more-menu">
-                              <button type="button" className="btn-secondary" disabled={busy} onClick={() => { void fcRun(() => skipForecast(p.id)); setFcMoreId(null); }}>略過</button>
+                              <button type="button" className="btn-secondary" disabled={fcDisabled} onClick={() => { void fcRun(fcKey, () => skipForecast(p.id), dropPred); setFcMoreId(null); }}>略過</button>
                             </div>
                           )}
                         </div>
@@ -1035,7 +1147,7 @@ export default function InboxPage() {
             <span className="row-main"><span className="row-title">建立規則</span><span className="row-sub">設定分類、帳戶與套用條件</span></span>
             <Icon name="chevronR" className="row-chev" />
           </button>
-          <button type="button" className="row touch-action-row" disabled={busy || !inboxSender(automationEntry.item)}
+          <button type="button" className="row touch-action-row" disabled={batchBusy || !inboxSender(automationEntry.item)}
             onClick={() => void allowSender(automationEntry)}>
             <span className="row-main"><span className="row-title">加入白名單</span><span className="row-sub">{inboxSender(automationEntry.item) || '此通知沒有可辨識的發送者'}</span></span>
             <Icon name="chevronR" className="row-chev" />
