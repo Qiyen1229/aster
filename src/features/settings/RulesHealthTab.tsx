@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { db } from '@/db/schema';
-import type { CategoryRule, RuleStatus } from '@/db/types';
+import type { CategoryRule, ConfidenceLevel, RuleStatus } from '@/db/types';
 import { categoryLabel, useCategories } from '@/app/hooks';
 import { detectTemplateDrift, SOURCE_TEMPLATES, type DriftDetectionResult, type TemplateParseRecord } from '@/domain/sourceTemplates';
 import { saveRule } from '@/services/autocat';
-import { computeHealthMetrics, type HealthMetrics } from '@/services/decisionLog';
+import { computeHealthMetrics, CONFIDENCE_MIN_SAMPLE, type HealthMetrics } from '@/services/decisionLog';
 import { useUI } from '@/stores/ui';
 import { blankRule, type RuleDraft } from './RuleEditorSheet';
 
@@ -19,6 +19,12 @@ export const RULE_STATUS_LABEL: Record<RuleStatus, string> = {
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 
+const CONFIDENCE_LABEL: Record<ConfidenceLevel, string> = {
+  high: '高信心',
+  medium: '中信心',
+  low: '低信心',
+};
+
 interface UnknownMerchantItem {
   label: string;
   count: number;
@@ -26,6 +32,7 @@ interface UnknownMerchantItem {
 
 export function RulesHealthTab({ onEditRule }: { onEditRule: (draft: RuleDraft) => void }) {
   const { map: catMap } = useCategories();
+  const [days, setDays] = useState<30 | 90>(30);
   const [metrics, setMetrics] = useState<HealthMetrics | null>(null);
   const [ruleMap, setRuleMap] = useState<Map<string, CategoryRule>>(new Map());
   const [unknownMerchants, setUnknownMerchants] = useState<UnknownMerchantItem[]>([]);
@@ -36,9 +43,9 @@ export function RulesHealthTab({ onEditRule }: { onEditRule: (draft: RuleDraft) 
     setLoading(true);
     try {
       const now = Date.now();
-      const since = now - 30 * 86_400_000;
+      const since = now - days * 86_400_000;
       const [m, rules, recentDecisions, tplMeta] = await Promise.all([
-        computeHealthMetrics(30, now),
+        computeHealthMetrics(days, now),
         db.rules.toArray(),
         db.auto_decisions.where('ts').between(since, now, true, true).toArray(),
         db.meta.get('inbox.templateHistory').catch(() => undefined),
@@ -72,7 +79,7 @@ export function RulesHealthTab({ onEditRule }: { onEditRule: (draft: RuleDraft) 
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [days]);
 
   useEffect(() => {
     void loadHealth();
@@ -99,7 +106,22 @@ export function RulesHealthTab({ onEditRule }: { onEditRule: (draft: RuleDraft) 
   return (
     <div data-testid="rules-health-tab">
       <div className="card" data-testid="north-star-card" style={{ marginBottom: 12 }}>
-        <div className="muted" style={{ fontSize: '0.8rem' }}>北極星指標（近 30 天）</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <div className="muted" style={{ fontSize: '0.8rem' }}>北極星指標（近 {days} 天）</div>
+          <div style={{ display: 'flex', gap: 4 }}>
+            {([30, 90] as const).map((d) => (
+              <button
+                key={d}
+                type="button"
+                className={days === d ? 'pill accent-pill' : 'pill'}
+                style={{ height: 24, padding: '0 10px', fontSize: '0.74rem' }}
+                onClick={() => setDays(d)}
+              >
+                {d} 天
+              </button>
+            ))}
+          </div>
+        </div>
         <div style={{ fontSize: '1.65rem', fontWeight: 800, margin: '4px 0' }}>
           {pct(metrics.uneditedAutoBookRate)}
           <span style={{ fontSize: '0.9rem', fontWeight: 500, marginLeft: 8, color: 'var(--text-2)' }}>
@@ -116,6 +138,49 @@ export function RulesHealthTab({ onEditRule }: { onEditRule: (draft: RuleDraft) 
           <Link className="touch-shortcut" to="/inbox">看待確認</Link>
           <Link className="touch-shortcut" to="/inbox?tab=history">看入帳紀錄</Link>
         </div>
+      </div>
+
+      <div className="section-title">各信心等級修正率（校準）</div>
+      <div className="list" data-testid="confidence-calibration-list">
+        {metrics.confidenceCalibration.map((row) => {
+          const rateColor = !row.lowSample && row.correctionRate >= 0.2
+            ? 'var(--danger)'
+            : !row.lowSample && row.correctionRate >= 0.1
+              ? 'var(--accent)'
+              : 'var(--text)';
+          return (
+            <div key={row.level} className="row" data-testid={`calibration-row-${row.level}`}>
+              <div className="row-main">
+                <div className="row-title">
+                  {CONFIDENCE_LABEL[row.level]}
+                  {row.lowSample && (
+                    <span className="pill" style={{ marginLeft: 6, height: 20, fontSize: '0.7rem' }}>
+                      樣本偏少
+                    </span>
+                  )}
+                </div>
+                <div className="row-sub" style={{ whiteSpace: 'normal' }}>
+                  {row.totalCount === 0
+                    ? `近 ${days} 天尚無已完成樣本`
+                    : `已修正 ${row.correctedCount} / ${row.totalCount} 筆 · 自動 ${row.autoBookedCount}（改 ${row.autoCorrectedCount}）· 人工 ${row.manualBookedCount}（改 ${row.manualCorrectedCount}）`}
+                </div>
+              </div>
+              <div
+                style={{
+                  fontWeight: 700,
+                  fontVariantNumeric: 'tabular-nums',
+                  fontSize: '0.98rem',
+                  color: rateColor,
+                }}
+              >
+                {row.totalCount > 0 ? pct(row.correctionRate) : '—'}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="muted" style={{ fontSize: '0.78rem', marginTop: 6, paddingInline: 4 }}>
+        含自動入帳與收件匣人工確認（排除待確認、合併與略過），僅統計本機紀錄；樣本未滿 {CONFIDENCE_MIN_SAMPLE} 筆時僅供參考。
       </div>
 
       <div className="section-title">總覽與各欄位修正率</div>
@@ -140,7 +205,7 @@ export function RulesHealthTab({ onEditRule }: { onEditRule: (draft: RuleDraft) 
 
       <div className="section-title">最常被改的規則</div>
       {metrics.mostEditedRules.length === 0 ? (
-        <div className="card muted" style={{ fontSize: '0.84rem' }}>近 30 天沒有被頻繁修正的規則。</div>
+        <div className="card muted" style={{ fontSize: '0.84rem' }}>近 {days} 天沒有被頻繁修正的規則。</div>
       ) : (
         <div className="list">
           {metrics.mostEditedRules.map((item) => {
@@ -206,14 +271,14 @@ export function RulesHealthTab({ onEditRule }: { onEditRule: (draft: RuleDraft) 
 
       <div className="section-title">未知商家（{unknownMerchants.length}）</div>
       {unknownMerchants.length === 0 ? (
-        <div className="card muted" style={{ fontSize: '0.84rem' }}>近 30 天沒有低信心未知商家。</div>
+        <div className="card muted" style={{ fontSize: '0.84rem' }}>近 {days} 天沒有低信心未知商家。</div>
       ) : (
         <div className="list">
           {unknownMerchants.map((u) => (
             <div key={u.label} className="row">
               <div className="row-main">
                 <div className="row-title">{u.label}</div>
-                <div className="row-sub">近 30 天低信心 / 未命中 {u.count} 次</div>
+                <div className="row-sub">近 {days} 天低信心 / 未命中 {u.count} 次</div>
               </div>
               <button
                 type="button"

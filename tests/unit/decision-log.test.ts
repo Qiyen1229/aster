@@ -9,6 +9,7 @@ import {
   completeInboxDecision,
   computeHealthMetrics,
   computeRuleConfidence,
+  CONFIDENCE_MIN_SAMPLE,
   DECISION_MAX_ROWS,
   recordDecision,
   recordFeedback,
@@ -495,6 +496,167 @@ describe('DecisionLog & Rule Lifecycle (Wave 1A)', () => {
       const m = await computeHealthMetrics(30, now);
       expect(m.totalDecisions).toBe(1);
       expect(m.duplicateFalsePositiveRate).toBe(1);
+    });
+
+    it('依信心等級分組計算修正率、納入人工確認、排除待確認/合併/略過並支援 30/90 天窗口', async () => {
+      const now = Date.now();
+      // 高信心：20 筆（19 auto 未改 + 1 manual 改欄位）=> total=20, corrected=1, lowSample=false
+      for (let i = 0; i < 19; i += 1) {
+        await recordDecision({
+          id: `d-hi-auto-${i}`,
+          ts: now - 1000 - i,
+          source: 'notify',
+          outcome: 'auto_booked',
+          confidenceLevel: 'high',
+          rawText: `高信心自動 ${i}`,
+        });
+      }
+      await recordDecision({
+        id: 'd-hi-man',
+        ts: now - 2000,
+        source: 'notify',
+        outcome: 'review',
+        confidenceLevel: 'high',
+        rawText: '高信心人工',
+      });
+      await completeInboxDecision({ itemId: 'hi-man', decisionId: 'd-hi-man', outcome: 'manual_booked', ledgerRefs: [] });
+      await recordFeedback({ decisionId: 'd-hi-man', signalType: 'edit_field', field: 'category', ts: now - 500 });
+
+      // 中信心：1 筆 auto（未改）+ 2 筆 manual（1 confirm_clean、1 事後直接改交易欄位）=> total=3, corrected=1, lowSample=true
+      await recordDecision({
+        id: 'd-med-auto',
+        ts: now - 3000,
+        source: 'notify',
+        outcome: 'auto_booked',
+        confidenceLevel: 'medium',
+        rawText: '中信心自動',
+      });
+      await recordDecision({
+        id: 'd-med-man-clean',
+        ts: now - 3100,
+        source: 'notify',
+        outcome: 'review',
+        confidenceLevel: 'medium',
+        rawText: '中信心人工對',
+      });
+      await completeInboxDecision({ itemId: 'med-clean', decisionId: 'd-med-man-clean', outcome: 'manual_booked', ledgerRefs: [] });
+      await recordFeedback({ decisionId: 'd-med-man-clean', signalType: 'confirm_clean', ts: now - 400 });
+
+      await db.transactions.put({
+        id: 'tx-med-man-edit',
+        type: 'expense',
+        amountMinor: 12000,
+        accountAmountMinor: 12000,
+        baseAmountMinor: 12000,
+        currency: 'TWD',
+        date: '2026-12-10',
+        ts: now - 3200,
+        accountId: 'acc-1',
+        categoryId: 'cat-1',
+        note: '測試',
+        tagIds: [],
+        attachmentIds: [],
+        createdAt: now - 3200,
+        updatedAt: now - 3200,
+      });
+      await recordDecision({
+        id: 'd-med-man-edit',
+        ts: now - 3200,
+        source: 'notify',
+        outcome: 'review',
+        confidenceLevel: 'medium',
+        rawText: '中信心人工後改',
+      });
+      await completeInboxDecision({
+        itemId: 'med-edit',
+        decisionId: 'd-med-man-edit',
+        outcome: 'manual_booked',
+        ledgerRefs: [{ kind: 'tx', id: 'tx-med-man-edit' }],
+      });
+      await db.transactions.update('tx-med-man-edit', { categoryId: 'cat-2' });
+
+      // 應排除：review、merged、skipped_non_tx（全給 low 信心，驗證低信心樣本數仍為 0）
+      await recordDecision({
+        id: 'd-low-review',
+        ts: now - 4000,
+        source: 'notify',
+        outcome: 'review',
+        confidenceLevel: 'low',
+        rawText: '低信心待確認',
+      });
+      await recordDecision({
+        id: 'd-low-merged',
+        ts: now - 4100,
+        source: 'notify',
+        outcome: 'merged',
+        confidenceLevel: 'low',
+        rawText: '低信心已合併',
+      });
+      await recordDecision({
+        id: 'd-low-skip',
+        ts: now - 4200,
+        source: 'notify',
+        outcome: 'skipped_non_tx',
+        confidenceLevel: 'low',
+        rawText: '低信心非交易',
+      });
+
+      // 45 天前的低信心人工 undo_delete：30 天內不計，90 天內計入
+      await recordDecision({
+        id: 'd-low-45d',
+        ts: now - 45 * DAY_MS,
+        source: 'notify',
+        outcome: 'review',
+        confidenceLevel: 'low',
+        rawText: '45 天前低信心',
+      });
+      await completeInboxDecision({ itemId: 'low-45d', decisionId: 'd-low-45d', outcome: 'manual_booked', ledgerRefs: [] });
+      await recordFeedback({ decisionId: 'd-low-45d', signalType: 'undo_delete', ts: now - 44 * DAY_MS });
+
+      const m30 = await computeHealthMetrics(30, now);
+      const hi30 = m30.confidenceCalibration.find((r) => r.level === 'high')!;
+      const med30 = m30.confidenceCalibration.find((r) => r.level === 'medium')!;
+      const low30 = m30.confidenceCalibration.find((r) => r.level === 'low')!;
+
+      expect(hi30).toMatchObject({
+        totalCount: CONFIDENCE_MIN_SAMPLE,
+        correctedCount: 1,
+        autoBookedCount: 19,
+        autoCorrectedCount: 0,
+        manualBookedCount: 1,
+        manualCorrectedCount: 1,
+        lowSample: false,
+      });
+      expect(hi30.correctionRate).toBeCloseTo(1 / CONFIDENCE_MIN_SAMPLE, 5);
+
+      expect(med30).toMatchObject({
+        totalCount: 3,
+        correctedCount: 1,
+        autoBookedCount: 1,
+        autoCorrectedCount: 0,
+        manualBookedCount: 2,
+        manualCorrectedCount: 1,
+        lowSample: true,
+      });
+      expect(med30.correctionRate).toBeCloseTo(1 / 3, 5);
+
+      expect(low30).toMatchObject({
+        totalCount: 0,
+        correctedCount: 0,
+        correctionRate: 0,
+        lowSample: false,
+      });
+
+      const m90 = await computeHealthMetrics(90, now);
+      const low90 = m90.confidenceCalibration.find((r) => r.level === 'low')!;
+      expect(low90).toMatchObject({
+        totalCount: 1,
+        correctedCount: 1,
+        correctionRate: 1,
+        manualBookedCount: 1,
+        manualCorrectedCount: 1,
+        lowSample: true,
+      });
     });
   });
 });

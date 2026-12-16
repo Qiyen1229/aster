@@ -198,7 +198,9 @@ export async function completeInboxDecision(input: {
       ?? await db.auto_decisions.where('inboxItemId').equals(inboxItemId).first();
     if (existing?.completedAt) return;
     const now = Date.now();
-    const rows = input.outcome === 'auto_booked' ? await readInboxLedgerRefs(input.ledgerRefs) : undefined;
+    const rows = (input.outcome === 'auto_booked' || input.outcome === 'manual_booked')
+    ? await readInboxLedgerRefs(input.ledgerRefs)
+    : undefined;
     const ledgerRefs = rows ? input.ledgerRefs.map((ref) => ({
       ...ref, bookedValues: inboxBookingValues(rows.get(`${ref.kind}:${ref.id}`)),
     })) : input.ledgerRefs;
@@ -451,6 +453,22 @@ export async function recordFeedback(input: RecordFeedbackInput): Promise<Record
   return { signal: outSignal, rule: outRule };
 }
 
+export const CONFIDENCE_MIN_SAMPLE = 20;
+
+export interface ConfidenceCalibrationRow {
+  level: ConfidenceLevel;
+  totalCount: number;
+  correctedCount: number;
+  correctionRate: number;
+  autoBookedCount: number;
+  autoCorrectedCount: number;
+  autoCorrectionRate: number;
+  manualBookedCount: number;
+  manualCorrectedCount: number;
+  manualCorrectionRate: number;
+  lowSample: boolean;
+}
+
 export interface HealthMetrics {
   days: number;
   sinceTs: number;
@@ -493,6 +511,18 @@ export interface HealthMetrics {
     ruleIds: string[];
     categoryIds: string[];
   }>;
+  /** 依信心等級拆分的實際修正率校準 */
+  confidenceCalibration: ConfidenceCalibrationRow[];
+}
+
+function resolveConfidenceLevel(d: AutoDecision): ConfidenceLevel {
+  if (d.confidenceLevel === 'high' || d.confidenceLevel === 'medium' || d.confidenceLevel === 'low') {
+    return d.confidenceLevel;
+  }
+  if (typeof d.confidence === 'number') {
+    return d.confidence >= 0.85 ? 'high' : d.confidence >= 0.5 ? 'medium' : 'low';
+  }
+  return 'low';
 }
 
 /** 計算近 N 天的自動記帳健康度指標 */
@@ -521,6 +551,7 @@ export async function computeHealthMetrics(
 
   const totalDecisions = decisions.length;
   const autoBooked = decisions.filter((d) => d.outcome === 'auto_booked');
+  const manualBooked = decisions.filter((d) => inboxBookingOutcome(d) === 'manual_booked');
   const manualCompleted = decisions.filter((d) => {
     const outcome = inboxBookingOutcome(d);
     return outcome === 'manual_booked' || outcome === 'merged';
@@ -549,22 +580,78 @@ export async function computeHealthMetrics(
     if (d.txId) autoByTx.set(d.txId, d);
     for (const ref of d.ledgerRefs ?? []) autoByTx.set(ref.id, d);
   }
+  const manualByDecision = new Map(manualBooked.map((d) => [d.id, d]));
+  const manualByTx = new Map<string, AutoDecision>();
+  for (const d of manualBooked) {
+    if (d.txId) manualByTx.set(d.txId, d);
+    for (const ref of d.ledgerRefs ?? []) manualByTx.set(ref.id, d);
+  }
   const editedAutoIds = new Set<string>();
+  const editedManualIds = new Set<string>();
   for (const signal of signals) {
     if (signal.signalType !== 'edit_field' && signal.signalType !== 'undo_delete') continue;
-    const decision = (signal.decisionId ? autoByDecision.get(signal.decisionId) : undefined)
+    const autoDec = (signal.decisionId ? autoByDecision.get(signal.decisionId) : undefined)
       ?? (signal.txId ? autoByTx.get(signal.txId) : undefined);
-    if (decision && signal.ts >= (decision.completedAt ?? decision.ts)) editedAutoIds.add(decision.id);
+    if (autoDec && signal.ts >= (autoDec.completedAt ?? autoDec.ts)) editedAutoIds.add(autoDec.id);
+
+    const manualDec = (signal.decisionId ? manualByDecision.get(signal.decisionId) : undefined)
+      ?? (signal.txId ? manualByTx.get(signal.txId) : undefined);
+    if (manualDec && signal.ts >= manualDec.ts) editedManualIds.add(manualDec.id);
   }
   // 同步回來的交易修改和轉帳編輯可能沒有本機回饋訊號。
-  const autoRefs = autoBooked.flatMap((d) => (d.ledgerRefs ?? []).filter((ref) => ref.bookedValues !== undefined));
-  if (autoRefs.length) {
-    const live = await readInboxLedgerRefs(autoRefs);
+  const bookedRefs = [...autoBooked, ...manualBooked].flatMap((d) =>
+    (d.ledgerRefs ?? []).filter((ref) => ref.bookedValues !== undefined),
+  );
+  if (bookedRefs.length) {
+    const live = await readInboxLedgerRefs(bookedRefs);
     for (const d of autoBooked) {
       if (d.ledgerRefs?.some((ref) => ref.bookedValues !== undefined
         && inboxBookingValues(live.get(`${ref.kind}:${ref.id}`)) !== ref.bookedValues)) editedAutoIds.add(d.id);
     }
+    for (const d of manualBooked) {
+      if (d.ledgerRefs?.some((ref) => ref.bookedValues !== undefined
+        && inboxBookingValues(live.get(`${ref.kind}:${ref.id}`)) !== ref.bookedValues)) editedManualIds.add(d.id);
+    }
   }
+
+  const calBuckets: Record<ConfidenceLevel, {
+    autoBookedCount: number;
+    autoCorrectedCount: number;
+    manualBookedCount: number;
+    manualCorrectedCount: number;
+  }> = {
+    high: { autoBookedCount: 0, autoCorrectedCount: 0, manualBookedCount: 0, manualCorrectedCount: 0 },
+    medium: { autoBookedCount: 0, autoCorrectedCount: 0, manualBookedCount: 0, manualCorrectedCount: 0 },
+    low: { autoBookedCount: 0, autoCorrectedCount: 0, manualBookedCount: 0, manualCorrectedCount: 0 },
+  };
+  for (const d of autoBooked) {
+    const lvl = resolveConfidenceLevel(d);
+    calBuckets[lvl].autoBookedCount += 1;
+    if (editedAutoIds.has(d.id)) calBuckets[lvl].autoCorrectedCount += 1;
+  }
+  for (const d of manualBooked) {
+    const lvl = resolveConfidenceLevel(d);
+    calBuckets[lvl].manualBookedCount += 1;
+    if (editedManualIds.has(d.id)) calBuckets[lvl].manualCorrectedCount += 1;
+  }
+  const confidenceCalibration: ConfidenceCalibrationRow[] = (['high', 'medium', 'low'] as const).map((level) => {
+    const b = calBuckets[level];
+    const totalCount = b.autoBookedCount + b.manualBookedCount;
+    const correctedCount = b.autoCorrectedCount + b.manualCorrectedCount;
+    return {
+      level,
+      totalCount,
+      correctedCount,
+      correctionRate: totalCount > 0 ? correctedCount / totalCount : 0,
+      autoBookedCount: b.autoBookedCount,
+      autoCorrectedCount: b.autoCorrectedCount,
+      autoCorrectionRate: b.autoBookedCount > 0 ? b.autoCorrectedCount / b.autoBookedCount : 0,
+      manualBookedCount: b.manualBookedCount,
+      manualCorrectedCount: b.manualCorrectedCount,
+      manualCorrectionRate: b.manualBookedCount > 0 ? b.manualCorrectedCount / b.manualBookedCount : 0,
+      lowSample: totalCount > 0 && totalCount < CONFIDENCE_MIN_SAMPLE,
+    };
+  });
 
   const uneditedAutoBookRate =
     autoBookedCount > 0 ? Math.max(0, (autoBookedCount - editedAutoIds.size) / autoBookedCount) : 0;
@@ -679,5 +766,6 @@ export async function computeHealthMetrics(
     duplicateFalsePositiveRate,
     mostEditedRules,
     candidateConflicts,
+    confidenceCalibration,
   };
 }
