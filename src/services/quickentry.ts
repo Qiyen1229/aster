@@ -24,6 +24,11 @@ export interface ResolvedDraft extends DraftEntry {
   ruleIds?: string[];
   appliedRuleIds?: AppliedRuleIds;
   decisionId?: string;
+  aiPending?: {
+    needCategory?: boolean;
+    needTitle?: boolean;
+    eventHour?: number;
+  };
 }
 
 /** 旅遊模式下未明寫專案／幣別的草稿，預設歸入旅遊專案（與記帳面板同一套規則）；草稿有寫就照草稿 */

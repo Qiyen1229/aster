@@ -33,6 +33,54 @@ async function aiPost<T>(path: string, body: unknown): Promise<T> {
   return api<T>(path, { method: 'POST', body });
 }
 
+const AI_BG_TIMEOUT_MS = 6000;
+const AI_CB_THRESHOLD = 2;
+const AI_CB_COOLDOWN_MS = 5 * 60_000;
+let aiBgFailCount = 0;
+let aiCircuitOpenUntil = 0;
+
+/** AI 服務短時間連續失敗時開啟斷路器，避免背景分類與精簡持續卡住收件匣 */
+export function isAiCircuitOpen(now = Date.now()): boolean {
+  if (aiCircuitOpenUntil <= 0) return false;
+  if (now >= aiCircuitOpenUntil) {
+    aiCircuitOpenUntil = 0;
+    aiBgFailCount = 0;
+    return false;
+  }
+  return true;
+}
+
+export function resetAiCircuitForTest(): void {
+  aiBgFailCount = 0;
+  aiCircuitOpenUntil = 0;
+  catCache.clear();
+  titleCache.clear();
+}
+
+async function aiBgPost<T>(path: string, body: unknown): Promise<T> {
+  if (isAiCircuitOpen()) throw new Error('AI 服務暫時降級中');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const res = await Promise.race([
+      aiPost<T>(path, body),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('AI 請求逾時')), AI_BG_TIMEOUT_MS);
+      }),
+    ]);
+    aiBgFailCount = 0;
+    aiCircuitOpenUntil = 0;
+    return res;
+  } catch (err) {
+    aiBgFailCount += 1;
+    if (aiBgFailCount >= AI_CB_THRESHOLD) {
+      aiCircuitOpenUntil = Date.now() + AI_CB_COOLDOWN_MS;
+    }
+    throw err;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 /**
  * 呼叫伺服器解析一句話；失敗（額度用完、供應商掛了、看不懂）會丟出帶中文訊息的錯誤。
  * 同一句話進行中、或 5 秒內剛解析過，直接共用結果，不會重複送出（連點、重複觸發都不會多扣額度）。
@@ -332,21 +380,21 @@ export async function aiTranscribe(audioBase64: string, format: 'mp4' | 'webm' |
 }
 
 const catCache = new Map<string, string>();
-const catInflight = new Map<string, Promise<Map<number, string>>>();
+const catInflight = new Map<string, Promise<{ map: Map<number, string>; degraded: boolean }>>();
 
 /**
  * 依備註／商家名稱請 AI 建議分類（後端不計入額度）：
- * - 離線、未登入、未啟用 Cilo 或失敗時靜默回傳空 Map，不阻斷記帳流程
+ * - 離線、未登入、未啟用 Cilo 或失敗時靜默回傳 degraded 狀態，不阻斷記帳流程
  * - 同一「類型 + 餐別時段 + 名稱」在本機記憶體快取，避免重複請求
  */
-export async function aiCategorizeNotes(
+export async function aiCategorizeNotesWithStatus(
   notes: string[],
   categories: string[],
   kind: 'expense' | 'income',
   hour?: number,
-): Promise<Map<number, string>> {
+): Promise<{ map: Map<number, string>; degraded: boolean }> {
   const out = new Map<number, string>();
-  if (!aiEnabledLocally() || !notes.length || !categories.length) return out;
+  if (!aiEnabledLocally() || !notes.length || !categories.length) return { map: out, degraded: false };
   const h = hour ?? new Date().getHours();
   const mealBand = h >= 5 && h < 11 ? 'b' : h >= 11 && h < 16 ? 'l' : 'd';
   const missingIdx: number[] = [];
@@ -362,14 +410,16 @@ export async function aiCategorizeNotes(
       missingNotes.push(raw.slice(0, 60));
     }
   }
-  if (!missingNotes.length) return out;
+  if (!missingNotes.length) return { map: out, degraded: false };
+  if (isAiCircuitOpen()) return { map: out, degraded: true };
   const batchKey = `${kind}:${mealBand}:${missingNotes.join('\u0001')}`;
   let p = catInflight.get(batchKey);
   if (!p) {
     p = (async () => {
       const m = new Map<number, string>();
+      let degraded = false;
       try {
-        const res = await aiPost<{ items: { index: number; category: string }[] }>('/ai/categorize', {
+        const res = await aiBgPost<{ items: { index: number; category: string }[] }>('/ai/categorize', {
           notes: missingNotes,
           categories: categories.slice(0, 120),
           kind,
@@ -384,31 +434,40 @@ export async function aiCategorizeNotes(
           }
         }
       } catch {
-        // 靜默退回規則／預設分類
+        degraded = true;
       } finally {
         catInflight.delete(batchKey);
       }
-      return m;
+      return { map: m, degraded };
     })();
     catInflight.set(batchKey, p);
   }
   const fetched = await p;
-  for (const [k, v] of fetched) out.set(k, v);
-  return out;
+  for (const [k, v] of fetched.map) out.set(k, v);
+  return { map: out, degraded: fetched.degraded };
+}
+
+export async function aiCategorizeNotes(
+  notes: string[],
+  categories: string[],
+  kind: 'expense' | 'income',
+  hour?: number,
+): Promise<Map<number, string>> {
+  return (await aiCategorizeNotesWithStatus(notes, categories, kind, hour)).map;
 }
 
 const titleCache = new Map<string, string>();
-const titleInflight = new Map<string, Promise<Map<number, string>>>();
+const titleInflight = new Map<string, Promise<{ map: Map<number, string>; degraded: boolean }>>();
 
 /**
  * 依冗長通知標題與分類請 Cilo AI 精簡成直覺短標題（後端不計額度）：
- * 離線、未登入或失敗時靜默回傳空 Map，不阻斷收件匣流程。
+ * 離線、未登入或失敗時靜默回傳 degraded 狀態，不阻斷收件匣流程。
  */
-export async function aiSimplifyTitles(
+export async function aiSimplifyTitlesWithStatus(
   items: Array<{ note: string; category?: string; kind: 'expense' | 'income' }>,
-): Promise<Map<number, string>> {
+): Promise<{ map: Map<number, string>; degraded: boolean }> {
   const out = new Map<number, string>();
-  if (!aiEnabledLocally() || !items.length) return out;
+  if (!aiEnabledLocally() || !items.length) return { map: out, degraded: false };
   const missingIdx: number[] = [];
   const missingItems: Array<{ note: string; category?: string; kind: 'expense' | 'income' }> = [];
   for (let i = 0; i < items.length; i++) {
@@ -426,14 +485,16 @@ export async function aiSimplifyTitles(
       });
     }
   }
-  if (!missingItems.length) return out;
+  if (!missingItems.length) return { map: out, degraded: false };
+  if (isAiCircuitOpen()) return { map: out, degraded: true };
   const batchKey = missingItems.map((x) => `${x.kind}:${x.category ?? ''}:${x.note}`).join('\u0001');
   let p = titleInflight.get(batchKey);
   if (!p) {
     p = (async () => {
       const m = new Map<number, string>();
+      let degraded = false;
       try {
-        const res = await aiPost<{ items: { index: number; title: string | null }[] }>('/ai/simplify-titles', {
+        const res = await aiBgPost<{ items: { index: number; title: string | null }[] }>('/ai/simplify-titles', {
           items: missingItems,
         });
         for (const resItem of res.items ?? []) {
@@ -446,15 +507,21 @@ export async function aiSimplifyTitles(
           }
         }
       } catch {
-        // 靜默退回本機精簡標題
+        degraded = true;
       } finally {
         titleInflight.delete(batchKey);
       }
-      return m;
+      return { map: m, degraded };
     })();
     titleInflight.set(batchKey, p);
   }
   const fetched = await p;
-  for (const [k, v] of fetched) out.set(k, v);
-  return out;
+  for (const [k, v] of fetched.map) out.set(k, v);
+  return { map: out, degraded: fetched.degraded };
+}
+
+export async function aiSimplifyTitles(
+  items: Array<{ note: string; category?: string; kind: 'expense' | 'income' }>,
+): Promise<Map<number, string>> {
+  return (await aiSimplifyTitlesWithStatus(items)).map;
 }

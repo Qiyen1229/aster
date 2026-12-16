@@ -334,6 +334,13 @@ export const SETTINGS_INDEX: SettingIndexItem[] = [
     keywords: ['健康檢查', '修復', '餘額重算', '儲存空間', '最近刪除', '還原刪除'],
   },
   {
+    id: 'health-op-history',
+    label: '操作歷史與復原',
+    page: '設定 › 資料健康檢查',
+    route: '/settings/health?focus=health-op-history',
+    keywords: ['操作紀錄', '歷史紀錄', '垃圾桶', '復原', '還原', '軟刪除', '自動修復'],
+  },
+  {
     id: 'data.sample',
     label: '範例／示範資料',
     page: '設定 › 資料備份',

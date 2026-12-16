@@ -508,8 +508,10 @@ export function syncNow(): Promise<void> {
         again = false;
         await runSync();
       } while (again);
+      consecutiveFails = 0;
       useSync.setState({ phase: 'idle', lastSyncAt: Date.now(), error: '' });
       void setMeta('sync.lastOkAt', Date.now()).catch(() => undefined);
+      void setMeta('sync.firstFailAt', 0).catch(() => undefined);
     } catch (e) {
       if (e instanceof E2EELockedError) {
         useSync.setState({ phase: 'locked', error: e.message });
@@ -528,12 +530,15 @@ export function syncNow(): Promise<void> {
   return running;
 }
 
+let consecutiveFails = 0;
+
 /**
  * 同步問題寫進提醒中心：伺服器拒絕（例如資料過大、需要加密密碼）立即提醒；
- * 離線則等到「有待上傳資料且超過 24 小時沒同步成功」才提醒，避免通勤斷線就跳通知。
+ * 離線或連線失敗則在「有待上傳資料且超過 24 小時沒同步成功、或連續失敗達 5 次」時提醒，避免通勤短暫斷線就跳通知。
  */
 async function reportSyncProblem(offline: boolean, message: string): Promise<void> {
   try {
+    consecutiveFails += 1;
     const day = new Date().toISOString().slice(0, 10);
     const { notify } = await import('./notifications');
     if (!offline) {
@@ -541,9 +546,12 @@ async function reportSyncProblem(offline: boolean, message: string): Promise<voi
       return;
     }
     const last = useSync.getState().lastSyncAt ?? (await getMeta<number>('sync.lastOkAt')) ?? 0;
+    const firstFail = (await getMeta<number>('sync.firstFailAt')) ?? 0;
+    if (!firstFail) void setMeta('sync.firstFailAt', Date.now()).catch(() => undefined);
+    const since = last || firstFail;
     const pending = await db.sync_outbox.count();
-    if (pending > 0 && last && Date.now() - last > 86400_000) {
-      await notify('☁️ 有帳目尚未同步', `${pending} 筆變更超過一天沒有上傳到伺服器，請確認網路或伺服器狀態`, '/settings', 'sync', `sync-offline:${day}`);
+    if (pending > 0 && ((since && Date.now() - since > 86400_000) || consecutiveFails >= 5)) {
+      await notify('☁️ 有帳目尚未同步', `${pending} 筆變更尚未上傳到伺服器（連續失敗 ${consecutiveFails} 次或超過 24 小時），請確認網路或伺服器狀態`, '/settings', 'sync', `sync-offline:${day}`);
     }
   } catch { /* 提醒失敗不影響同步 */ }
 }

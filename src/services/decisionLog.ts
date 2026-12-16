@@ -312,6 +312,7 @@ export async function recordFeedback(input: RecordFeedbackInput): Promise<Record
   let outSignal!: FeedbackSignal;
   let outRule: CategoryRule | undefined;
   let ruleChanged = false;
+  let prevStatus: RuleStatus | undefined;
 
   await db.transaction('rw', [db.auto_decisions, db.feedback_signals, db.rules], async () => {
     let ruleId = input.ruleId;
@@ -361,6 +362,7 @@ export async function recordFeedback(input: RecordFeedbackInput): Promise<Record
 
     const stats: RuleStats = { ...emptyStats(), ...rule.stats };
     let status: RuleStatus = rule.status ?? 'active';
+    prevStatus = status;
     let statusReason = rule.statusReason;
     let statsChanged = false;
 
@@ -450,6 +452,20 @@ export async function recordFeedback(input: RecordFeedbackInput): Promise<Record
   });
 
   if (ruleChanged) invalidateAutocat();
+  if (ruleChanged && outRule && prevStatus && outRule.status && outRule.status !== prevStatus) {
+    if (outRule.status === 'active' || outRule.status === 'paused') {
+      const label = outRule.keyword || outRule.merchantAlias || outRule.id;
+      void import('./opLog').then(({ recordOp }) =>
+        recordOp({
+          kind: outRule!.status === 'active' ? 'rule_auto_promote' : 'rule_auto_pause',
+          title: outRule!.status === 'active' ? `規則自動啟用：「${label}」` : `規則自動暫停：「${label}」`,
+          detail: outRule!.statusReason,
+          ruleId: outRule!.id,
+          path: '/settings/rules',
+        }),
+      ).catch(() => undefined);
+    }
+  }
   return { signal: outSignal, rule: outRule };
 }
 

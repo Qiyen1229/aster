@@ -497,17 +497,29 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
     .filter(({ d }) => d.kind !== 'transfer' && d.categorySource === 'default' && (d.categoryId === 'exp-other_exp' || d.categoryId === 'inc-other_inc') && d.note.trim().length >= 2);
   if (unresolved.length && useSettings.getState().inbox.aiAutoParse) {
     const aiMod = await import('./ai');
-    if (aiMod.aiEnabledLocally?.() && aiMod.aiCategorizeNotes) {
+    if (aiMod.aiEnabledLocally?.() && (aiMod.aiCategorizeNotesWithStatus || aiMod.aiCategorizeNotes)) {
       for (const kind of ['expense', 'income'] as const) {
         const sub = unresolved.filter(({ d }) => (d.kind === 'income' ? 'income' : 'expense') === kind);
         if (!sub.length) continue;
         const candidates = ctx.categories.filter((c) => c.kind === kind && c.name !== '其他');
         if (!candidates.length) continue;
-        const aiMap = await aiMod.aiCategorizeNotes(sub.map(({ d }) => d.note), candidates.map((c) => c.name), kind, eventHour);
-        for (const [k, catName] of aiMap) {
+        const res = aiMod.aiCategorizeNotesWithStatus
+          ? await aiMod.aiCategorizeNotesWithStatus(sub.map(({ d }) => d.note), candidates.map((c) => c.name), kind, eventHour)
+          : { map: await aiMod.aiCategorizeNotes(sub.map(({ d }) => d.note), candidates.map((c) => c.name), kind, eventHour), degraded: false };
+        for (const [k, catName] of res.map) {
           const target = sub[k];
           const hit = candidates.find((c) => c.name === catName);
           if (target && hit) out[target.idx] = { ...out[target.idx], categoryId: hit.id, categorySource: 'memory' };
+        }
+        if (res.degraded) {
+          for (const { idx } of sub) {
+            if (!res.map.has(sub.findIndex((s) => s.idx === idx))) {
+              out[idx] = {
+                ...out[idx],
+                aiPending: { ...out[idx].aiPending, needCategory: true, eventHour },
+              };
+            }
+          }
         }
       }
     }
@@ -530,13 +542,31 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
   }
   if (aiTitleTargets.length && useSettings.getState().inbox.aiAutoParse) {
     const aiMod = await import('./ai');
-    if (aiMod.aiEnabledLocally?.() && aiMod.aiSimplifyTitles) {
-      const simplifiedMap = await aiMod.aiSimplifyTitles(
-        aiTitleTargets.map(({ note, category, kind }) => ({ note, category, kind })),
-      );
-      for (const [k, nextTitle] of simplifiedMap) {
+    if (aiMod.aiEnabledLocally?.() && (aiMod.aiSimplifyTitlesWithStatus || aiMod.aiSimplifyTitles)) {
+      const res = aiMod.aiSimplifyTitlesWithStatus
+        ? await aiMod.aiSimplifyTitlesWithStatus(
+            aiTitleTargets.map(({ note, category, kind }) => ({ note, category, kind })),
+          )
+        : {
+            map: await aiMod.aiSimplifyTitles(
+              aiTitleTargets.map(({ note, category, kind }) => ({ note, category, kind })),
+            ),
+            degraded: false,
+          };
+      for (const [k, nextTitle] of res.map) {
         const target = aiTitleTargets[k];
         if (target && nextTitle) out[target.idx] = { ...out[target.idx], note: nextTitle };
+      }
+      if (res.degraded) {
+        for (let k = 0; k < aiTitleTargets.length; k++) {
+          if (!res.map.has(k)) {
+            const idx = aiTitleTargets[k].idx;
+            out[idx] = {
+              ...out[idx],
+              aiPending: { ...out[idx].aiPending, needTitle: true, eventHour },
+            };
+          }
+        }
       }
     }
   }
@@ -1892,6 +1922,22 @@ export async function bookInboxEntries(
       if (!res.txIds.length && !res.transferIds.length) alreadyBooked++;
       if (!existing || !ackedReceipt) bookedItemIds.push(e.item.id);
       if (res.txIds.length || res.transferIds.length) {
+        const pendingBackfill = draftsToBook
+          .map((d, idx) => ({ d, txId: res.txIds[idx] }))
+          .filter(({ d, txId }) => Boolean(txId && d.aiPending && d.kind !== 'transfer' && (d.aiPending.needCategory || d.aiPending.needTitle)));
+        if (pendingBackfill.length) {
+          void import('./aiBackfill').then(({ enqueueAiBackfill }) =>
+            enqueueAiBackfill(pendingBackfill.map(({ d, txId }) => ({
+              txId: txId!,
+              origNote: d.note,
+              origCategoryId: d.categoryId ?? '',
+              kind: d.kind === 'income' ? 'income' : 'expense',
+              eventHour: d.aiPending?.eventHour,
+              needCategory: Boolean(d.aiPending?.needCategory),
+              needTitle: Boolean(d.aiPending?.needTitle),
+            }))),
+          ).catch(() => undefined);
+        }
         const bookedRuleIds = e.drafts.map((draft) => draft.appliedRuleIds ?? {});
         await completeInboxDecision({
           itemId: e.item.id, source: e.item.source, decisionId: e.decisionId, bookedRuleIds,
@@ -1942,6 +1988,17 @@ export async function bookInboxEntries(
     }
   }
   invalidateInboxReadOnly();
+  if (opts.auto && txIds.length > 0) {
+    void import('./opLog').then(({ recordOp }) =>
+      recordOp({
+        kind: 'inbox_auto_book',
+        title: `收件匣自動入帳 ${txIds.length} 筆`,
+        detail: entries.slice(0, 3).map((x) => x.drafts[0]?.note || x.item.merchant || '').filter(Boolean).join('、'),
+        targetIds: txIds,
+        path: '/inbox?tab=history',
+      }),
+    ).catch(() => undefined);
+  }
   return {
     count: txIds.length + transferIds.length, skipped: failedItemIds.length, failedItemIds, alreadyBooked,
     ackPending: bookedItemIds.length - clearedItemIds.length, clearedItemIds, txIds, transferIds,

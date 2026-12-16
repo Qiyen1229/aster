@@ -19,6 +19,7 @@ from app.core.request_info import ClientInfo
 from app.core import secretbox, totp
 from app.core.security import create_email_verify_token, create_token, decode_token, hash_password, needs_rehash, utcnow, verify_email_code, verify_password
 from app.core.mailer import MailError, mail_configured, send_mail
+from app.core.outgoing import Notice
 from app.model import ROLE_ADMIN, ROLE_USER, PasswordReset, RefreshToken, User
 from sqlalchemy import select
 from app.repository.token_repository import TokenRepository
@@ -27,6 +28,8 @@ from app.schema.auth import ChangePasswordRequest, LoginRequest, RegisterRequest
 from app.service import app_settings
 from app.service.audit_service import AuditService
 from app.service.errors import ServiceError
+from app.service.notify_service import NotifyService, app_link
+from app.service.push_service import PushService
 
 log = logging.getLogger("aster.auth")
 # 兩個分頁同時刷新時，舊權杖在這段時間內再次使用不視為遭竊
@@ -153,6 +156,7 @@ class AuthService:
         self.audit.record("auth.register", client, user_id=user.id, detail={"role": role})
         self.db.commit()
         log.info("使用者註冊 id=%s email=%s role=%s", user.id, mask_email(user.email), role)
+        self._notify_new_registration(user, client, "信箱註冊")
         return user, tokens
 
     def _unique_google_username(self, email: str) -> str:
@@ -178,9 +182,13 @@ class AuthService:
             user.locked_until = None
             user.last_login_at = now
             user.last_seen_at = now
+            had_sessions = self._has_prior_sessions(user.id)
+            known_device = self._is_known_device(user.id, client.user_agent) if had_sessions else True
             tokens = self.issue_tokens(user, client)
             self.audit.record("auth.google", client, user_id=user.id, detail={"action": "login"})
             self.db.commit()
+            if had_sessions and not known_device:
+                self._notify_new_device_login(user, client, "Google 登入")
             return user, tokens
 
         if not app_settings.registration_open(self.db, self.settings):
@@ -207,6 +215,7 @@ class AuthService:
         self.audit.record("auth.google", client, user_id=user.id, detail={"action": "register", "role": role})
         self.db.commit()
         log.info("Google 註冊 id=%s email=%s role=%s", user.id, mask_email(user.email), role)
+        self._notify_new_registration(user, client, "Google 註冊")
         return user, tokens
 
     def setup_profile(self, user: User, req: SetupProfileRequest, client: ClientInfo) -> User:
@@ -272,10 +281,66 @@ class AuthService:
         user.last_seen_at = now
         if needs_rehash(user.password_hash):
             user.password_hash = hash_password(req.password)
+        had_sessions = self._has_prior_sessions(user.id)
+        known_device = self._is_known_device(user.id, client.user_agent) if had_sessions else True
         tokens = self.issue_tokens(user, client)
         self.audit.record("auth.login", client, user_id=user.id)
         self.db.commit()
+        if had_sessions and not known_device:
+            self._notify_new_device_login(user, client, "帳號密碼登入")
         return user, tokens
+
+    def _has_prior_sessions(self, user_id: int) -> bool:
+        return self.db.scalar(select(RefreshToken.id).where(RefreshToken.user_id == user_id).limit(1)) is not None
+
+    def _is_known_device(self, user_id: int, user_agent: str) -> bool:
+        ua = (user_agent or "")[:512]
+        return self.db.scalar(
+            select(RefreshToken.id).where(RefreshToken.user_id == user_id, RefreshToken.user_agent == ua).limit(1)
+        ) is not None
+
+    def _send_security_alert(self, user_id: int, title: str, body: str, path: str, fields: list[tuple[str, str]]) -> None:
+        try:
+            PushService(self.db).send_to_user(user_id, {"title": title, "body": body, "url": path})
+        except Exception as e:  # noqa: BLE001 — 推播失敗不阻斷認證流程
+            log.warning("安全告警推播失敗 user_id=%s err=%s", user_id, e)
+        try:
+            NotifyService(self.db).fan_out_security(
+                user_id,
+                Notice(event="security", title=title, body=body, level="warn", url=app_link(path), fields=fields),
+            )
+            self.db.commit()
+        except Exception as e:  # noqa: BLE001 — 外部通道失敗不阻斷認證流程
+            self.db.rollback()
+            log.warning("安全告警外部通知失敗 user_id=%s err=%s", user_id, e)
+
+    def _notify_new_registration(self, user: User, client: ClientInfo, via: str) -> None:
+        admins = list(self.db.scalars(
+            select(User).where(User.role == ROLE_ADMIN, User.is_active.is_(True), User.id != user.id)
+        ).all())
+        if not admins:
+            return
+        masked = mask_email(user.email)
+        body = f"帳號 {user.username}（{masked}）透過{via}建立，來源 IP {client.ip or '未知'}"
+        for admin in admins:
+            self._send_security_alert(
+                admin.id,
+                "🛡️ Aster 有新帳號註冊",
+                body,
+                "/settings/admin",
+                [("方式", via), ("帳號", user.username), ("Email", masked), ("IP", client.ip or "未知")],
+            )
+
+    def _notify_new_device_login(self, user: User, client: ClientInfo, via: str) -> None:
+        ua = (client.user_agent or "未知裝置")[:120]
+        body = f"偵測到新裝置透過{via}登入（{ua}，IP {client.ip or '未知'}）。若非本人操作請立即撤銷裝置並變更密碼。"
+        self._send_security_alert(
+            user.id,
+            "🔐 偵測到新裝置登入",
+            body,
+            "/settings/security",
+            [("方式", via), ("裝置", ua), ("IP", client.ip or "未知")],
+        )
 
     # ───── 雙因素驗證（TOTP） ─────
     def _secret(self, user: User) -> str | None:

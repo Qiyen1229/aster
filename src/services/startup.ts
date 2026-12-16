@@ -107,15 +107,17 @@ export async function runStartupTasks() {
   await pause(120);
   await step('insights', () => import('./insights').then((m) => m.runInsights({ notifyNew: true })));
   await pause(120);
+  await step('aiBackfill', () => import('./aiBackfill').then((m) => m.runAiBackfill()));
+  await pause(120);
   await step('health', async () => {
     const last = (await db.meta.get('lastHealthCheckAt'))?.value as number | undefined;
     if (last && Date.now() - last < 86_400_000) return;
-    const { runHealthCheck } = await import('./health');
-    const issues = await runHealthCheck();
+    const { runBackgroundHealthMaintenance } = await import('./health');
+    const { remaining } = await runBackgroundHealthMaintenance();
     await db.meta.put({ key: 'lastHealthCheckAt', value: Date.now() });
-    if (issues.length > 0) {
+    if (remaining.length > 0) {
       const { notify } = await import('./notifications');
-      await notify('🩺 發現資料異常', `共 ${issues.length} 項建議修復，點開查看`, '/settings/health', 'insight', `health:${todayKey()}`);
+      await notify('🩺 發現資料異常', `共 ${remaining.length} 項建議修復，點開查看`, '/settings/health', 'insight', `health:${todayKey()}`);
     }
   });
 }

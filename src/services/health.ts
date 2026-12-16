@@ -186,6 +186,66 @@ export async function runHealthCheck(): Promise<HealthIssue[]> {
   return issues;
 }
 
+export const AUTO_FIXABLE_ISSUE_IDS = new Set<HealthIssue['id']>(['balances', 'orphan_attachments']);
+const HEALTH_AUTO_FIX_KEY = 'health.autoFixLog';
+
+export interface HealthAutoFixEntry {
+  ts: number;
+  id: 'balances' | 'orphan_attachments';
+  title: string;
+  result: string;
+}
+
+export async function listHealthAutoFixLog(): Promise<HealthAutoFixEntry[]> {
+  const row = await db.meta.get(HEALTH_AUTO_FIX_KEY).catch(() => undefined);
+  return Array.isArray(row?.value) ? (row.value as HealthAutoFixEntry[]) : [];
+}
+
+/**
+ * 背景健康維護：僅自動修復低風險且完全可逆的項目（帳戶快取餘額重算、孤兒附件清除），
+ * 將結果寫入本機修復紀錄與操作歷史；其餘需判斷或不可逆項目保留回傳以通知使用者確認。
+ */
+export async function runBackgroundHealthMaintenance(): Promise<{
+  autoFixed: HealthAutoFixEntry[];
+  remaining: HealthIssue[];
+}> {
+  const issues = await runHealthCheck();
+  const autoFixed: HealthAutoFixEntry[] = [];
+  const remaining: HealthIssue[] = [];
+  for (const issue of issues) {
+    if (AUTO_FIXABLE_ISSUE_IDS.has(issue.id)) {
+      try {
+        const result = await issue.fix();
+        autoFixed.push({
+          ts: Date.now(),
+          id: issue.id as 'balances' | 'orphan_attachments',
+          title: issue.title,
+          result,
+        });
+      } catch {
+        remaining.push(issue);
+      }
+    } else {
+      remaining.push(issue);
+    }
+  }
+  if (autoFixed.length > 0) {
+    const prev = await listHealthAutoFixLog();
+    await db.meta.put({
+      key: HEALTH_AUTO_FIX_KEY,
+      value: [...autoFixed, ...prev].slice(0, 20),
+    });
+    const { recordOp } = await import('./opLog');
+    await recordOp({
+      kind: 'health_auto_fix',
+      title: `背景自動修復 ${autoFixed.length} 項低風險資料異常`,
+      detail: autoFixed.map((a) => `${a.title}（${a.result}）`).join('、'),
+      path: '/settings/health',
+    }).catch(() => undefined);
+  }
+  return { autoFixed, remaining };
+}
+
 export async function storageEstimate(): Promise<{ usage: number; quota: number; persisted: boolean } | null> {
   try {
     const e = await navigator.storage.estimate();

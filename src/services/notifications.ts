@@ -134,17 +134,30 @@ export async function runReminderChecks(now = new Date()) {
     }
   }
 
-  // 信用卡繳款提醒（固定開啟；已設自動扣繳的卡片不提醒）
+  // 信用卡繳款提醒（固定開啟；已設自動扣繳者只在扣款帳戶餘額不足時預警）
   for (const acc of await db.accounts.where('type').equals('credit').toArray()) {
-    if (acc.archived || !acc.credit || acc.credit.autoPayAccountId) continue;
+    if (acc.archived || acc.deletedAt || !acc.credit) continue;
     const st = await creditCardStatement(acc);
     if (!st) continue;
     const due = creditAvailability(acc.credit.limitMinor, acc.balanceMinor, st.unbilledMinor, 0).billedUnpaidMinor;
     if (due <= 0) continue;
-    if (st.cycle.dueDate >= today && st.cycle.dueDate <= addDays(today, cfg.cardDueDays)) {
-      await notify(`💳 ${acc.name} 繳款提醒`, `本期應繳 ${formatMoney(due, acc.currency)}，截止日 ${st.cycle.dueDate}`,
-        `/accounts/${acc.id}`, 'card_due', `card:${acc.id}:${st.cycle.dueDate}`);
+    if (st.cycle.dueDate < today || st.cycle.dueDate > addDays(today, cfg.cardDueDays)) continue;
+    if (acc.credit.autoPayAccountId) {
+      const payAcc = await db.accounts.get(acc.credit.autoPayAccountId);
+      if (payAcc && !payAcc.deletedAt && !payAcc.archived && payAcc.currency === acc.currency && payAcc.balanceMinor < due) {
+        const shortfall = due - payAcc.balanceMinor;
+        await notify(
+          `⚠️ ${acc.name} 自動扣繳餘額不足`,
+          `${st.cycle.dueDate} 將從「${payAcc.name}」扣繳 ${formatMoney(due, acc.currency)}，目前餘額 ${formatMoney(payAcc.balanceMinor, payAcc.currency)}（尚缺 ${formatMoney(shortfall, acc.currency)}）`,
+          `/accounts/${payAcc.id}`,
+          'card_due',
+          `card-shortfall:${acc.id}:${st.cycle.dueDate}`,
+        );
+      }
+      continue;
     }
+    await notify(`💳 ${acc.name} 繳款提醒`, `本期應繳 ${formatMoney(due, acc.currency)}，截止日 ${st.cycle.dueDate}`,
+      `/accounts/${acc.id}`, 'card_due', `card:${acc.id}:${st.cycle.dueDate}`);
   }
 
   // 預算警示（固定開啟）

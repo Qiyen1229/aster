@@ -153,12 +153,28 @@ export async function upcomingPushItems(days = 14, now = Date.now()): Promise<Pu
     }
   }
   for (const acc of await db.accounts.where('type').equals('credit').toArray()) {
-    if (acc.archived || !acc.credit || acc.credit.autoPayAccountId) continue;
+    if (acc.archived || acc.deletedAt || !acc.credit) continue;
     const st = await creditCardStatement(acc);
     if (!st) continue;
     const due = creditAvailability(acc.credit.limitMinor, acc.balanceMinor, st.unbilledMinor, 0).billedUnpaidMinor;
     if (due <= 0) continue;
     const d = addDays(st.cycle.dueDate, -cfg.cardDueDays);
+    if (acc.credit.autoPayAccountId) {
+      const payAcc = await db.accounts.get(acc.credit.autoPayAccountId);
+      if (payAcc && !payAcc.deletedAt && !payAcc.archived && payAcc.currency === acc.currency && payAcc.balanceMinor < due) {
+        const shortfall = due - payAcc.balanceMinor;
+        add({
+          id: `card-shortfall:${acc.id}:${st.cycle.dueDate}`,
+          at: at(d < today ? today : d, '09:00'),
+          title: priv ? '⚠️ 自動扣繳餘額不足' : `⚠️ ${acc.name} 自動扣繳餘額不足`,
+          body: priv
+            ? `扣繳日 ${st.cycle.dueDate}，請確認扣款帳戶餘額`
+            : `${st.cycle.dueDate} 需扣 ${formatMoney(due, acc.currency)}，${payAcc.name}尚缺 ${formatMoney(shortfall, acc.currency)}`,
+          url: `/accounts/${payAcc.id}`,
+        });
+      }
+      continue;
+    }
     add({
       id: `card:${acc.id}:${st.cycle.dueDate}`, at: at(d < today ? today : d, '09:00'), title: priv ? '💳 信用卡繳款提醒' : `💳 ${acc.name} 繳款提醒`,
       body: priv ? `繳款截止日 ${st.cycle.dueDate}` : `本期應繳 ${formatMoney(due, acc.currency)}，截止日 ${st.cycle.dueDate}`, url: `/accounts/${acc.id}`,

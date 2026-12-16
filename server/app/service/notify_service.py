@@ -123,6 +123,14 @@ class NotifyService:
         """轉送給這位使用者「已開啟、且勾選了這類通知」的所有通道"""
         chans = [c for c in self.db.scalars(select(NotifyChannel).where(NotifyChannel.user_id == user_id, NotifyChannel.enabled.is_(True))).all()
                  if notice.event in c.events.split(",")]
+        return self._dispatch_channels(chans, notice)
+
+    def fan_out_security(self, user_id: int, notice: Notice) -> EventResult:
+        """安全告警（新註冊／新裝置登入）送至使用者所有已啟用通道，不受一般事件訂閱過濾影響。"""
+        chans = list(self.db.scalars(select(NotifyChannel).where(NotifyChannel.user_id == user_id, NotifyChannel.enabled.is_(True))).all())
+        return self._dispatch_channels(chans, notice)
+
+    def _dispatch_channels(self, chans: list[NotifyChannel], notice: Notice) -> EventResult:
         if not chans:
             return EventResult(channels=0, sent=0, failed=[])
         with ThreadPoolExecutor(max_workers=min(5, len(chans))) as pool:

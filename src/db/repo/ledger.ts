@@ -9,6 +9,7 @@ import { allocate, convertMinor } from '@/domain/money';
 import { transferEffects, txEffect } from '@/domain/ledger';
 import { getRate } from '@/services/fx';
 import { recordFeedback } from '@/services/decisionLog';
+import { recordOp } from '@/services/opLog';
 import { getSetting } from './settings';
 
 export interface TxInput {
@@ -408,6 +409,15 @@ export async function deleteTransactions(ids: string[], opts?: { skipUndoFeedbac
       }
     }
   });
+  if (ids.length > 0) {
+    void recordOp({
+      kind: 'tx_delete',
+      title: ids.length === 1 ? '刪除 1 筆帳目' : `刪除 ${ids.length} 筆帳目`,
+      detail: '30 天內可在健康檢查頁復原',
+      targetIds: ids,
+      path: '/settings/health',
+    }).catch(() => undefined);
+  }
   if (undoTargets.length > 0) {
     void Promise.all(
       undoTargets.map((u) =>
@@ -474,6 +484,13 @@ export async function restoreTransactions(ids: string[]): Promise<void> {
       await durablesOnTxRestore(id);
     }
   });
+  if (ids.length > 0) {
+    void recordOp({
+      kind: 'tx_restore',
+      title: ids.length === 1 ? '復原 1 筆帳目' : `復原 ${ids.length} 筆帳目`,
+      targetIds: ids,
+    }).catch(() => undefined);
+  }
 }
 
 // ───────────── 轉帳 ─────────────
@@ -604,12 +621,33 @@ async function restoreTransfersInner(ids: string[]): Promise<void> {
   }
 }
 
+export async function listDeletedTransfers(limit = 40): Promise<Transfer[]> {
+  const rows = await db.transfers.filter((t) => !!t.deletedAt).toArray();
+  return rows.sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0)).slice(0, limit);
+}
+
 export async function deleteTransfers(ids: string[]): Promise<void> {
   await db.transaction('rw', db.transfers, db.transactions, db.accounts, () => deleteTransfersInner(ids, Date.now()));
+  if (ids.length > 0) {
+    void recordOp({
+      kind: 'transfer_delete',
+      title: ids.length === 1 ? '刪除 1 筆轉帳' : `刪除 ${ids.length} 筆轉帳`,
+      detail: '30 天內可在健康檢查頁復原',
+      targetIds: ids,
+      path: '/settings/health',
+    }).catch(() => undefined);
+  }
 }
 
 export async function restoreTransfers(ids: string[]): Promise<void> {
   await db.transaction('rw', db.transfers, db.transactions, db.accounts, () => restoreTransfersInner(ids));
+  if (ids.length > 0) {
+    void recordOp({
+      kind: 'transfer_restore',
+      title: ids.length === 1 ? '復原 1 筆轉帳' : `復原 ${ids.length} 筆轉帳`,
+      targetIds: ids,
+    }).catch(() => undefined);
+  }
 }
 
 // ───────────── 查詢 ─────────────
