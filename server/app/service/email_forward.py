@@ -92,7 +92,7 @@ class EmailForwardService:
 
     def setup_binding(self, user: User, source_email: str, client: ClientInfo) -> EmailForwardBinding:
         s = get_settings()
-        domain = s.email_forward_domain.strip().lower() or "qiyen.me"
+        domain = s.email_forward_domain.strip().lower() or "example.com"
         prefix = s.email_forward_prefix.strip().lower()
         token = secrets.token_hex(10)
         forward_address = f"{prefix}{token}@{domain}"

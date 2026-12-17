@@ -115,7 +115,7 @@ class Settings(BaseSettings):
 
     # Cloudflare Email Routing Webhook 轉寄收信（Gmail 自動轉寄）
     email_webhook_secret: str = ""
-    email_forward_domain: str = "qiyen.me"
+    email_forward_domain: str = "example.com"
     email_forward_prefix: str = "in-"
 
     # 資料庫自動備份（只支援 SQLite；PostgreSQL 請用 pg_dump，見 docs/OPERATIONS.md）
