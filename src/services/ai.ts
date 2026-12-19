@@ -205,6 +205,13 @@ export async function aiChatTalk(question: string, onPartial?: (text: string) =>
 export interface InsightsValue { headline: string; points: string[]; suggestion: string }
 
 /** 週報／月報的白話洞察：data 是 domain/aisummary.periodToAi 的輸出 */
+export async function readCachedAiInsights(label: string, data: ReturnType<typeof periodToAi>): Promise<Cached<InsightsValue> | null> {
+  const id = cacheId('insights', { label, data });
+  const hit = (await db.meta.get(id).catch(() => undefined))?.value as { at: number; value: InsightsValue } | undefined;
+  if (hit && Date.now() - hit.at < 24 * HOUR) return { value: hit.value, cached: true };
+  return null;
+}
+
 export async function aiInsights(label: string, data: ReturnType<typeof periodToAi>, force = false): Promise<Cached<InsightsValue>> {
   return cached('insights', { label, data }, 24 * HOUR, () => aiPost<InsightsValue & { quota: AiQuota }>('/ai/insights', { summary: data, label }), force);
 }

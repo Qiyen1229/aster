@@ -5,7 +5,7 @@
  * 結果快取在本機，同樣的資料不會重複扣額度。
  */
 import { AiMark } from '@/ui/Icon';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/schema';
@@ -13,29 +13,31 @@ import { useCategories } from '@/app/hooks';
 import { periodToAi } from '@/domain/aisummary';
 import { currencyInfo } from '@/domain/money';
 import { todayKey, type DateKey } from '@/domain/period';
-import { aiInsights, quotaLabel, type AiQuota, type InsightsValue } from '@/services/ai';
+import { aiInsights, quotaLabel, readCachedAiInsights, type AiQuota, type InsightsValue } from '@/services/ai';
 import { loadSummary, summaryRange, summaryTitle, type SummaryUnit } from '@/services/summary';
 import { useSettings } from '@/stores/settings';
 import { Hint } from '@/ui/Hint';
 import { Collapse } from '@/ui/Collapse';
 
 type Run = (force: boolean) => Promise<{ value: InsightsValue; cached: boolean; quota?: AiQuota }>;
+type ReadCached = () => Promise<{ value: InsightsValue; cached: boolean; quota?: AiQuota } | null>;
 
-/** 共用殼：沒開 AI 時引導去設定；開了就於捲動進畫面時自動解讀（快取未命中才扣額度），資料變動或失敗時才顯示重新分析。 */
-function ExplainShell({ title, hint, offHint, run, resetKey, margin, footer }: {
-  title: ReactNode; hint: string; offHint: string; runLabel?: string; run: Run; resetKey: string; margin: 'top' | 'bottom'; footer: string;
+/** 共用殼：沒開 AI 時引導去設定；開了若已有 24 小時快取直接顯示（不扣額度），快取未命中則由使用者點擊按鈕才呼叫 API。 */
+function ExplainShell({ title, hint, offHint, runLabel = '請 Cilo 解讀', run, readCached, resetKey, margin, footer }: {
+  title: ReactNode; hint: string; offHint: string; runLabel?: string; run: Run; readCached?: ReadCached; resetKey: string; margin: 'top' | 'bottom'; footer: string;
 }) {
   const navigate = useNavigate();
   const enabled = useSettings((s) => !!s.ai?.enabled && !!s.ai?.allowData);
   const latestTxMs = useLiveQuery(async () => {
-    const last = await db.transactions.orderBy('updatedAt').last();
-    return last?.updatedAt ?? 0;
+    let max = 0;
+    await db.transactions.each((t) => {
+      if (t.updatedAt > max) max = t.updatedAt;
+    });
+    return max;
   }, []) ?? 0;
   const [res, setRes] = useState<{ v: InsightsValue; cached: boolean; quota?: string; key: string; analyzedTxMs: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const cardRef = useRef<HTMLElement>(null);
-  const autoTriggeredKey = useRef<string | null>(null);
   const shown = res?.key === resetKey ? res : null;
   const dataChanged = !!shown && latestTxMs > shown.analyzedTxMs;
   const style = margin === 'top' ? { marginTop: 12 } : { marginBottom: 12 };
@@ -49,23 +51,14 @@ function ExplainShell({ title, hint, offHint, run, resetKey, margin, footer }: {
   };
 
   useEffect(() => {
-    if (!enabled || busy || shown || autoTriggeredKey.current === resetKey) return;
-    const el = cardRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') {
-      autoTriggeredKey.current = resetKey;
-      void go(false);
-      return;
-    }
-    const obs = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting) && autoTriggeredKey.current !== resetKey) {
-        autoTriggeredKey.current = resetKey;
-        obs.disconnect();
-        void go(false);
-      }
-    }, { threshold: 0.1 });
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [enabled, resetKey, busy, shown]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!enabled || !readCached) return;
+    let cancelled = false;
+    void readCached().then((hit) => {
+      if (cancelled || !hit) return;
+      setRes((prev) => (prev?.key === resetKey ? prev : { v: hit.value, cached: true, key: resetKey, analyzedTxMs: latestTxMs }));
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [enabled, resetKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!enabled) {
     return (
@@ -76,11 +69,12 @@ function ExplainShell({ title, hint, offHint, run, resetKey, margin, footer }: {
     );
   }
   return (
-    <section ref={cardRef} className="card" style={style} aria-live="polite">
+    <section className="card" style={style} aria-live="polite">
       <Hint id="ai.explain" title={title} hint={hint}
         right={busy ? <span className="muted" style={{ fontSize: '0.78rem' }}>分析中…</span>
-          : (dataChanged || err) ? <button className="btn small" onClick={() => void go(!!shown)}>{err ? '重試' : '重新分析'}</button>
-            : undefined} />
+          : !shown ? <button className="btn small tinted" onClick={() => void go(false)}>{err ? '重試' : runLabel}</button>
+            : (dataChanged || err) ? <button className="btn small" onClick={() => void go(true)}>{err ? '重試' : '重新分析'}</button>
+              : undefined} />
       {err && <p className="row-sub" style={{ color: 'var(--danger)', whiteSpace: 'normal' }}>{err}</p>}
       <Collapse open={!!shown}>
         {shown && (
@@ -99,13 +93,21 @@ function ExplainShell({ title, hint, offHint, run, resetKey, margin, footer }: {
 export function AiInsightsCard({ unit, anchor }: { unit: SummaryUnit; anchor: DateKey }) {
   const base = useSettings((s) => s.baseCurrency);
   const { map: cats } = useCategories();
+  const buildInput = async () => {
+    const sum = await loadSummary(unit, anchor, todayKey());
+    const label = summaryTitle(unit, summaryRange(unit, anchor).range) + (unit === 'week' ? '（週）' : '');
+    return { label, data: periodToAi(sum, cats, label, base, currencyInfo(base).exp) };
+  };
   return (
-    <ExplainShell title={<><AiMark /> Cilo 白話解讀你的資產狀況</>} hint="讓 Cilo 用幾句話說明這一期的重點與建議；同一期結果會快取，不會重複扣額度。" offHint="讓 Cilo 用幾句話說明這一期的重點與建議。"
+    <ExplainShell title={<><AiMark /> Cilo 白話解讀你的資產狀況</>} hint="點擊後讓 Cilo 說明這一期的重點與建議；同一期結果會快取 24 小時，不會重複扣額度。" offHint="讓 Cilo 用幾句話說明這一期的重點與建議。"
       runLabel="請 Cilo 解讀" resetKey={`${unit}:${anchor}`} margin="top" footer="Cilo 的解讀僅供參考。"
+      readCached={async () => {
+        const { label, data } = await buildInput();
+        return readCachedAiInsights(label, data);
+      }}
       run={async (force) => {
-        const sum = await loadSummary(unit, anchor, todayKey());
-        const label = summaryTitle(unit, summaryRange(unit, anchor).range) + (unit === 'week' ? '（週）' : '');
-        return aiInsights(label, periodToAi(sum, cats, label, base, currencyInfo(base).exp), force);
+        const { label, data } = await buildInput();
+        return aiInsights(label, data, force);
       }} />
   );
 }
