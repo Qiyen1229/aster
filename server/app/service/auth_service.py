@@ -168,28 +168,31 @@ class AuthService:
             candidate = f"{base[:24]}_{secrets.token_hex(3)}"
         return candidate
 
+    def _finish_google_existing_login(self, user: User, client: ClientInfo, now: datetime) -> tuple[User, IssuedTokens]:
+        if not user.is_active:
+            self.audit.record("auth.google", client, success=False, user_id=user.id, detail={"reason": "inactive"})
+            self.db.commit()
+            raise ServiceError(403, "此帳號已停用，請聯絡管理員")
+        user.failed_login_count = 0
+        user.locked_until = None
+        user.last_login_at = now
+        user.last_seen_at = now
+        had_sessions = self._has_prior_sessions(user.id)
+        known_device = self._is_known_device(user.id, client.user_agent) if had_sessions else True
+        tokens = self.issue_tokens(user, client)
+        self.audit.record("auth.google", client, user_id=user.id, detail={"action": "login"})
+        self.db.commit()
+        if had_sessions and not known_device:
+            self._notify_new_device_login(user, client, "Google 登入")
+        return user, tokens
+
     def login_or_register_google(self, *, email: str, client: ClientInfo) -> tuple[User, IssuedTokens]:
         """Google OAuth 驗證成功後登入既有帳號，或依註冊設定建立新帳號。"""
         norm_email = email.strip().lower()
         now = utcnow()
         user = self.users.get_by_email(norm_email)
         if user is not None:
-            if not user.is_active:
-                self.audit.record("auth.google", client, success=False, user_id=user.id, detail={"reason": "inactive"})
-                self.db.commit()
-                raise ServiceError(403, "此帳號已停用，請聯絡管理員")
-            user.failed_login_count = 0
-            user.locked_until = None
-            user.last_login_at = now
-            user.last_seen_at = now
-            had_sessions = self._has_prior_sessions(user.id)
-            known_device = self._is_known_device(user.id, client.user_agent) if had_sessions else True
-            tokens = self.issue_tokens(user, client)
-            self.audit.record("auth.google", client, user_id=user.id, detail={"action": "login"})
-            self.db.commit()
-            if had_sessions and not known_device:
-                self._notify_new_device_login(user, client, "Google 登入")
-            return user, tokens
+            return self._finish_google_existing_login(user, client, now)
 
         if not app_settings.registration_open(self.db, self.settings):
             self.audit.record("auth.google", client, success=False, detail={"reason": "registration_closed"})
@@ -198,13 +201,7 @@ class AuthService:
         self._acquire_write_lock(1001)
         user = self.users.get_by_email(norm_email)
         if user is not None:
-            if not user.is_active:
-                raise ServiceError(403, "此帳號已停用，請聯絡管理員")
-            user.last_login_at = now
-            user.last_seen_at = now
-            tokens = self.issue_tokens(user, client)
-            self.db.commit()
-            return user, tokens
+            return self._finish_google_existing_login(user, client, now)
         role = ROLE_ADMIN if self.settings.first_user_admin and self.users.count() == 0 else ROLE_USER
         username = self._unique_google_username(norm_email)
         user = self.users.add(User(

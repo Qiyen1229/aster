@@ -80,21 +80,31 @@ export async function runAiBackfill(now = Date.now()): Promise<number> {
   const resolvedCategory = new Map<string, string>();
   let anyDegraded = false;
 
+  const mealBandOf = (h?: number) => (h === undefined ? 'u' : h >= 5 && h < 11 ? 'b' : h >= 11 && h < 16 ? 'l' : 'd');
   for (const kind of ['expense', 'income'] as const) {
     const sub = catTargets.filter((a) => a.item.kind === kind);
     if (!sub.length) continue;
     const candidates = cats.filter((c) => c.kind === kind && c.name !== '其他');
     if (!candidates.length) continue;
-    const res = await aiCategorizeNotesWithStatus(
-      sub.map((s) => s.note),
-      candidates.map((c) => c.name),
-      kind,
-      sub[0].item.eventHour,
-    );
-    if (res.degraded) anyDegraded = true;
-    for (const [idx, catName] of res.map) {
-      const hit = candidates.find((c) => c.name === catName);
-      if (hit && sub[idx]) resolvedCategory.set(sub[idx].item.txId, hit.id);
+    const byBand = new Map<string, typeof sub>();
+    for (const item of sub) {
+      const band = mealBandOf(item.item.eventHour);
+      const list = byBand.get(band);
+      if (list) list.push(item);
+      else byBand.set(band, [item]);
+    }
+    for (const group of byBand.values()) {
+      const res = await aiCategorizeNotesWithStatus(
+        group.map((s) => s.note),
+        candidates.map((c) => c.name),
+        kind,
+        group[0].item.eventHour,
+      );
+      if (res.degraded) anyDegraded = true;
+      for (const [idx, catName] of res.map) {
+        const hit = candidates.find((c) => c.name === catName);
+        if (hit && group[idx]) resolvedCategory.set(group[idx].item.txId, hit.id);
+      }
     }
   }
 

@@ -221,4 +221,35 @@ describe('InboxPage 樂觀移除與單卡狀態鎖', () => {
     });
     expect(mockLoadInbox).toHaveBeenCalledTimes(1);
   });
+
+  it('confirmSingle 回傳 ackPending > 0 時會觸發 reload 重新同步收件匣', async () => {
+    const e1 = makeEntry(301, '路易莎', 95);
+    mockLoadInbox.mockResolvedValue([e1]);
+    mockConfirmInboxEntry.mockResolvedValue({
+      count: 1, skipped: 0, alreadyBooked: 0, ackPending: 1, clearedItemIds: [], txIds: ['tx-301'], transferIds: [],
+    });
+
+    const InboxPage = (await import('@/features/inbox/InboxPage')).default;
+    await act(async () => {
+      root!.render(
+        <MemoryRouter>
+          <InboxPage />
+        </MemoryRouter>,
+      );
+      await flush();
+      await flush();
+    });
+    expect(mockLoadInbox).toHaveBeenCalledTimes(1);
+
+    const bookBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('button'))
+      .find((b) => b.textContent?.trim() === '入帳' || b.textContent?.trim() === '確認帳戶後入帳');
+    expect(bookBtn).toBeDefined();
+
+    await act(async () => {
+      bookBtn!.click();
+      await flush();
+      await flush();
+    });
+    expect(mockLoadInbox).toHaveBeenCalledTimes(2);
+  });
 });

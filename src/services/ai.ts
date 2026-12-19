@@ -400,14 +400,14 @@ export async function aiCategorizeNotesWithStatus(
   const missingIdx: number[] = [];
   const missingNotes: string[] = [];
   for (let i = 0; i < notes.length; i++) {
-    const raw = notes[i]?.trim();
+    const raw = sanitizeForAi(notes[i] ?? '').slice(0, 60);
     if (!raw) continue;
     const key = `${kind}:${mealBand}:${raw}`;
     const hit = catCache.get(key);
     if (hit) out.set(i, hit);
     else {
       missingIdx.push(i);
-      missingNotes.push(raw.slice(0, 60));
+      missingNotes.push(raw);
     }
   }
   if (!missingNotes.length) return { map: out, degraded: false };
@@ -471,7 +471,7 @@ export async function aiSimplifyTitlesWithStatus(
   const missingIdx: number[] = [];
   const missingItems: Array<{ note: string; category?: string; kind: 'expense' | 'income' }> = [];
   for (let i = 0; i < items.length; i++) {
-    const note = items[i]?.note?.trim();
+    const note = sanitizeForAi(items[i]?.note ?? '').slice(0, 80);
     if (!note) continue;
     const key = `${items[i].kind}:${items[i].category ?? ''}:${note}`;
     const hit = titleCache.get(key);
@@ -479,7 +479,7 @@ export async function aiSimplifyTitlesWithStatus(
     else {
       missingIdx.push(i);
       missingItems.push({
-        note: note.slice(0, 80),
+        note,
         ...(items[i].category ? { category: items[i].category!.slice(0, 30) } : {}),
         kind: items[i].kind,
       });

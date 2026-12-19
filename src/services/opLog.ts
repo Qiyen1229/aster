@@ -30,10 +30,18 @@ export interface OpLogEntry {
 const OP_LOG_KEY = 'ops.history';
 const OP_LOG_MAX = 200;
 
+let opLogQueue: Promise<void> = Promise.resolve();
+
+function enqueueOpLogTask<T>(fn: () => Promise<T>): Promise<T> {
+  const task = opLogQueue.then(fn, fn);
+  opLogQueue = task.then(() => undefined, () => undefined);
+  return task;
+}
+
 export async function recordOp(
   entry: Omit<OpLogEntry, 'id' | 'ts'> & { ts?: number },
 ): Promise<void> {
-  await Dexie.ignoreTransaction(async () => {
+  await enqueueOpLogTask(() => Dexie.ignoreTransaction(async () => {
     const row = await db.meta.get(OP_LOG_KEY).catch(() => undefined);
     const existing = Array.isArray(row?.value) ? (row.value as OpLogEntry[]) : [];
     const next: OpLogEntry = {
@@ -50,7 +58,7 @@ export async function recordOp(
       key: OP_LOG_KEY,
       value: [next, ...existing].slice(0, OP_LOG_MAX),
     });
-  });
+  }));
 }
 
 export async function listOpLog(limit = 80): Promise<OpLogEntry[]> {
@@ -60,5 +68,7 @@ export async function listOpLog(limit = 80): Promise<OpLogEntry[]> {
 }
 
 export async function clearOpLog(): Promise<void> {
-  await db.meta.delete(OP_LOG_KEY);
+  await enqueueOpLogTask(() => Dexie.ignoreTransaction(async () => {
+    await db.meta.delete(OP_LOG_KEY);
+  }));
 }

@@ -412,8 +412,14 @@ export default function InboxPage() {
       didOptimisticRemove = true;
       focusAfterHandling.current = true;
       const r = await confirmInboxEntry(e, { editedFields });
+      let foldedAckFailed = false;
       if (folded.length && r.count > 0) {
-        await ackInbox(folded.map((x) => x.item.id)).catch(() => undefined);
+        try {
+          const acked = await ackInbox(folded.map((x) => x.item.id));
+          if (acked.length < folded.length) foldedAckFailed = true;
+        } catch {
+          foldedAckFailed = true;
+        }
       }
       clearOptimisticRemoved(removedIds);
       snackUndo(`已記下 ${r.count} 筆${r.alreadyBooked ? `，${r.alreadyBooked} 則先前已入帳` : ''}${r.skipped ? `，${r.skipped} 則入帳失敗，保留待確認` : ''}${r.ackPending ? `，${r.ackPending} 則已儲存但尚待清除通知` : ''}`, async () => {
@@ -423,6 +429,7 @@ export default function InboxPage() {
         await reload(true);
       });
       if (r.skipped > 0) rollbackRemove(removedEntries);
+      if (r.skipped > 0 || r.ackPending > 0 || foldedAckFailed) void reload(true);
     } catch (err) {
       if (didOptimisticRemove) rollbackRemove(removedEntries);
       snack((err as Error).message);

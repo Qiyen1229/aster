@@ -1922,8 +1922,9 @@ export async function bookInboxEntries(
       if (!res.txIds.length && !res.transferIds.length) alreadyBooked++;
       if (!existing || !ackedReceipt) bookedItemIds.push(e.item.id);
       if (res.txIds.length || res.transferIds.length) {
+        const txIdSet = new Set(res.txIds);
         const pendingBackfill = draftsToBook
-          .map((d, idx) => ({ d, txId: res.txIds[idx] }))
+          .map((d, idx) => ({ d, txId: txIdSet.has(`${sourceId}-${idx}`) ? `${sourceId}-${idx}` : undefined }))
           .filter(({ d, txId }) => Boolean(txId && d.aiPending && d.kind !== 'transfer' && (d.aiPending.needCategory || d.aiPending.needTitle)));
         if (pendingBackfill.length) {
           void import('./aiBackfill').then(({ enqueueAiBackfill }) =>

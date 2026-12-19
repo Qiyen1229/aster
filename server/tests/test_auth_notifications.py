@@ -72,3 +72,47 @@ def test_new_device_login_notifies_user_only_on_unseen_user_agent(api: Api, monk
     assert "新裝置登入" in pushed[0][1]["title"]
     assert len(fanned) == 1
     assert "新裝置登入" in fanned[0][1]
+
+
+def test_google_login_race_branch_notifies_new_device(api: Api, monkeypatch) -> None:
+    from app.core.request_info import ClientInfo
+    from app.db import session_scope
+    from app.service.auth_service import AuthService
+    from app.service.notify_service import NotifyService
+    from app.service.push_service import PushService
+
+    pushed: list[tuple[int, dict]] = []
+    fanned: list[tuple[int, str]] = []
+    monkeypatch.setattr(PushService, "send_to_user", lambda _self, uid, msg: pushed.append((uid, msg)) or 1)
+    monkeypatch.setattr(
+        NotifyService,
+        "fan_out_security",
+        lambda _self, uid, notice: fanned.append((uid, notice.title)),
+    )
+
+    res = api.register("bob_google")
+    assert res.status_code == 201
+    bob_email = res.json()["email"]
+
+    for db in session_scope():
+        svc = AuthService(db)
+        orig_get_by_email = svc.users.get_by_email
+        calls = {"n": 0}
+
+        def fake_get_by_email(email: str):
+            calls["n"] += 1
+            # 第一次查詢模擬併發視窗回傳 None，第二次拿到鎖後查到既有帳號
+            if calls["n"] == 1:
+                return None
+            return orig_get_by_email(email)
+
+        monkeypatch.setattr(svc.users, "get_by_email", fake_get_by_email)
+        svc.login_or_register_google(
+            email=bob_email,
+            client=ClientInfo(ip="127.0.0.1", user_agent="NewGoogleDevice/2.0"),
+        )
+
+    assert len(pushed) == 1
+    assert "新裝置登入" in pushed[0][1]["title"]
+    assert len(fanned) == 1
+    assert "新裝置登入" in fanned[0][1]
