@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -98,8 +100,44 @@ def run_migrations() -> None:
     log.info("資料庫結構已是最新版本")
 
 
+_ENV_KEY_RE = re.compile(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=")
+
+
+def find_duplicate_env_keys(path: Path) -> dict[str, list[int]]:
+    """找出 .env 檔案中重複出現的 key（只回傳 key 名稱與行號，不讀取或暴露變數值）。"""
+    seen: dict[str, list[int]] = {}
+    for lineno, raw in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = _ENV_KEY_RE.match(line)
+        if m:
+            seen.setdefault(m.group(1), []).append(lineno)
+    return {k: lines for k, lines in seen.items() if len(lines) > 1}
+
+
+def warn_duplicate_env_keys(env_path: Path | None = None) -> dict[str, list[int]]:
+    """啟動時檢查可讀的 .env 檔案有無重複 key，有則寫入警告日誌。"""
+    candidates: list[Path]
+    if env_path is not None:
+        candidates = [env_path]
+    else:
+        explicit = os.environ.get("CLURE_ENV_FILE", "").strip()
+        root = Path(__file__).resolve().parent.parent
+        candidates = ([Path(explicit)] if explicit else []) + [root / ".env", root.parent / ".env"]
+    target = next((p for p in candidates if p.is_file()), None)
+    if target is None:
+        return {}
+    dups = find_duplicate_env_keys(target)
+    if dups:
+        detail = "；".join(f"{k}（第 {','.join(str(n) for n in lines)} 行）" for k, lines in sorted(dups.items()))
+        log.warning("⚠ %s 發現重複的環境變數 key（後行會覆蓋前行）：%s", target, detail)
+    return dups
+
+
 def warn_insecure_defaults() -> None:
-    """啟動時檢查危險的預設值，並寫進日誌（docker compose logs api 可看到）。"""
+    """啟動時檢查危險的預設值與重複的環境變數，並寫進日誌（docker compose logs api 可看到）。"""
+    warn_duplicate_env_keys()
     s = get_settings()
     if s.env != "production":
         return
@@ -126,11 +164,17 @@ async def lifespan(_: FastAPI):
         log.debug("略過安全檢查", exc_info=True)
     tasks: list[asyncio.Task] = []
     if get_settings().env != "test":
+        from app.service.ai_providers import check_custom_model_available
         from app.service.backup_service import backup_loop
         from app.service.email_inbox import email_inbox_loop
         from app.service.push_service import push_loop
 
-        tasks = [asyncio.create_task(push_loop()), asyncio.create_task(backup_loop()), asyncio.create_task(email_inbox_loop())]
+        tasks = [
+            asyncio.create_task(push_loop()),
+            asyncio.create_task(backup_loop()),
+            asyncio.create_task(email_inbox_loop()),
+            asyncio.create_task(asyncio.to_thread(check_custom_model_available)),
+        ]
     yield
     for t in tasks:
         t.cancel()
@@ -146,7 +190,7 @@ def _hook_payload(request: Request, body: dict) -> dict:
 def create_app() -> FastAPI:
     s = get_settings()
     app = FastAPI(
-        title="Aster API", version="0.1.336", lifespan=lifespan,
+        title="Aster API", version="0.1.337", lifespan=lifespan,
         docs_url="/api/docs" if s.env != "production" else None, redoc_url=None, openapi_url="/api/openapi.json" if s.env != "production" else None,
     )
 

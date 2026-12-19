@@ -163,6 +163,36 @@ def _post(p: Provider, payload: dict, timeout: int) -> dict:
         return json.loads(r.read().decode("utf-8"))
 
 
+def check_custom_model_available(s: Settings | None = None, *, timeout: float = 5.0) -> list[str]:
+    """啟動時檢查 CLURE_AI_CUSTOM_MODEL 是否存在於自訂 BASE_URL 的 /v1/models 清單中；僅記錄日誌，不阻斷啟動。"""
+    s = s or get_settings()
+    base_url = (s.ai_custom_base_url or "").strip().rstrip("/")
+    model = (s.ai_custom_model or "").strip()
+    if not base_url or not model:
+        return []
+    url = f"{base_url}/models"
+    headers = {"X-Title": "Aster"}
+    if s.ai_custom_api_key:
+        headers["Authorization"] = f"Bearer {s.ai_custom_api_key}"
+    try:
+        req = urllib.request.Request(url, method="GET", headers=headers)
+        with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 — 網址來自管理員設定的環境變數
+            resp = json.loads(r.read().decode("utf-8"))
+        items = resp.get("data", []) if isinstance(resp, dict) else []
+        available = [str(item["id"]) for item in items if isinstance(item, dict) and item.get("id")]
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, TypeError) as e:
+        log.warning("⚠ 啟動時無法驗證 CLURE_AI_CUSTOM_MODEL=%s（%s）：%s", model, url, describe_error(e))
+        return []
+    if available and model not in available:
+        preview = ", ".join(available[:10])
+        log.warning("⚠ CLURE_AI_CUSTOM_MODEL=%s 不存在於 %s 的模型清單中（可用：%s）", model, url, preview)
+    elif model in available:
+        log.info("自訂 AI 模型驗證通過：%s（%s）", model, url)
+    else:
+        log.warning("⚠ %s 未回傳任何可用模型，無法確認 CLURE_AI_CUSTOM_MODEL=%s", url, model)
+    return available
+
+
 def _post_gemini_inline(p: Provider, system: str, user: str, mime_type: str, b64: str, max_tokens: int, timeout: int) -> str:
     """透過 Gemini 原生 generateContent inlineData 傳送音訊或 PDF（OpenAI 相容端點不支援 iOS 音訊或 PDF 檔案）。"""
     root = p.base_url.rstrip("/")
