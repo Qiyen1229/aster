@@ -8,7 +8,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useAccounts } from '@/app/hooks';
+import { useAccounts, useCategories } from '@/app/hooks';
+import { aiClassifyInvoice, aiEnabledLocally, type InvoiceClassifyValue } from '@/services/ai';
 import { db } from '@/db/schema';
 import type { CarrierInvoiceRow } from '@/db/types';
 import {
@@ -31,7 +32,10 @@ export default function InvoicePage() {
   const cfg = useSettings((s) => s.einvoice);
   const set = useSettings((s) => s.set);
   const { list: accounts } = useAccounts();
+  const { all: categories } = useCategories();
   const [busy, setBusy] = useState('');
+  const [aiBusyNo, setAiBusyNo] = useState<string | null>(null);
+  const [aiHints, setAiHints] = useState<Record<string, InvoiceClassifyValue>>({});
   const [filter, setFilter] = useState<'all' | 'unbooked' | 'matched' | 'voided'>('all');
   const [expandedNo, setExpandedNo] = useState<string | null>(null);
   const [server, setServer] = useState<{ configured: boolean; message: string } | null>(null);
@@ -304,6 +308,53 @@ export default function InvoicePage() {
                             <span className="num">${it.price.toLocaleString()}</span>
                           </div>
                         ))}
+                        {i.items.length > 0 && aiEnabledLocally() && (
+                          <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {aiHints[i.number] ? (
+                              <div className="muted" style={{ fontSize: '0.8rem' }}>
+                                <div>
+                                  Cilo 摘要：<b>{aiHints[i.number].summary || '（無）'}</b>
+                                  {aiHints[i.number].category ? ` · 建議分類「${aiHints[i.number].category}」` : ''}
+                                </div>
+                                {aiHints[i.number].splits.length >= 2 && (
+                                  <div style={{ marginTop: 4 }}>
+                                    拆帳建議：
+                                    {aiHints[i.number].splits.map((s, si) => (
+                                      <span key={si} style={{ marginRight: 8 }}>
+                                        {s.category}（{s.note}）${s.amount.toLocaleString()}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                className="pill"
+                                disabled={aiBusyNo === i.number}
+                                onClick={async () => {
+                                  const expCats = categories.filter((c) => c.kind === 'expense' && !c.archived && !c.deletedAt && !c.system && c.name !== '其他').map((c) => c.name);
+                                  setAiBusyNo(i.number);
+                                  try {
+                                    const res = await aiClassifyInvoice({
+                                      store: i.sellerName || '',
+                                      total: i.amount,
+                                      currency: 'TWD',
+                                      items: i.items.map((it) => ({ name: it.name, amount: Math.max(0, it.price * (it.qty || 1)) })),
+                                      categories: expCats,
+                                    });
+                                    if (res) setAiHints((prev) => ({ ...prev, [i.number]: res }));
+                                    else snack('暫時無法分析這張發票明細');
+                                  } finally {
+                                    setAiBusyNo(null);
+                                  }
+                                }}
+                              >
+                                {aiBusyNo === i.number ? '分析中…' : 'Cilo 品項摘要／拆帳建議'}
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </Collapse>
                   </div>

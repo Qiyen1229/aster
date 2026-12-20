@@ -532,3 +532,147 @@ export async function aiSimplifyTitles(
 ): Promise<Map<number, string>> {
   return (await aiSimplifyTitlesWithStatus(items)).map;
 }
+
+/** CSV 匯入：表頭無法被內建別名完整辨識時，請 Cilo 協助推測欄位對應（不計額度） */
+export async function aiMapColumns(
+  headers: string[],
+  samples: string[][],
+): Promise<Record<string, number>> {
+  if (!aiEnabledLocally() || !headers.length || isAiCircuitOpen()) return {};
+  try {
+    const cleanHeaders = headers.slice(0, 40).map((h) => sanitizeForAi(h).slice(0, 60));
+    const cleanSamples = samples.slice(0, 3).map((row) => row.slice(0, 40).map((c) => sanitizeForAi(c).slice(0, 60)));
+    const res = await aiBgPost<{ mapping: Record<string, number> }>('/ai/map-columns', {
+      headers: cleanHeaders,
+      samples: cleanSamples,
+    });
+    return res.mapping ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export interface NormalizedMerchantSuggestion { raw: string; alias: string }
+
+/** 商家別名正規化：把重複或冗長原始店名收斂成標準顯示名（不計額度，由使用者確認套用） */
+export async function aiNormalizeMerchants(names: string[]): Promise<NormalizedMerchantSuggestion[]> {
+  if (!aiEnabledLocally() || !names.length) return [];
+  const clean = [...new Set(names.map((n) => sanitizeForAi(n).trim().slice(0, 60)).filter((n) => n.length >= 2))].slice(0, 60);
+  if (!clean.length) return [];
+  const res = await aiPost<{ items: NormalizedMerchantSuggestion[] }>('/ai/normalize-merchants', { names: clean });
+  return res.items ?? [];
+}
+
+export interface InvoiceSplitSuggestion { note: string; amount: number; category: string }
+export interface InvoiceClassifyValue { summary: string; category: string | null; splits: InvoiceSplitSuggestion[] }
+
+/** 電子發票品項分類、白話摘要與可選拆帳建議（不計額度，不含發票號碼與個資） */
+export async function aiClassifyInvoice(input: {
+  store: string;
+  total: number;
+  currency: string;
+  items: Array<{ name: string; amount: number }>;
+  categories: string[];
+}): Promise<InvoiceClassifyValue | null> {
+  if (!aiEnabledLocally() || !input.items.length || !input.categories.length || !(input.total > 0) || isAiCircuitOpen()) return null;
+  try {
+    return await aiBgPost<InvoiceClassifyValue>('/ai/invoice-classify', {
+      store: sanitizeForAi(input.store).slice(0, 80),
+      total: input.total,
+      currency: input.currency.slice(0, 3).toUpperCase(),
+      items: input.items.slice(0, 40).map((it) => ({ name: sanitizeForAi(it.name).slice(0, 80), amount: Math.max(0, it.amount) })),
+      categories: input.categories.slice(0, 120),
+    });
+  } catch {
+    return null;
+  }
+}
+
+export interface SuggestedRuleValue {
+  keyword: string;
+  exclude_keyword?: string | null;
+  category: string;
+  kind: 'expense' | 'income';
+  reason: string;
+}
+
+/** 從近期手動修正紀錄提煉觀察期（shadow）規則建議（不計額度） */
+export async function aiSuggestRules(
+  corrections: Array<{ text: string; before_category?: string; after_category: string; kind: 'expense' | 'income' }>,
+  categories: string[],
+): Promise<SuggestedRuleValue[]> {
+  if (!aiEnabledLocally() || !corrections.length || !categories.length) return [];
+  const res = await aiPost<{ items: SuggestedRuleValue[] }>('/ai/suggest-rules', {
+    corrections: corrections.slice(0, 30).map((c) => ({
+      text: sanitizeForAi(c.text).slice(0, 100),
+      before_category: c.before_category ? sanitizeForAi(c.before_category).slice(0, 40) : '',
+      after_category: c.after_category.slice(0, 40),
+      kind: c.kind,
+    })),
+    categories: categories.slice(0, 120),
+  });
+  return res.items ?? [];
+}
+
+export interface InboxOpinionResultItem {
+  index: number;
+  verdict: 'book' | 'review' | 'skip_promo' | 'duplicate_hint';
+  reason: string;
+  confidence: 'high' | 'medium' | 'low';
+}
+
+/** 收件匣「規則＋AI 聯手單一第一意見」：僅提供精簡語意判斷，不覆寫硬性金額/重複安全閘門（不計額度） */
+export async function aiInboxOpinions(
+  items: Array<{ index: number; text: string; merchant: string; rule_reason: string; rule_amount?: number; rule_kind?: string }>,
+): Promise<Map<number, InboxOpinionResultItem>> {
+  const out = new Map<number, InboxOpinionResultItem>();
+  if (!aiEnabledLocally() || !items.length || isAiCircuitOpen()) return out;
+  try {
+    const res = await aiBgPost<{ items: InboxOpinionResultItem[] }>('/ai/inbox-opinion', {
+      items: items.slice(0, 20).map((it) => ({
+        index: it.index,
+        text: sanitizeForAi(it.text).slice(0, 240),
+        merchant: sanitizeForAi(it.merchant).slice(0, 80),
+        rule_reason: sanitizeForAi(it.rule_reason).slice(0, 120),
+        ...(it.rule_amount && it.rule_amount > 0 ? { rule_amount: it.rule_amount } : {}),
+        ...(it.rule_kind ? { rule_kind: it.rule_kind.slice(0, 20) } : {}),
+      })),
+    });
+    for (const r of res.items ?? []) out.set(r.index, r);
+  } catch {
+    // 靜默降級回規則原因
+  }
+  return out;
+}
+
+export interface ReconcileCause { title: string; detail: string; action: string }
+export interface ReconcileExplainValue { summary: string; causes: ReconcileCause[] }
+
+/** 對帳差額白話歸因（不計額度，需開啟允許分析摘要資料，本機快取 24 小時） */
+export async function aiExplainReconcile(
+  input: {
+    currency: string;
+    difference: number;
+    unmatched_stmt: string[];
+    unmatched_ledger: string[];
+    pending_inbox: string[];
+    hints: string[];
+  },
+  force = false,
+): Promise<Cached<ReconcileExplainValue>> {
+  const payload = {
+    currency: input.currency.slice(0, 3).toUpperCase(),
+    difference: input.difference,
+    unmatched_stmt: input.unmatched_stmt.slice(0, 20).map((s) => sanitizeForAi(s).slice(0, 80)),
+    unmatched_ledger: input.unmatched_ledger.slice(0, 20).map((s) => sanitizeForAi(s).slice(0, 80)),
+    pending_inbox: input.pending_inbox.slice(0, 15).map((s) => sanitizeForAi(s).slice(0, 80)),
+    hints: input.hints.slice(0, 10).map((s) => sanitizeForAi(s).slice(0, 80)),
+  };
+  return cached(
+    'reconcile-explain',
+    payload,
+    24 * HOUR,
+    () => aiPost<ReconcileExplainValue & { quota?: AiQuota }>('/ai/reconcile-explain', payload),
+    force,
+  );
+}

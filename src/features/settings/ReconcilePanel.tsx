@@ -8,7 +8,8 @@ import { deleteTransactions } from '@/db/repo/ledger';
 import { fromMinor, formatMoney, toMinor } from '@/domain/money';
 import { reconcile, REASON_LABEL, summarizeReport, type LedgerRow, type StmtRow } from '@/domain/reconcile';
 import { applyFixes, loadLedgerRows, resolveStmtFromAi, resolveStmtFromCsv, suggestForMissing } from '@/services/reconcile';
-import type { StatementEntry } from '@/services/ai';
+import { aiDataEnabled, aiExplainReconcile, type ReconcileExplainValue, type StatementEntry } from '@/services/ai';
+import { readCachedInboxEntries } from '@/services/inbox';
 import type { ParsedRow } from '@/services/importer';
 import { snackUndo, useUI } from '@/stores/ui';
 import { Switch } from '@/ui/controls';
@@ -42,6 +43,8 @@ export function ReconcilePanel({ csvRows, aiEntries, printedTotal, defaultAccoun
   const [busy, setBusy] = useState(false);
   const [applied, setApplied] = useState<number | null>(null);
   const [fxError, setFxError] = useState<string | null>(null);
+  const [aiExplain, setAiExplain] = useState<ReconcileExplainValue | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
 
   const acc = accounts.list.find((a) => a.id === accountId);
   const accCur = acc?.currency;
@@ -233,6 +236,61 @@ export function ReconcilePanel({ csvRows, aiEntries, printedTotal, defaultAccoun
         <input className="input num" inputMode="decimal" value={actual} onChange={(e) => setActual(e.target.value.replace(/[^0-9.,]/g, ''))} placeholder={acc.isLiability ? '目前欠款' : '實際餘額'} aria-label="實際餘額" />
         {adjustTarget !== null && <p className="row-sub" style={{ whiteSpace: 'normal' }}>補齊後預計餘額 {money(expectedBalance)}，與你輸入的差 {money(Math.abs(remaining))}{remaining ? '，會補一筆餘額調整' : '，剛好對上 ✅'}</p>}
       </Disclosure>
+
+      {aiDataEnabled() && (report.missing.length > 0 || report.variances.length > 0 || report.extra.length > 0 || (adjustTarget !== null && remaining !== 0)) && (
+        <div className="card" style={{ marginTop: 8 }}>
+          {aiExplain ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <strong>Cilo 差額分析</strong>
+                <button type="button" className="link-btn" onClick={() => setAiExplain(null)}>重新分析</button>
+              </div>
+              {aiExplain.summary && <p className="row-sub" style={{ whiteSpace: 'normal', margin: 0 }}>{aiExplain.summary}</p>}
+              {aiExplain.causes.map((c, idx) => (
+                <div key={idx} style={{ fontSize: '0.84rem', paddingTop: 4, borderTop: '1px solid var(--card-border)' }}>
+                  <div><b>{c.title}</b></div>
+                  <div className="muted">{c.detail}</div>
+                  {c.action && <div style={{ color: 'var(--accent)', marginTop: 2 }}>建議：{c.action}</div>}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn secondary"
+              disabled={aiBusy}
+              onClick={async () => {
+                setAiBusy(true);
+                try {
+                  const cachedInbox = (await readCachedInboxEntries().catch(() => null)) ?? [];
+                  const diffMinor = adjustTarget !== null ? remaining : (report.missing.reduce((s, m) => s + m.amountMinor, 0) - report.extra.reduce((s, e) => s + e.accountMinor, 0));
+                  const res = await aiExplainReconcile({
+                    currency: cur,
+                    difference: Number(fromMinor(diffMinor, cur).toString()),
+                    unmatched_stmt: [
+                      ...report.missing.slice(0, 12).map((m) => `${m.date} ${m.text} ${money(m.amountMinor)}`),
+                      ...report.variances.slice(0, 8).map((v) => `${v.stmt.date} ${v.stmt.text} 差額 ${money(v.diffMinor)} (${REASON_LABEL[v.reason ?? 'other']})`),
+                    ],
+                    unmatched_ledger: report.extra.slice(0, 15).map((e) => `${e.date} ${e.text} ${money(e.accountMinor)}`),
+                    pending_inbox: cachedInbox.slice(0, 15).map((e) => `${e.item.merchant || e.drafts[0]?.note || e.item.text.slice(0, 24)} ${e.drafts[0]?.amount ?? ''}`),
+                    hints: [
+                      totalGap !== null && totalGap !== 0 ? `明細加總與帳單合計差 ${money(Math.abs(totalGap))}` : '',
+                      report.variances.length ? `${report.variances.length} 筆金額有差` : '',
+                    ].filter(Boolean),
+                  });
+                  setAiExplain(res.value);
+                } catch (e) {
+                  useUI.getState().showSnack({ text: (e as Error).message || '差額分析暫時無法使用' });
+                } finally {
+                  setAiBusy(false);
+                }
+              }}
+            >
+              {aiBusy ? '分析差額原因中…' : '請 Cilo 分析差額原因（0 點）'}
+            </button>
+          )}
+        </div>
+      )}
 
       {needVerify && (missingSel.length > 0 || varSel.length > 0) && (
         <div className="row" style={{ gap: 8, marginTop: 8 }}>

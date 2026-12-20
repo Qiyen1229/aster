@@ -21,7 +21,15 @@ const MAX_CHARS = 20_000;
 
 export const AI_FEATURE_LABEL: Record<string, string> = {
   '/ai/parse-entry': '一句話記帳（規則看不懂時）', '/ai/ask': '問 Cilo', '/ai/ask/stream': '問 Cilo', '/ai/chat': '閒聊（不扣額度）', '/ai/chat/stream': '閒聊（不扣額度）', '/ai/agent-plan/stream': '操作助手（整理帳本）', '/ai/budget-plan': '下月預算建議', '/ai/insights': '白話解讀', '/ai/categorize': '智慧分類（不計額度）',
-  '/ai/receipt': '拍照記帳', '/ai/search-plan': '用 Cilo 找', '/ai/explain': '專案／帳戶解說',
+  '/ai/simplify-titles': '標題精簡（不計額度）', '/ai/price-check': '市價檢查（不計額度）',
+  '/ai/receipt': '拍照記帳', '/ai/statement': '帳單截圖對帳', '/ai/transcribe': '語音轉文字',
+  '/ai/search-plan': '用 Cilo 找', '/ai/explain': '專案／帳戶解說',
+  '/ai/map-columns': 'CSV 欄位猜測（不計額度）',
+  '/ai/normalize-merchants': '商家別名整併（不計額度）',
+  '/ai/invoice-classify': '發票品項分類與摘要（不計額度）',
+  '/ai/suggest-rules': '修正紀錄提煉規則（不計額度）',
+  '/ai/inbox-opinion': '收件匣統一第一意見（不計額度）',
+  '/ai/reconcile-explain': '對帳差額歸因（不計額度）',
 };
 
 /** 把 data:image/... 換成「[照片約 NKB]」，其餘原樣 */

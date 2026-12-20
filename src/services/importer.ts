@@ -429,6 +429,69 @@ export async function enrichRows(rows: ParsedRow[]): Promise<ParsedRow[]> {
   return out;
 }
 
+/** 背景批次以 Cilo（免費）補齊未分類列與精簡冗長銀行摘要；不改動金額、日期與重複標記 */
+export async function enrichRowsWithAi(rows: ParsedRow[]): Promise<{ rows: ParsedRow[]; changed: number }> {
+  const ai = await import('./ai').catch(() => null);
+  if (!ai?.aiEnabledLocally?.()) return { rows, changed: 0 };
+  const cats = (await db.categories.toArray()).filter((c) => !c.archived && !c.deletedAt && !c.system && c.name !== '其他');
+  const next = rows.map((r) => ({ ...r }));
+  let changed = 0;
+
+  const { needsAiTitleSimplify } = await import('@/domain/titleSimplify');
+  const tasks: Promise<void>[] = [];
+
+  for (const kind of ['expense', 'income'] as const) {
+    const targets = next
+      .map((r, idx) => ({ r, idx }))
+      .filter(({ r }) => !r.error && r.kind === kind && !r.main && (!r.autoCategoryId || r.autoCategoryId === 'exp-other_exp' || r.autoCategoryId === 'inc-other_inc') && (r.merchant || r.note).trim().length >= 2)
+      .slice(0, 40);
+    const kindCats = cats.filter((c) => c.kind === kind);
+    if (!targets.length || !kindCats.length) continue;
+    tasks.push((async () => {
+      const map = await ai.aiCategorizeNotes(
+        targets.map(({ r }) => [r.merchant, r.note].filter(Boolean).join(' ').trim()),
+        kindCats.map((c) => c.name),
+        kind,
+      );
+      for (const [k, catName] of map) {
+        const hit = kindCats.find((c) => c.name === catName);
+        const t = targets[k];
+        if (hit && t && next[t.idx].autoCategoryId !== hit.id) {
+          next[t.idx].autoCategoryId = hit.id;
+          changed += 1;
+        }
+      }
+    })().catch(() => undefined));
+  }
+
+  const titleTargets = next
+    .map((r, idx) => ({ r, idx }))
+    .filter(({ r }) => !r.error && (r.kind === 'expense' || r.kind === 'income') && r.note && needsAiTitleSimplify(r.note))
+    .slice(0, 30);
+  if (titleTargets.length) {
+    tasks.push((async () => {
+      const catById = new Map(cats.map((c) => [c.id, c.name]));
+      const map = await ai.aiSimplifyTitles(
+        titleTargets.map(({ r }) => ({
+          note: r.note,
+          category: r.autoCategoryId ? catById.get(r.autoCategoryId) : undefined,
+          kind: r.kind === 'income' ? 'income' : 'expense',
+        })),
+      );
+      for (const [k, clean] of map) {
+        const t = titleTargets[k];
+        if (t && clean && next[t.idx].note !== clean) {
+          next[t.idx].note = clean;
+          changed += 1;
+        }
+      }
+    })().catch(() => undefined));
+  }
+
+  await Promise.all(tasks);
+  return { rows: next, changed };
+}
+
 function shiftDate(d: string, n: number): string {
   const x = new Date(`${d}T00:00:00Z`);
   x.setUTCDate(x.getUTCDate() + n);

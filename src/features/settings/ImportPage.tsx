@@ -1,11 +1,11 @@
 /**
  * CSV 匯入精靈：① 選檔 ② 欄位對應（自動辨識 Moze、套用已存的銀行格式）③ 預覽與檢查（疑似重複、自動分類）④ 匯入
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { parseCSV } from '@/services/csv';
 import {
-  autoMap, enrichRows, FIELD_LABELS, headerSignature, parseRows, planImport, runImport, type FieldKey, type ImportPlan, type Mapping, type ParsedRow,
+  autoMap, enrichRows, enrichRowsWithAi, FIELD_LABELS, headerSignature, parseRows, planImport, runImport, type FieldKey, type ImportPlan, type Mapping, type ParsedRow,
 } from '@/services/importer';
 import { uid } from '@/db/schema';
 import { categoryLabel, useAccounts, useCategories } from '@/app/hooks';
@@ -16,7 +16,7 @@ import { askInput, useUI } from '@/stores/ui';
 import { Icon } from '@/ui/Icon';
 import { NewMark } from '@/ui/NewMark';
 import { Intro } from '@/ui/Hint';
-import { aiEnabledLocally, aiStatement, quotaLabel, type StatementEntry } from '@/services/ai';
+import { aiEnabledLocally, aiMapColumns, aiStatement, quotaLabel, type StatementEntry } from '@/services/ai';
 import { ReconcilePanel } from './ReconcilePanel';
 
 function inferPositiveIsExpense(rows: string[][], amountCol: number): boolean {
@@ -59,6 +59,7 @@ export default function ImportPage() {
   const [hasSavedProfile, setHasSavedProfile] = useState(false);
   const [includedDupLines, setIncludedDupLines] = useState<Set<number>>(() => new Set());
   const [enriched, setEnriched] = useState<ParsedRow[]>([]);
+  const previewRevRef = useRef(0);
   const [profileName, setProfileName] = useState('');
   /** 對帳模式：不匯入，只拿帳單跟帳本核對（CSV 或帳單截圖） */
   const [mode, setMode] = useState<'import' | 'reconcile'>(reconOnly ? 'reconcile' : 'import');
@@ -114,6 +115,27 @@ export default function ImportPage() {
       setMapping(m.mapping);
       setHasSavedProfile(false);
       setProfileName('');
+      const hasAmt = m.mapping.amount !== undefined || m.mapping.debit !== undefined || m.mapping.credit !== undefined;
+      if ((m.mapping.date === undefined || !hasAmt) && aiEnabledLocally()) {
+        const sig = headerSignature(r[0]);
+        void aiMapColumns(r[0], r.slice(1, 4)).then((aiMap) => {
+          const validKeys = Object.keys(FIELD_LABELS) as FieldKey[];
+          let filled = 0;
+          setMapping((prev) => {
+            if (headerSignature(r[0]) !== sig) return prev;
+            const next = { ...prev };
+            for (const k of validKeys) {
+              const col = aiMap[k];
+              if (next[k] === undefined && typeof col === 'number' && col >= 0 && col < r[0].length) {
+                next[k] = col;
+                filled += 1;
+              }
+            }
+            return filled ? next : prev;
+          });
+          if (filled > 0) useUI.getState().showSnack({ text: 'Cilo 已協助猜測缺少的欄位，請確認後繼續' });
+        }).catch(() => undefined);
+      }
     }
     setIncludedDupLines(new Set());
     setIsMoze(m.isMoze);
@@ -135,8 +157,18 @@ export default function ImportPage() {
       const parsedRows = parseRows(body, mapping, { currency: base, account: defAccount }, { positiveIsExpense: nextPos });
       if (mode === 'reconcile') { setRecon({ csv: parsedRows }); setStep(2); return; }
       setIncludedDupLines(new Set());
-      setEnriched(await enrichRows(parsedRows));
+      const localEnriched = await enrichRows(parsedRows);
+      setEnriched(localEnriched);
       setStep(2);
+      const rev = ++previewRevRef.current;
+      if (aiEnabledLocally()) {
+        void enrichRowsWithAi(localEnriched).then(({ rows: aiRows, changed }) => {
+          if (changed > 0 && previewRevRef.current === rev) {
+            setEnriched(aiRows);
+            useUI.getState().showSnack({ text: `Cilo 已協助補齊／精簡 ${changed} 筆匯入內容` });
+          }
+        }).catch(() => undefined);
+      }
     } finally { setBusy(false); }
   };
 

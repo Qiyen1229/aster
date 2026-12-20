@@ -25,8 +25,8 @@ from app.core.request_info import ClientInfo
 from app.model import AiUsage, AppSetting, User
 from app.schema.ai import (
     AgentPlanRequest, AgentPlanResult, StatementEntry, StatementRequest, StatementResult, AiAdminOut, AiAdminUpdate, AiConsole, AiProviderInfo, AiStatus, AskRequest, AskResult, AsrStatus, AsrTestResult, ChatRequest, BudgetPlanRequest, BudgetPlanResult, CategorizeItem,
-    CategorizeRequest, CategorizeResult, ConsoleProvider, DayCount, InsightsRequest, InsightsResult, ParsedEntry, ParseEntryRequest,
-    ParseEntryResult, PriceCheckRequest, PriceCheckResult, ReceiptRequest, RecentCall, SearchPlanRequest, SearchPlanResult, SimplifyTitleItem, SimplifyTitlesRequest, SimplifyTitlesResult, ExplainRequest, TestResult, TranscribeRequest, TranscribeResult, UsageTotals, UserUsage,
+    CategorizeRequest, CategorizeResult, ConsoleProvider, DayCount, InboxOpinionItem, InboxOpinionRequest, InboxOpinionResult, InsightsRequest, InsightsResult, InvoiceClassifyRequest, InvoiceClassifyResult, InvoiceSplitSuggestion, MapColumnsRequest, MapColumnsResult, NormalizeMerchantItem, NormalizeMerchantsRequest, NormalizeMerchantsResult, ParsedEntry, ParseEntryRequest,
+    ParseEntryResult, PriceCheckRequest, PriceCheckResult, ReceiptRequest, RecentCall, ReconcileCause, ReconcileExplainRequest, ReconcileExplainResult, SearchPlanRequest, SearchPlanResult, SimplifyTitleItem, SimplifyTitlesRequest, SimplifyTitlesResult, SuggestedRuleItem, SuggestRulesRequest, SuggestRulesResult, ExplainRequest, TestResult, TranscribeRequest, TranscribeResult, UsageTotals, UserUsage,
 )
 from app.service import ai_providers, ai_quota, ai_tasks
 from app.service.audit_service import AuditService
@@ -356,6 +356,71 @@ class AiService:
         msg = ai_tasks.dumps(payload)
         r = ai_tasks.run_task(self.db, user, "simplify_titles", ai_tasks.SIMPLIFY_TITLES, msg, lambda d: ai_tasks.v_simplify_titles(d, n), fail_message="AI 沒能精簡這批標題", free=True)
         return SimplifyTitlesResult(items=[SimplifyTitleItem(**i) for i in r["items"]], quota=self._quota(user))  # type: ignore[index]
+
+    def map_columns(self, user: User, body: MapColumnsRequest) -> MapColumnsResult:
+        msg = ai_tasks.dumps({"表頭": body.headers, "樣本": body.samples})
+        r = ai_tasks.run_task(self.db, user, "map_columns", ai_tasks.MAP_COLUMNS, msg, lambda d: ai_tasks.v_map_columns(d, len(body.headers)), fail_message="AI 無法判斷欄位對應", free=True)
+        return MapColumnsResult(mapping=r["mapping"], quota=self._quota(user))  # type: ignore[index]
+
+    def normalize_merchants(self, user: User, body: NormalizeMerchantsRequest) -> NormalizeMerchantsResult:
+        names = [x.strip() for x in body.names if x.strip()]
+        msg = ai_tasks.dumps({"商家名稱清單": names})
+        r = ai_tasks.run_task(self.db, user, "normalize_merchants", ai_tasks.NORMALIZE_MERCHANTS, msg, lambda d: ai_tasks.v_normalize_merchants(d, names), fail_message="AI 無法整併商家名稱", free=True)
+        return NormalizeMerchantsResult(items=[NormalizeMerchantItem(**i) for i in r["items"]], quota=self._quota(user))  # type: ignore[index]
+
+    def invoice_classify(self, user: User, body: InvoiceClassifyRequest) -> InvoiceClassifyResult:
+        cats = _clean_names(body.categories)
+        msg = ai_tasks.dumps({
+            "店家": body.store,
+            "total": body.total,
+            "幣別": body.currency.upper(),
+            "品項": [{"名稱": it.name, "金額": it.amount} for it in body.items],
+            "可選分類": cats,
+        })
+        r = ai_tasks.run_task(self.db, user, "invoice_classify", ai_tasks.INVOICE_CLASSIFY, msg, lambda d: ai_tasks.v_invoice_classify(d, cats, body.total), fail_message="AI 無法分類發票品項", free=True)
+        return InvoiceClassifyResult(summary=r["summary"], category=r["category"], splits=[InvoiceSplitSuggestion(**s) for s in r["splits"]], quota=self._quota(user))  # type: ignore[index]
+
+    def suggest_rules(self, user: User, body: SuggestRulesRequest) -> SuggestRulesResult:
+        cats = _clean_names(body.categories)
+        msg = ai_tasks.dumps({
+            "修正紀錄": [
+                {"摘要": c.text, "類型": "支出" if c.kind == "expense" else "收入", "原分類": c.before_category, "改成分類": c.after_category}
+                for c in body.corrections
+            ],
+            "可選分類": cats,
+        })
+        r = ai_tasks.run_task(self.db, user, "suggest_rules", ai_tasks.SUGGEST_RULES, msg, lambda d: ai_tasks.v_suggest_rules(d, cats), fail_message="AI 無法提煉建議規則", free=True)
+        return SuggestRulesResult(items=[SuggestedRuleItem(**i) for i in r["items"]], quota=self._quota(user))  # type: ignore[index]
+
+    def inbox_opinion(self, user: User, body: InboxOpinionRequest) -> InboxOpinionResult:
+        allowed = {it.index for it in body.items}
+        msg = ai_tasks.dumps({
+            "通知清單": [
+                {
+                    "index": it.index,
+                    "商家": it.merchant,
+                    "內容": it.text,
+                    "規則提示": it.rule_reason,
+                    **({"規則金額": it.rule_amount} if it.rule_amount is not None else {}),
+                    **({"規則類型": it.rule_kind} if it.rule_kind else {}),
+                }
+                for it in body.items
+            ]
+        })
+        r = ai_tasks.run_task(self.db, user, "inbox_opinion", ai_tasks.INBOX_OPINION, msg, lambda d: ai_tasks.v_inbox_opinion(d, allowed), fail_message="AI 無法產生判斷意見", free=True)
+        return InboxOpinionResult(items=[InboxOpinionItem(**i) for i in r["items"]], quota=self._quota(user))  # type: ignore[index]
+
+    def reconcile_explain(self, user: User, body: ReconcileExplainRequest) -> ReconcileExplainResult:
+        msg = ai_tasks.dumps({
+            "幣別": body.currency.upper(),
+            "差額": body.difference,
+            "帳單有但帳本缺": body.unmatched_stmt,
+            "帳本有但帳單無": body.unmatched_ledger,
+            "待確認收件匣": body.pending_inbox,
+            "本機線索": body.hints,
+        })
+        r = ai_tasks.run_task(self.db, user, "reconcile_explain", ai_tasks.RECONCILE_EXPLAIN, msg, ai_tasks.v_reconcile_explain, fail_message="AI 無法分析對帳差額", free=True)
+        return ReconcileExplainResult(summary=r["summary"], causes=[ReconcileCause(**c) for c in r["causes"]], quota=self._quota(user))  # type: ignore[index]
 
     def search_plan(self, user: User, body: SearchPlanRequest) -> SearchPlanResult:
         cats, accs, tags = _clean_names(body.categories), _clean_names(body.accounts), _clean_names(body.tags)

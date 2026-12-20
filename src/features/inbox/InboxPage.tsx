@@ -349,22 +349,40 @@ export default function InboxPage() {
           if (!itemPatches) return entry;
           const userEdits = editsRef.current.get(entry.item.id)?.patches;
           const drafts = [...entry.drafts];
+          const initList = initialDraftsRef.current.get(entry.item.id);
+          let review = entry.review;
+          let unifiedOpinion = entry.unifiedOpinion;
           let entryTouched = false;
           for (const p of itemPatches) {
+            if (p.unifiedOpinion && p.unifiedOpinion !== unifiedOpinion) {
+              unifiedOpinion = p.unifiedOpinion;
+              entryTouched = true;
+            }
+            if (p.review && p.review !== review) {
+              review = p.review;
+              entryTouched = true;
+            }
             const cur = drafts[p.draftIdx];
             if (!cur) continue;
             const userCatEdited = Boolean(userEdits?.get(p.draftIdx)?.categoryId);
             const nextCat = p.categoryId && !userCatEdited ? p.categoryId : cur.categoryId;
             const nextCatSrc = p.categoryId && !userCatEdited ? (p.categorySource ?? 'memory') : cur.categorySource;
             const nextNote = p.note ?? cur.note;
-            const nextPending = p.aiPending ? { ...cur.aiPending, ...p.aiPending } : cur.aiPending;
+            let nextPending = p.aiPending ? { ...cur.aiPending, ...p.aiPending } : (cur.aiPending ? { ...cur.aiPending } : undefined);
+            if (nextPending && p.clearAiCategoryPending) nextPending.needCategory = false;
+            if (nextPending && p.clearAiTitlePending) nextPending.needTitle = false;
+            if (nextPending && !nextPending.needCategory && !nextPending.needTitle) nextPending = undefined;
+            if (p.categoryId && !userCatEdited && initList?.[p.draftIdx]) {
+              // 同步基準值，避免背景 AI 補分類後使用者未修改就被誤記為 edit_field
+              initList[p.draftIdx] = { ...initList[p.draftIdx], categoryId: nextCat };
+            }
             if (nextCat !== cur.categoryId || nextNote !== cur.note || nextPending !== cur.aiPending) {
               drafts[p.draftIdx] = { ...cur, categoryId: nextCat, categorySource: nextCatSrc, note: nextNote, aiPending: nextPending };
               entryTouched = true;
             }
           }
           if (entryTouched) touched = true;
-          return entryTouched ? { ...entry, drafts } : entry;
+          return entryTouched ? { ...entry, drafts, review, unifiedOpinion } : entry;
         });
         return touched ? next : prev;
       });

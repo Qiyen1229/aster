@@ -70,6 +70,10 @@ export interface InboxAiPatch {
   categorySource?: ResolvedDraft['categorySource'];
   note?: string;
   aiPending?: ResolvedDraft['aiPending'];
+  clearAiCategoryPending?: boolean;
+  clearAiTitlePending?: boolean;
+  review?: string;
+  unifiedOpinion?: InboxEntry['unifiedOpinion'];
 }
 
 function isAttentionSnapshotEntry(e: InboxEntry): boolean {
@@ -541,8 +545,13 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string, o
   const unresolved = out
     .map((d, idx) => ({ d, idx }))
     .filter(({ d }) => d.kind !== 'transfer' && d.categorySource === 'default' && (d.categoryId === 'exp-other_exp' || d.categoryId === 'inc-other_inc') && d.note.trim().length >= 2);
-  if (!opts?.deferAi && unresolved.length && useSettings.getState().inbox.aiAutoParse) {
-    const aiMod = await import('./ai');
+  if (unresolved.length && useSettings.getState().inbox.aiAutoParse) {
+    if (opts?.deferAi) {
+      for (const { idx } of unresolved) {
+        out[idx] = { ...out[idx], aiPending: { ...out[idx].aiPending, needCategory: true, eventHour } };
+      }
+    } else {
+      const aiMod = await import('./ai');
     if (aiMod.aiEnabledLocally?.() && (aiMod.aiCategorizeNotesWithStatus || aiMod.aiCategorizeNotes)) {
       for (const kind of ['expense', 'income'] as const) {
         const sub = unresolved.filter(({ d }) => (d.kind === 'income' ? 'income' : 'expense') === kind);
@@ -568,6 +577,7 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string, o
           }
         }
       }
+      }
     }
   }
   // 自動入帳標題精簡（保留原 item.merchant；若有使用者自訂改名規則則尊重規則）
@@ -586,8 +596,13 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string, o
       aiTitleTargets.push({ idx: i, note: out[i].note, category: catName, kind });
     }
   }
-  if (!opts?.deferAi && aiTitleTargets.length && useSettings.getState().inbox.aiAutoParse) {
-    const aiMod = await import('./ai');
+  if (aiTitleTargets.length && useSettings.getState().inbox.aiAutoParse) {
+    if (opts?.deferAi) {
+      for (const { idx } of aiTitleTargets) {
+        out[idx] = { ...out[idx], aiPending: { ...out[idx].aiPending, needTitle: true, eventHour } };
+      }
+    } else {
+      const aiMod = await import('./ai');
     if (aiMod.aiEnabledLocally?.() && (aiMod.aiSimplifyTitlesWithStatus || aiMod.aiSimplifyTitles)) {
       const res = aiMod.aiSimplifyTitlesWithStatus
         ? await aiMod.aiSimplifyTitlesWithStatus(
@@ -613,6 +628,7 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string, o
             };
           }
         }
+      }
       }
     }
   }
@@ -1234,9 +1250,13 @@ export async function enrichInboxEntriesWithAi(
   if (!aiMod?.aiEnabledLocally?.()) return false;
   const catTargets: Array<{ entry: InboxEntry; draftIdx: number; note: string; kind: 'expense' | 'income'; hour: number; mealBand: string }> = [];
   const titleTargets: Array<{ entry: InboxEntry; draftIdx: number; note: string; category?: string; kind: 'expense' | 'income'; hour: number }> = [];
+  const opinionTargets: Array<{ entry: InboxEntry; index: number }> = [];
   const catNameById = new Map(ctx.categories.map((c) => [c.id, c.name]));
 
   for (const entry of entries) {
+    if ((entry.review || entry.ambiguous || !entry.drafts.length) && opinionTargets.length < 20) {
+      opinionTargets.push({ entry, index: opinionTargets.length });
+    }
     const evMs = itemEventMs(entry.item);
     const hour = evMs !== undefined ? new Date(evMs).getHours() : new Date().getHours();
     const mealBand = hour >= 5 && hour < 11 ? 'b' : hour >= 11 && hour < 16 ? 'l' : 'd';
@@ -1256,7 +1276,7 @@ export async function enrichInboxEntriesWithAi(
       }
     }
   }
-  if (!catTargets.length && !titleTargets.length) return false;
+  if (!catTargets.length && !titleTargets.length && !opinionTargets.length) return false;
 
   const patchMap = new Map<string, InboxAiPatch>();
   const getPatch = (entry: InboxEntry, draftIdx: number): InboxAiPatch => {
@@ -1292,10 +1312,13 @@ export async function enrichInboxEntriesWithAi(
           const hit = candidates.find((c) => c.name === catName);
           if (!target || !hit) continue;
           const d = target.entry.drafts[target.draftIdx];
-          target.entry.drafts[target.draftIdx] = { ...d, categoryId: hit.id, categorySource: 'memory' };
+          const nextPending = d.aiPending ? { ...d.aiPending, needCategory: false } : undefined;
+          const cleanedPending = nextPending && (nextPending.needCategory || nextPending.needTitle) ? nextPending : undefined;
+          target.entry.drafts[target.draftIdx] = { ...d, categoryId: hit.id, categorySource: 'memory', aiPending: cleanedPending };
           const patch = getPatch(target.entry, target.draftIdx);
           patch.categoryId = hit.id;
           patch.categorySource = 'memory';
+          patch.clearAiCategoryPending = true;
           changed = true;
         }
         if (res.degraded) {
@@ -1322,8 +1345,12 @@ export async function enrichInboxEntriesWithAi(
         if (!target || !nextTitle) continue;
         const d = target.entry.drafts[target.draftIdx];
         if (d.note === nextTitle) continue;
-        target.entry.drafts[target.draftIdx] = { ...d, note: nextTitle };
-        getPatch(target.entry, target.draftIdx).note = nextTitle;
+        const nextPending = d.aiPending ? { ...d.aiPending, needTitle: false } : undefined;
+        const cleanedPending = nextPending && (nextPending.needCategory || nextPending.needTitle) ? nextPending : undefined;
+        target.entry.drafts[target.draftIdx] = { ...d, note: nextTitle, aiPending: cleanedPending };
+        const patch = getPatch(target.entry, target.draftIdx);
+        patch.note = nextTitle;
+        patch.clearAiTitlePending = true;
         changed = true;
       }
       if (res.degraded) {
@@ -1334,6 +1361,34 @@ export async function enrichInboxEntriesWithAi(
           const nextPending = { ...d.aiPending, needTitle: true, eventHour: target.hour };
           target.entry.drafts[target.draftIdx] = { ...d, aiPending: nextPending };
           getPatch(target.entry, target.draftIdx).aiPending = nextPending;
+        }
+      }
+    })().catch(() => undefined));
+  }
+
+  if (opinionTargets.length && opts?.emit && 'aiInboxOpinions' in aiMod && typeof aiMod.aiInboxOpinions === 'function') {
+    tasks.push((async () => {
+      const opinionMap = await aiMod.aiInboxOpinions(
+        opinionTargets.map(({ entry, index }) => ({
+          index,
+          text: entry.item.text || '',
+          merchant: entry.item.merchant || '',
+          rule_reason: entry.review || (entry.ambiguous ? '金額或折抵不明確' : '無法辨識金額'),
+          rule_amount: entry.drafts[0]?.amount,
+          rule_kind: entry.drafts[0]?.kind,
+        })),
+      );
+      for (const { entry, index } of opinionTargets) {
+        const op = opinionMap.get(index);
+        if (!op || !op.reason) continue;
+        // 安全底線：AI 只融合單一第一意見的文字說明，絕不解除硬性 review/ambiguous/dup 鎖
+        const unified = { verdict: op.verdict, reason: op.reason, confidence: op.confidence };
+        entry.unifiedOpinion = unified;
+        const patch = getPatch(entry, 0);
+        patch.unifiedOpinion = unified;
+        if (op.verdict !== 'book') {
+          entry.review = op.reason;
+          patch.review = op.reason;
         }
       }
     })().catch(() => undefined));
@@ -1356,17 +1411,25 @@ export async function enrichInboxEntriesWithAi(
           const itemPatches = byItem.get(entry.item.id);
           if (!itemPatches) return entry;
           const drafts = [...entry.drafts];
+          let review = entry.review;
+          let unifiedOpinion = entry.unifiedOpinion;
           for (const p of itemPatches) {
+            if (p.unifiedOpinion) unifiedOpinion = p.unifiedOpinion;
+            if (p.review) review = p.review;
             const cur = drafts[p.draftIdx];
             if (!cur) continue;
+            let nextPending = p.aiPending ? { ...cur.aiPending, ...p.aiPending } : (cur.aiPending ? { ...cur.aiPending } : undefined);
+            if (nextPending && p.clearAiCategoryPending) nextPending.needCategory = false;
+            if (nextPending && p.clearAiTitlePending) nextPending.needTitle = false;
+            if (nextPending && !nextPending.needCategory && !nextPending.needTitle) nextPending = undefined;
             drafts[p.draftIdx] = {
               ...cur,
               ...(p.categoryId ? { categoryId: p.categoryId, categorySource: p.categorySource ?? 'memory' } : {}),
               ...(p.note ? { note: p.note } : {}),
-              ...(p.aiPending ? { aiPending: { ...cur.aiPending, ...p.aiPending } } : {}),
+              aiPending: nextPending,
             };
           }
-          return { ...entry, drafts };
+          return { ...entry, drafts, review, unifiedOpinion };
         });
       }).catch(() => undefined);
     }

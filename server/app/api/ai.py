@@ -10,9 +10,9 @@ from app.core.rate_limit import RateLimiter
 from app.model import User
 from app.schema.ai import (
     AgentPlanRequest, AgentPlanResult, StatementRequest, StatementResult,
-    AiStatus, AskRequest, AskResult, ChatRequest, BudgetPlanRequest, BudgetPlanResult, CategorizeRequest, CategorizeResult, ExplainRequest, InsightsRequest,
-    InsightsResult, ParseEntryRequest, ParseEntryResult, PriceCheckRequest, PriceCheckResult, ReceiptRequest, SearchPlanRequest, SearchPlanResult,
-    SimplifyTitlesRequest, SimplifyTitlesResult, TranscribeRequest, TranscribeResult,
+    AiStatus, AskRequest, AskResult, ChatRequest, BudgetPlanRequest, BudgetPlanResult, CategorizeRequest, CategorizeResult, ExplainRequest, InboxOpinionRequest, InboxOpinionResult, InsightsRequest,
+    InsightsResult, InvoiceClassifyRequest, InvoiceClassifyResult, MapColumnsRequest, MapColumnsResult, NormalizeMerchantsRequest, NormalizeMerchantsResult, ParseEntryRequest, ParseEntryResult, PriceCheckRequest, PriceCheckResult, ReceiptRequest, ReconcileExplainRequest, ReconcileExplainResult, SearchPlanRequest, SearchPlanResult,
+    SimplifyTitlesRequest, SimplifyTitlesResult, SuggestRulesRequest, SuggestRulesResult, TranscribeRequest, TranscribeResult,
 )
 from app.service.ai_service import AiService
 
@@ -131,3 +131,39 @@ def price_check(body: PriceCheckRequest, user: User = Depends(get_current_user),
 def transcribe(body: TranscribeRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> TranscribeResult:
     rate_limit(ai_limiter, str(user.id))
     return AiService(db).transcribe(user, body)
+
+
+@router.post("/map-columns", response_model=MapColumnsResult, summary="CSV 匯入：猜測未知表頭欄位對應（不計額度）")
+def map_columns(body: MapColumnsRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> MapColumnsResult:
+    rate_limit(price_limiter, str(user.id))
+    return AiService(db).map_columns(user, body)
+
+
+@router.post("/normalize-merchants", response_model=NormalizeMerchantsResult, summary="商家別名正規化建議（不計額度）")
+def normalize_merchants(body: NormalizeMerchantsRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> NormalizeMerchantsResult:
+    rate_limit(ai_limiter, str(user.id))
+    return AiService(db).normalize_merchants(user, body)
+
+
+@router.post("/invoice-classify", response_model=InvoiceClassifyResult, summary="電子發票品項分類、摘要與拆帳建議（不計額度）")
+def invoice_classify(body: InvoiceClassifyRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> InvoiceClassifyResult:
+    rate_limit(price_limiter, str(user.id))
+    return AiService(db).invoice_classify(user, body)
+
+
+@router.post("/suggest-rules", response_model=SuggestRulesResult, summary="從修正紀錄提煉觀察期規則建議（不計額度）")
+def suggest_rules(body: SuggestRulesRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> SuggestRulesResult:
+    rate_limit(ai_limiter, str(user.id))
+    return AiService(db).suggest_rules(user, body)
+
+
+@router.post("/inbox-opinion", response_model=InboxOpinionResult, summary="收件匣規則＋AI 聯手單一第一意見（不計額度）")
+def inbox_opinion(body: InboxOpinionRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> InboxOpinionResult:
+    rate_limit(price_limiter, str(user.id))
+    return AiService(db).inbox_opinion(user, body)
+
+
+@router.post("/reconcile-explain", response_model=ReconcileExplainResult, summary="對帳差額白話歸因（不計額度）")
+def reconcile_explain(body: ReconcileExplainRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> ReconcileExplainResult:
+    rate_limit(ai_limiter, str(user.id))
+    return AiService(db).reconcile_explain(user, body)

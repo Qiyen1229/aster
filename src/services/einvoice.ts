@@ -200,11 +200,15 @@ export interface InvoiceImportResult {
  * - 分類：自動分類規則與商家記憶，找不到則記「其他支出」
  */
 export async function importInvoices(list: Invoice[], opts: { defaultAccountId: string; source?: 'carrier' | 'manual' }): Promise<InvoiceImportResult> {
-  const [{ db }, { addTransaction, resolveAmounts, restoreTransactions }, { suggestAccount, suggestCategory }, { toMinor, convertMinor }, { getRate }, { getSetting }, { shopSimilar }] = await Promise.all([
-    import('@/db/schema'), import('@/db/repo/ledger'), import('./autocat'), import('@/domain/money'), import('./fx'), import('@/db/repo/settings'), import('@/domain/dedupe'),
+  const [{ db }, { addTransaction, resolveAmounts, restoreTransactions }, { suggestAccount, suggestCategory }, { toMinor, convertMinor }, { getRate }, { getSetting }, { shopSimilar }, aiMod] = await Promise.all([
+    import('@/db/schema'), import('@/db/repo/ledger'), import('./autocat'), import('@/domain/money'), import('./fx'), import('@/db/repo/settings'), import('@/domain/dedupe'), import('./ai').catch(() => null),
   ]);
   const base = (await getSetting('baseCurrency')) || 'TWD';
   const accounts = new Map((await db.accounts.toArray()).filter((a) => !a.archived && !a.deletedAt).map((a) => [a.id, a]));
+  const cats = (await db.categories.toArray()).filter((c) => !c.archived && !c.deletedAt && !c.system && c.kind === 'expense');
+  const expCatNames = cats.filter((c) => c.name !== '其他').map((c) => c.name);
+  const canAiClassify = Boolean(aiMod?.aiEnabledLocally?.() && typeof aiMod?.aiClassifyInvoice === 'function' && expCatNames.length);
+  let aiClassifyBudget = 8;
   const fallback = accounts.get(opts.defaultAccountId) ?? [...accounts.values()].find((a) => !a.isLiability) ?? [...accounts.values()][0];
   if (!fallback) throw new Error('請先新增帳戶');
   const res: InvoiceImportResult = { created: 0, matched: 0, skipped: 0, usedDefault: 0 };
@@ -227,7 +231,7 @@ export async function importInvoices(list: Invoice[], opts: { defaultAccountId: 
   for (const inv of [...list].sort((a, b) => a.date.localeCompare(b.date))) {
     const normNo = normInvoiceNo(inv.number);
     if (!normNo || isVoided(inv) || !(inv.amount > 0)) { res.skipped++; continue; }
-    const note = invoiceNote(inv) || inv.sellerName;
+    let note = invoiceNote(inv) || inv.sellerName;
     const text = [inv.sellerName, note].filter(Boolean).join(' ');
     const invTwdMinor = toMinor(inv.amount, 'TWD');
     let invBaseMinor: number | null = null;
@@ -241,6 +245,26 @@ export async function importInvoices(list: Invoice[], opts: { defaultAccountId: 
     const account = (suggestedAcc && accounts.get(suggestedAcc.accountId)) || fallback;
     const isDefaultAcc = account === fallback && !(suggestedAcc && accounts.has(suggestedAcc.accountId));
     const sug = await suggestCategory(text, 'expense');
+    let categoryId = sug?.categoryId || 'exp-other_exp';
+    let categorySource: import('@/db/repo/ledger').TxInput['categorySource'] = sug?.source ?? 'default';
+    if (canAiClassify && aiClassifyBudget > 0 && inv.items.length > 0 && categoryId === 'exp-other_exp' && aiMod?.aiClassifyInvoice) {
+      aiClassifyBudget -= 1;
+      const aiRes = await aiMod.aiClassifyInvoice({
+        store: inv.sellerName || '',
+        total: inv.amount,
+        currency: 'TWD',
+        items: inv.items.map((it) => ({ name: it.name, amount: Math.max(0, (it.price ?? 0) * (it.qty || 1)) })),
+        categories: expCatNames,
+      }).catch(() => null);
+      if (aiRes) {
+        if (aiRes.summary) note = aiRes.summary;
+        const hitCat = aiRes.category ? cats.find((c) => c.name === aiRes.category) : undefined;
+        if (hitCat) {
+          categoryId = hitCat.id;
+          categorySource = 'memory';
+        }
+      }
+    }
     let fxRateDec: string | undefined;
     if (account.currency !== 'TWD') {
       const rate = await getRate('TWD', account.currency);
@@ -250,7 +274,7 @@ export async function importInvoices(list: Invoice[], opts: { defaultAccountId: 
       id: `inv-${normNo}`,
       type: 'expense',
       accountId: account.id,
-      categoryId: sug?.categoryId || 'exp-other_exp',
+      categoryId,
       amountMinor: invTwdMinor,
       currency: 'TWD',
       date: inv.date,
@@ -261,7 +285,7 @@ export async function importInvoices(list: Invoice[], opts: { defaultAccountId: 
       tagIds: sug?.tagIds ?? [],
       fxRateDec,
       accountSource: suggestedAcc?.source ?? 'default',
-      categorySource: sug?.source ?? 'default',
+      categorySource,
     };
     const amounts = await resolveAmounts(txInput);
     prepared.push({ inv, normNo, note, invTwdMinor, invBaseMinor, suggestedAcc, account, isDefaultAcc, txInput, amounts });

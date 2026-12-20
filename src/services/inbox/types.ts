@@ -88,6 +88,12 @@ export interface InboxEntry {
   driftWarning?: string;
   noticeVerdict?: NoticeVerdict;
   merchantAlias?: string;
+  /** 規則＋AI 聯手產生的單一第一意見（不覆寫硬性金額/重複安全閘門） */
+  unifiedOpinion?: {
+    verdict: 'book' | 'review' | 'skip_promo' | 'duplicate_hint';
+    reason: string;
+    confidence: 'high' | 'medium' | 'low';
+  };
 }
 
 export type NoticeVerdict = { trust: 'ok' } | { trust: 'review' | 'drop'; reason: string };

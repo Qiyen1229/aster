@@ -399,3 +399,124 @@ class PriceCheckResult(BaseModel):
     typical_min: float | None = None
     typical_max: float | None = None
     reason: str = ""
+
+
+class MapColumnsRequest(BaseModel):
+    headers: list[str] = Field(min_length=1, max_length=40)
+    samples: list[list[str]] = Field(default_factory=list, max_length=3)
+
+
+class MapColumnsResult(BaseModel):
+    mapping: dict[str, int]
+    quota: AiQuota
+
+
+class NormalizeMerchantsRequest(BaseModel):
+    names: list[str] = Field(min_length=1, max_length=60)
+
+
+class NormalizeMerchantItem(BaseModel):
+    raw: str
+    alias: str
+
+
+class NormalizeMerchantsResult(BaseModel):
+    items: list[NormalizeMerchantItem]
+    quota: AiQuota
+
+
+class InvoiceItemIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    amount: float = Field(ge=0, lt=1e10)
+
+
+class InvoiceClassifyRequest(BaseModel):
+    store: str = Field(default="", max_length=80)
+    total: float = Field(gt=0, lt=1e10)
+    currency: str = Field(default="TWD", min_length=3, max_length=3, pattern=r"^[A-Za-z]{3}$")
+    items: list[InvoiceItemIn] = Field(min_length=1, max_length=40)
+    categories: list[str] = Field(min_length=1, max_length=120)
+
+
+class InvoiceSplitSuggestion(BaseModel):
+    note: str
+    amount: float
+    category: str
+
+
+class InvoiceClassifyResult(BaseModel):
+    summary: str = ""
+    category: str | None = None
+    splits: list[InvoiceSplitSuggestion] = Field(default_factory=list)
+    quota: AiQuota
+
+
+class RuleCorrectionSample(BaseModel):
+    text: str = Field(min_length=1, max_length=100)
+    before_category: str = Field(default="", max_length=40)
+    after_category: str = Field(min_length=1, max_length=40)
+    kind: Literal["expense", "income"] = "expense"
+
+
+class SuggestRulesRequest(BaseModel):
+    corrections: list[RuleCorrectionSample] = Field(min_length=1, max_length=30)
+    categories: list[str] = Field(min_length=1, max_length=120)
+
+
+class SuggestedRuleItem(BaseModel):
+    keyword: str
+    exclude_keyword: str | None = None
+    category: str
+    kind: Literal["expense", "income"]
+    reason: str = ""
+
+
+class SuggestRulesResult(BaseModel):
+    items: list[SuggestedRuleItem]
+    quota: AiQuota
+
+
+class InboxOpinionIn(BaseModel):
+    index: int = Field(ge=0, lt=200)
+    text: str = Field(default="", max_length=240)
+    merchant: str = Field(default="", max_length=80)
+    rule_reason: str = Field(default="", max_length=120)
+    rule_amount: float | None = Field(default=None, gt=0, lt=1e10)
+    rule_kind: str = Field(default="", max_length=20)
+
+
+class InboxOpinionRequest(BaseModel):
+    items: list[InboxOpinionIn] = Field(min_length=1, max_length=20)
+
+
+class InboxOpinionItem(BaseModel):
+    index: int
+    verdict: Literal["book", "review", "skip_promo", "duplicate_hint"]
+    reason: str = ""
+    confidence: Literal["high", "medium", "low"] = "medium"
+
+
+class InboxOpinionResult(BaseModel):
+    items: list[InboxOpinionItem]
+    quota: AiQuota
+
+
+class ReconcileExplainRequest(BaseModel):
+    currency: str = Field(default="TWD", min_length=3, max_length=3, pattern=r"^[A-Za-z]{3}$")
+    difference: float
+    unmatched_stmt: list[str] = Field(default_factory=list, max_length=20)
+    unmatched_ledger: list[str] = Field(default_factory=list, max_length=20)
+    pending_inbox: list[str] = Field(default_factory=list, max_length=15)
+    hints: list[str] = Field(default_factory=list, max_length=10)
+
+
+class ReconcileCause(BaseModel):
+    title: str
+    detail: str
+    action: str = ""
+
+
+class ReconcileExplainResult(BaseModel):
+    summary: str = ""
+    causes: list[ReconcileCause] = Field(default_factory=list)
+    quota: AiQuota
