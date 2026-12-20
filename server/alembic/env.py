@@ -12,7 +12,7 @@ from app.model import Base
 config = context.config
 # 由應用程式啟動時呼叫（自動遷移）時不重設 logging，避免關閉應用程式既有的 logger
 if config.config_file_name and config.attributes.get("configure_logger", True):
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 config.set_main_option("sqlalchemy.url", get_settings().sqlalchemy_url)
 target_metadata = Base.metadata
 
