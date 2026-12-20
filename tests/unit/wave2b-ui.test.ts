@@ -238,7 +238,9 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
       });
     });
     await act(async () => { findButton(host, '入帳紀錄（1）')!.click(); });
-    expect(host.textContent).toContain('手動確認');
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain('手動確認');
+    });
     const details = host.querySelector('details.inbox-history-details');
     expect(details?.querySelector('summary')?.textContent).toBe('判斷細節');
     expect(details?.textContent).toContain('請確認付款帳戶');

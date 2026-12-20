@@ -9,7 +9,7 @@
  * - 暫存在伺服器上的內容沒有端對端加密（捷徑沒有你的加密密碼）；處理後立即刪除，7 天未處理自動清除
  */
 import { api } from './api';
-import { INBOX_PENDING_SNAPSHOT, useInboxCount, type InboxPendingSnapshot } from './inboxCount';
+import { INBOX_ENTRIES_CACHE, INBOX_PENDING_SNAPSHOT, useInboxCount, type InboxPendingSnapshot } from './inboxCount';
 import { extractDate, findAccounts, findAmounts, matchCategory, parseEntries, shortDate, toHalfWidth, type DraftEntry } from '@/domain/nlp';
 import { detectCurrency } from '@/domain/nlp-amount';
 import { findDuplicate, normalizeShopWithAliases, type DupCandidate, type FindDupOptions } from '@/domain/dedupe';
@@ -20,13 +20,13 @@ import { needsAiTitleSimplify, simplifyAutoTitle } from '@/domain/titleSimplify'
 import { addDays, toDateKey, todayKey } from '@/domain/period';
 import { detectTemplateDrift, isFutureScheduledIncome, isNonCompletedRefund, parseSourceTemplate, SOURCE_TEMPLATES, TEMPLATE_VERSION, type ParsedSourceTx, type SourceId, type TemplateParseRecord } from '@/domain/sourceTemplates';
 import { db } from '@/db/schema';
-import type { AutoDecisionCandidate, ConfidenceLevel, FeedbackField, InboxDisposition, RuleField, Transaction } from '@/db/types';
+import type { AutoDecision, AutoDecisionCandidate, ConfidenceLevel, FeedbackField, InboxDisposition, RuleField, Transaction } from '@/db/types';
 import type { InboxSettings } from '@/db/repo/settings';
 import { useSettings } from '@/stores/settings';
 import { notifyUser } from './notify';
 import { AUTH_ENABLED, useAuth } from '@/stores/auth';
 import { evaluateDraftContext, learnImplicitMapping } from './autocat';
-import { completeInboxDecision, inboxLedgerRefs, recordDecision, recordFeedback, recordRuleExposure } from './decisionLog';
+import { completeInboxDecision, inboxLedgerRefs, pruneDecisions, recordDecision, recordFeedback, recordRuleExposure } from './decisionLog';
 import { getRate } from './fx';
 import { addTransaction, resolveAmounts } from '@/db/repo/ledger';
 import { settleDebt } from '@/db/repo/plan';
@@ -61,6 +61,26 @@ export { useInboxCount };
 
 const SYNC_AT_KEY = 'inbox.lastSyncAt';
 const SYNC_ERR_KEY = 'inbox.lastError';
+let entriesCacheEpoch = 0;
+
+export interface InboxAiPatch {
+  itemId: number;
+  draftIdx: number;
+  categoryId?: string;
+  categorySource?: ResolvedDraft['categorySource'];
+  note?: string;
+  aiPending?: ResolvedDraft['aiPending'];
+}
+
+function isAttentionSnapshotEntry(e: InboxEntry): boolean {
+  return Boolean(e.review || e.ambiguous || e.dup || !e.drafts.length || e.matchedDebts?.length || e.matchedRefunds?.length);
+}
+
+/** 讀取本機快取的收件匣清單（供 SWR 秒開顯示；僅存於本機 db.meta，不同步） */
+export async function readCachedInboxEntries(): Promise<InboxEntry[] | null> {
+  const row = await db.meta.get(INBOX_ENTRIES_CACHE).catch(() => undefined);
+  return Array.isArray(row?.value) ? (row.value as InboxEntry[]) : null;
+}
 
 export async function getInboxSyncState(): Promise<{ lastSyncAt: number | null; lastError: string | null; expiredCount: number | null }> {
   const [at, err, snapshot] = await Promise.all([
@@ -88,7 +108,16 @@ export async function fetchInbox(): Promise<InboxRaw[]> {
     if (database !== db) return [];
     useInboxCount.getState().set(list.length);
     const checkedAt = Date.now();
-    const snapshot: InboxPendingSnapshot = { ids: list.map((item) => item.id), expiredCount, checkedAt };
+    const snapshot: InboxPendingSnapshot = {
+      ids: list.map((item) => item.id),
+      expiredCount,
+      checkedAt,
+      ...(list.length === 0 ? { attentionCount: 0 } : {}),
+    };
+    if (list.length === 0) {
+      entriesCacheEpoch += 1;
+      void database.meta.delete(INBOX_ENTRIES_CACHE).catch(() => undefined);
+    }
     await database.meta.bulkPut([
       { key: SYNC_AT_KEY, value: checkedAt }, { key: INBOX_PENDING_SNAPSHOT, value: snapshot },
     ]).catch(() => undefined);
@@ -113,10 +142,27 @@ export async function ackInbox(ids: number[]): Promise<number[]> {
       const r = await api<{ ids: number[] }>('/inbox/items/ack', { method: 'POST', body: { ids: chunk } });
       ackedIds.push(...r.ids);
       if (db === database) {
+        entriesCacheEpoch += 1;
         const confirmed = new Set(chunk);
+        let remainingAttention: number | undefined;
+        await database.meta.where('key').equals(INBOX_ENTRIES_CACHE).modify((row) => {
+          if (!Array.isArray(row.value)) return;
+          const next = (row.value as InboxEntry[]).filter((e) => !confirmed.has(e.item.id));
+          row.value = next;
+          remainingAttention = next.filter(isAttentionSnapshotEntry).length;
+        }).catch(() => undefined);
         await database.meta.where('key').equals(INBOX_PENDING_SNAPSHOT).modify((row) => {
           const snapshot = row.value as InboxPendingSnapshot;
-          row.value = { ...snapshot, ids: snapshot.ids.filter((id) => !confirmed.has(id)) };
+          const nextIds = snapshot.ids.filter((id) => !confirmed.has(id));
+          row.value = {
+            ...snapshot,
+            ids: nextIds,
+            ...(remainingAttention !== undefined
+              ? { attentionCount: remainingAttention }
+              : nextIds.length === 0
+                ? { attentionCount: 0 }
+                : {}),
+          };
         }).catch(() => undefined);
         const s = useInboxCount.getState();
         s.set(Math.max(0, s.n - r.ids.length));
@@ -334,7 +380,7 @@ function buildInboxEvalInput(
 }
 
 /** 把一則收件匣項目解析成帳目草稿 */
-export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): Promise<ResolvedDraft[]> {
+export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string, opts?: { deferAi?: boolean }): Promise<ResolvedDraft[]> {
   const { cardMap, defaultAccountId } = useSettings.getState().inbox;
   const date = itemDate(it, ctx.today);
   const refYear = Number(date.slice(0, 4)) || undefined;
@@ -495,7 +541,7 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
   const unresolved = out
     .map((d, idx) => ({ d, idx }))
     .filter(({ d }) => d.kind !== 'transfer' && d.categorySource === 'default' && (d.categoryId === 'exp-other_exp' || d.categoryId === 'inc-other_inc') && d.note.trim().length >= 2);
-  if (unresolved.length && useSettings.getState().inbox.aiAutoParse) {
+  if (!opts?.deferAi && unresolved.length && useSettings.getState().inbox.aiAutoParse) {
     const aiMod = await import('./ai');
     if (aiMod.aiEnabledLocally?.() && (aiMod.aiCategorizeNotesWithStatus || aiMod.aiCategorizeNotes)) {
       for (const kind of ['expense', 'income'] as const) {
@@ -540,7 +586,7 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string): 
       aiTitleTargets.push({ idx: i, note: out[i].note, category: catName, kind });
     }
   }
-  if (aiTitleTargets.length && useSettings.getState().inbox.aiAutoParse) {
+  if (!opts?.deferAi && aiTitleTargets.length && useSettings.getState().inbox.aiAutoParse) {
     const aiMod = await import('./ai');
     if (aiMod.aiEnabledLocally?.() && (aiMod.aiSimplifyTitlesWithStatus || aiMod.aiSimplifyTitles)) {
       const res = aiMod.aiSimplifyTitlesWithStatus
@@ -927,6 +973,18 @@ async function attachDecisionContext(
   ctx: Ctx,
   opts: { persist: boolean },
 ): Promise<void> {
+  const existingMap = new Map<string, AutoDecision>();
+  if (opts.persist) {
+    const itemIds = [...new Set(entries.filter((e) => e.item.id > 0).map((e) => String(e.item.id)))];
+    if (itemIds.length) {
+      const existingRows = await db.auto_decisions.where('inboxItemId').anyOf(itemIds).toArray().catch(() => []);
+      for (const row of existingRows) {
+        if (row.inboxItemId && !existingMap.has(row.inboxItemId)) existingMap.set(row.inboxItemId, row);
+      }
+    }
+  }
+  const exposureIds = new Set<string>();
+  let wroteNew = 0;
   for (const e of entries) {
     const d = e.drafts[0];
     const tpl = e.item.text
@@ -1015,9 +1073,7 @@ async function attachDecisionContext(
         });
       }
 
-      const existingDec = e.item.id > 0
-        ? await db.auto_decisions.where('inboxItemId').equals(String(e.item.id)).first().catch(() => undefined)
-        : undefined;
+      const existingDec = e.item.id > 0 ? existingMap.get(String(e.item.id)) : undefined;
       if (existingDec?.txId || existingDec?.completedAt) {
         e.decisionId = existingDec.id;
         continue;
@@ -1026,6 +1082,36 @@ async function attachDecisionContext(
       const appliedRuleIds = e.drafts.map((draft) => draft.appliedRuleIds ?? {});
       const matchedAccountRuleId = appliedRuleIds[0]?.account;
       const matchedCategoryRuleId = appliedRuleIds[0]?.category;
+      const nextDisposition = evaluateInboxAutoBook(e, useSettings.getState().inbox);
+      const nextConfidenceLevel = evalRes?.confidence ?? 'low';
+      const nextChosen = d ? {
+        type: d.kind === 'transfer' ? undefined : d.kind,
+        categoryId: d.categoryId,
+        accountId: d.accountId,
+        amountMinor: d.amount ? toMinor(d.amount, d.currency ?? 'TWD') : undefined,
+        currency: d.currency ?? undefined,
+        date: d.date,
+        merchant: e.item.merchant || d.note,
+      } : undefined;
+      if (existingDec) {
+        const unchanged =
+          existingDec.outcome === 'review'
+          && existingDec.matchedRuleId === matchedCategoryRuleId
+          && existingDec.matchedAccountRuleId === matchedAccountRuleId
+          && existingDec.confidenceLevel === nextConfidenceLevel
+          && existingDec.duplicateOfTxId === e.dup?.txId
+          && Boolean(existingDec.duplicateSuggested) === (e.dup?.level === 'strong')
+          && JSON.stringify(existingDec.inboxDisposition ?? null) === JSON.stringify(nextDisposition)
+          && JSON.stringify(existingDec.appliedRuleIds ?? []) === JSON.stringify(appliedRuleIds)
+          && JSON.stringify(existingDec.chosen ?? null) === JSON.stringify(nextChosen ?? null);
+        if (unchanged) {
+          e.decisionId = existingDec.id;
+          for (const draft of e.drafts) {
+            draft.decisionId = existingDec.id;
+          }
+          continue;
+        }
+      }
       const dec = await recordDecision({
         id: existingDec?.id,
         source: evalSource,
@@ -1038,20 +1124,13 @@ async function attachDecisionContext(
         matchedRuleId: matchedCategoryRuleId,
         matchedAccountRuleId,
         appliedRuleIds,
-        inboxDisposition: evaluateInboxAutoBook(e, useSettings.getState().inbox),
+        inboxDisposition: nextDisposition,
         confidence: evalRes?.primary ? Math.min(1, evalRes.primary.score / 100) : 0.3,
-        confidenceLevel: evalRes?.confidence ?? 'low',
+        confidenceLevel: nextConfidenceLevel,
         candidates: candidates.length ? candidates : undefined,
-        chosen: d ? {
-          type: d.kind === 'transfer' ? undefined : d.kind,
-          categoryId: d.categoryId,
-          accountId: d.accountId,
-          amountMinor: d.amount ? toMinor(d.amount, d.currency ?? 'TWD') : undefined,
-          currency: d.currency ?? undefined,
-          date: d.date,
-          merchant: e.item.merchant || d.note,
-        } : undefined,
+        chosen: nextChosen,
         duplicateOfTxId: e.dup?.txId,
+        skipPrune: true,
       }).catch(() => null);
 
       if (dec) {
@@ -1060,33 +1139,52 @@ async function attachDecisionContext(
           draft.decisionId = dec.id;
         }
         if (!existingDec) {
-          for (const ruleId of new Set(appliedRuleIds.flatMap((fields) => Object.values(fields)))) {
-            await recordRuleExposure(ruleId, { shown: true }).catch(() => undefined);
+          wroteNew += 1;
+          for (const ruleId of appliedRuleIds.flatMap((fields) => Object.values(fields))) {
+            if (ruleId) exposureIds.add(ruleId);
           }
         }
       }
     }
   }
+  if (opts.persist && exposureIds.size) {
+    await Promise.all([...exposureIds].map((ruleId) => recordRuleExposure(ruleId, { shown: true }).catch(() => undefined)));
+  }
+  if (opts.persist && wroteNew > 0) {
+    void pruneDecisions().catch(() => undefined);
+  }
 }
 
-async function prepareInboxEntries(items: InboxRaw[], ctx: Ctx, fallback: string, recordHistory: boolean): Promise<InboxEntry[]> {
+async function prepareInboxEntries(
+  items: InboxRaw[],
+  ctx: Ctx,
+  fallback: string,
+  recordHistory: boolean,
+  opts?: { deferAi?: boolean },
+): Promise<InboxEntry[]> {
   const config = useSettings.getState().inbox;
   const { whitelist = [], blacklist = [] } = config;
   const stored = await db.meta.get(TEMPLATE_HISTORY_KEY).catch(() => undefined);
   const history: StoredTemplateRecord[] = Array.isArray(stored?.value) ? [...stored.value] : [];
   const historySize = history.length;
-  const entries: InboxEntry[] = [];
-  for (const item of items) {
+  const metaList = items.map((item) => {
     if (!item.merge_with_id && isBlockedInboxNotice(item, config)) {
-      entries.push({ item, drafts: [], noticeVerdict: { trust: 'drop', reason: '通知符合黑名單' } });
-      continue;
+      return { item, blocked: true as const, driftWarning: undefined, refundReview: undefined };
     }
     const { driftWarning, refundReview } = analyzeNoticeTemplateAndDrift(item, ctx.today, history);
-    const drafts = await draftsFromItem(item, ctx, fallback).catch(() => []);
-    const noticeVerdict = judgeNotice(item, drafts.length > 0 || Boolean(refundReview), whitelist, blacklist);
-    const review = (noticeVerdict.trust === 'review' ? noticeVerdict.reason : undefined) || refundReview || driftWarning;
-    entries.push({ item, drafts, noticeVerdict, review, driftWarning, ambiguous: isNoticeAmbiguous(item) });
-  }
+    return { item, blocked: false as const, driftWarning, refundReview };
+  });
+  const entries = await Promise.all(
+    metaList.map(async (m): Promise<InboxEntry> => {
+      if (m.blocked) {
+        return { item: m.item, drafts: [], noticeVerdict: { trust: 'drop', reason: '通知符合黑名單' } };
+      }
+      const drafts = await draftsFromItem(m.item, ctx, fallback, { deferAi: opts?.deferAi }).catch(() => []);
+      const noticeVerdict = judgeNotice(m.item, drafts.length > 0 || Boolean(m.refundReview), whitelist, blacklist);
+      const review = (noticeVerdict.trust === 'review' ? noticeVerdict.reason : undefined) || m.refundReview || m.driftWarning;
+      return { item: m.item, drafts, noticeVerdict, review, driftWarning: m.driftWarning, ambiguous: isNoticeAmbiguous(m.item) };
+    }),
+  );
   if (recordHistory && history.length !== historySize) {
     await db.meta.put({ key: TEMPLATE_HISTORY_KEY, value: history.slice(-60) }).catch(() => undefined);
   }
@@ -1125,15 +1223,170 @@ export async function syncInboxBlockRulesToServer(
   }
 }
 
+/** 批次執行收件匣 AI 分類與標題精簡（不阻塞首次渲染；也可供自動入帳前重用同批 in-flight 請求） */
+export async function enrichInboxEntriesWithAi(
+  entries: InboxEntry[],
+  ctx: Ctx,
+  opts?: { emit?: boolean; database?: typeof db; cacheEpoch?: number },
+): Promise<boolean> {
+  if (!entries.length || !useSettings.getState().inbox.aiAutoParse) return false;
+  const aiMod = await import('./ai').catch(() => null);
+  if (!aiMod?.aiEnabledLocally?.()) return false;
+  const catTargets: Array<{ entry: InboxEntry; draftIdx: number; note: string; kind: 'expense' | 'income'; hour: number; mealBand: string }> = [];
+  const titleTargets: Array<{ entry: InboxEntry; draftIdx: number; note: string; category?: string; kind: 'expense' | 'income'; hour: number }> = [];
+  const catNameById = new Map(ctx.categories.map((c) => [c.id, c.name]));
+
+  for (const entry of entries) {
+    const evMs = itemEventMs(entry.item);
+    const hour = evMs !== undefined ? new Date(evMs).getHours() : new Date().getHours();
+    const mealBand = hour >= 5 && hour < 11 ? 'b' : hour >= 11 && hour < 16 ? 'l' : 'd';
+    for (let i = 0; i < entry.drafts.length; i++) {
+      const d = entry.drafts[i];
+      if (d.kind === 'transfer') continue;
+      const kind = d.kind === 'income' ? 'income' : 'expense';
+      if (
+        d.categorySource === 'default'
+        && (d.categoryId === 'exp-other_exp' || d.categoryId === 'inc-other_inc')
+        && d.note.trim().length >= 2
+      ) {
+        catTargets.push({ entry, draftIdx: i, note: d.note, kind, hour, mealBand });
+      }
+      if (!d.appliedRuleIds?.note && needsAiTitleSimplify(d.note)) {
+        titleTargets.push({ entry, draftIdx: i, note: d.note, category: d.categoryId ? catNameById.get(d.categoryId) : undefined, kind, hour });
+      }
+    }
+  }
+  if (!catTargets.length && !titleTargets.length) return false;
+
+  const patchMap = new Map<string, InboxAiPatch>();
+  const getPatch = (entry: InboxEntry, draftIdx: number): InboxAiPatch => {
+    const k = `${entry.item.id}:${draftIdx}`;
+    let p = patchMap.get(k);
+    if (!p) {
+      p = { itemId: entry.item.id, draftIdx };
+      patchMap.set(k, p);
+    }
+    return p;
+  };
+  let changed = false;
+  const tasks: Promise<void>[] = [];
+
+  if (catTargets.length && (aiMod.aiCategorizeNotesWithStatus || aiMod.aiCategorizeNotes)) {
+    const groups = new Map<string, typeof catTargets>();
+    for (const t of catTargets) {
+      const gk = `${t.kind}:${t.mealBand}`;
+      const list = groups.get(gk);
+      if (list) list.push(t);
+      else groups.set(gk, [t]);
+    }
+    for (const group of groups.values()) {
+      const kind = group[0].kind;
+      const candidates = ctx.categories.filter((c) => c.kind === kind && c.name !== '其他');
+      if (!candidates.length) continue;
+      tasks.push((async () => {
+        const res = aiMod.aiCategorizeNotesWithStatus
+          ? await aiMod.aiCategorizeNotesWithStatus(group.map((t) => t.note), candidates.map((c) => c.name), kind, group[0].hour)
+          : { map: await aiMod.aiCategorizeNotes(group.map((t) => t.note), candidates.map((c) => c.name), kind, group[0].hour), degraded: false };
+        for (const [k, catName] of res.map) {
+          const target = group[k];
+          const hit = candidates.find((c) => c.name === catName);
+          if (!target || !hit) continue;
+          const d = target.entry.drafts[target.draftIdx];
+          target.entry.drafts[target.draftIdx] = { ...d, categoryId: hit.id, categorySource: 'memory' };
+          const patch = getPatch(target.entry, target.draftIdx);
+          patch.categoryId = hit.id;
+          patch.categorySource = 'memory';
+          changed = true;
+        }
+        if (res.degraded) {
+          for (let k = 0; k < group.length; k++) {
+            if (res.map.has(k)) continue;
+            const target = group[k];
+            const d = target.entry.drafts[target.draftIdx];
+            const nextPending = { ...d.aiPending, needCategory: true, eventHour: target.hour };
+            target.entry.drafts[target.draftIdx] = { ...d, aiPending: nextPending };
+            getPatch(target.entry, target.draftIdx).aiPending = nextPending;
+          }
+        }
+      })().catch(() => undefined));
+    }
+  }
+
+  if (titleTargets.length && (aiMod.aiSimplifyTitlesWithStatus || aiMod.aiSimplifyTitles)) {
+    tasks.push((async () => {
+      const res = aiMod.aiSimplifyTitlesWithStatus
+        ? await aiMod.aiSimplifyTitlesWithStatus(titleTargets.map(({ note, category, kind }) => ({ note, category, kind })))
+        : { map: await aiMod.aiSimplifyTitles(titleTargets.map(({ note, category, kind }) => ({ note, category, kind }))), degraded: false };
+      for (const [k, nextTitle] of res.map) {
+        const target = titleTargets[k];
+        if (!target || !nextTitle) continue;
+        const d = target.entry.drafts[target.draftIdx];
+        if (d.note === nextTitle) continue;
+        target.entry.drafts[target.draftIdx] = { ...d, note: nextTitle };
+        getPatch(target.entry, target.draftIdx).note = nextTitle;
+        changed = true;
+      }
+      if (res.degraded) {
+        for (let k = 0; k < titleTargets.length; k++) {
+          if (res.map.has(k)) continue;
+          const target = titleTargets[k];
+          const d = target.entry.drafts[target.draftIdx];
+          const nextPending = { ...d.aiPending, needTitle: true, eventHour: target.hour };
+          target.entry.drafts[target.draftIdx] = { ...d, aiPending: nextPending };
+          getPatch(target.entry, target.draftIdx).aiPending = nextPending;
+        }
+      }
+    })().catch(() => undefined));
+  }
+
+  await Promise.all(tasks);
+  const patches = [...patchMap.values()];
+  if (opts?.emit && patches.length) {
+    const targetDb = opts.database ?? db;
+    if (targetDb === db && (opts.cacheEpoch === undefined || opts.cacheEpoch === entriesCacheEpoch)) {
+      const byItem = new Map<number, InboxAiPatch[]>();
+      for (const p of patches) {
+        const list = byItem.get(p.itemId);
+        if (list) list.push(p);
+        else byItem.set(p.itemId, [p]);
+      }
+      void targetDb.meta.where('key').equals(INBOX_ENTRIES_CACHE).modify((row) => {
+        if (!Array.isArray(row.value)) return;
+        row.value = (row.value as InboxEntry[]).map((entry) => {
+          const itemPatches = byItem.get(entry.item.id);
+          if (!itemPatches) return entry;
+          const drafts = [...entry.drafts];
+          for (const p of itemPatches) {
+            const cur = drafts[p.draftIdx];
+            if (!cur) continue;
+            drafts[p.draftIdx] = {
+              ...cur,
+              ...(p.categoryId ? { categoryId: p.categoryId, categorySource: p.categorySource ?? 'memory' } : {}),
+              ...(p.note ? { note: p.note } : {}),
+              ...(p.aiPending ? { aiPending: { ...cur.aiPending, ...p.aiPending } } : {}),
+            };
+          }
+          return { ...entry, drafts };
+        });
+      }).catch(() => undefined);
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent<InboxAiPatch[]>('aster:inbox-ai-updated', { detail: patches }));
+    }
+  }
+  return changed;
+}
+
 export async function loadInbox(): Promise<InboxEntry[]> {
   if (inflightLoad) return inflightLoad;
   inflightLoad = (async () => {
+    const database = db;
     const config = useSettings.getState().inbox;
     void syncInboxBlockRulesToServer(config);
     const [items, ctx, fallback] = await Promise.all([fetchInbox(), parseContext(), fallbackAccount()]);
     const out: InboxEntry[] = [];
     const dropped: InboxEntry[] = [];
-    for (const entry of await prepareInboxEntries(items, ctx, fallback, true)) {
+    for (const entry of await prepareInboxEntries(items, ctx, fallback, true, { deferAi: true })) {
       const decision = evaluateInboxAutoBook(entry, config);
       if (decision.action !== 'skip') {
         out.push(entry);
@@ -1149,14 +1402,27 @@ export async function loadInbox(): Promise<InboxEntry[]> {
         inboxDisposition: decision,
         parserVersion: TEMPLATE_VERSION,
         rawText: [item.merchant, item.text].filter(Boolean).join('\n'),
+        skipPrune: true,
       }).catch(() => undefined);
     }
     if (dropped.length) {
       try { await ackInbox(dropped.map((e) => e.item.id)); }
       catch { out.push(...dropped); }
     }
+    const cacheEpoch = entriesCacheEpoch;
     await attachDecisionContext(out.filter((e) => e.noticeVerdict?.trust !== 'drop'), ctx, { persist: true }).catch(() => undefined);
     void updateChannelHealth(out).catch(() => undefined);
+    if (db === database && entriesCacheEpoch === cacheEpoch && out.length > 0) {
+      const attentionCount = out.filter(isAttentionSnapshotEntry).length;
+      void database.meta.put({ key: INBOX_ENTRIES_CACHE, value: out }).catch(() => undefined);
+      void database.meta.where('key').equals(INBOX_PENDING_SNAPSHOT).modify((row) => {
+        const snapshot = row.value as InboxPendingSnapshot;
+        row.value = { ...snapshot, ids: out.map((e) => e.item.id), attentionCount };
+      }).catch(() => undefined);
+    }
+    if (out.length > 0) {
+      void enrichInboxEntriesWithAi(structuredClone(out), ctx, { emit: true, database, cacheEpoch }).catch(() => undefined);
+    }
     return out;
   })().finally(() => {
     inflightLoad = null;
@@ -1356,7 +1622,7 @@ export async function loadInboxReadOnly(): Promise<InboxEntry[]> {
   const policy = JSON.stringify(useSettings.getState().inbox);
   if (roCache && roCache.dbName === db.name && roCache.policy === policy && Date.now() - roCache.at < 30_000) return structuredClone(roCache.entries);
   const [items, ctx, fallback] = await Promise.all([fetchInbox(), parseContext(), fallbackAccount()]);
-  const out = (await prepareInboxEntries(items, ctx, fallback, false))
+  const out = (await prepareInboxEntries(items, ctx, fallback, false, { deferAi: true }))
     .filter((e) => e.noticeVerdict?.trust !== 'drop' || e.item.merge_with_id);
   await attachDecisionContext(out, ctx, { persist: false }).catch(() => undefined);
   roCache = { at: Date.now(), dbName: db.name, policy, entries: structuredClone(out) };
@@ -1589,7 +1855,7 @@ export async function matchInboxRefunds(entries: InboxEntry[]): Promise<void> {
   const maxDate = addDays(dates[dates.length - 1], 1);
   const [recentTxs, allRefunds] = await Promise.all([
     db.transactions.where('date').between(minDate, maxDate, true, true).toArray(),
-    db.transactions.filter((t) => !t.deletedAt && t.type === 'income' && Boolean(t.refundOfTxId)).toArray(),
+    db.transactions.where('date').aboveOrEqual(minDate).filter((t) => !t.deletedAt && t.type === 'income' && Boolean(t.refundOfTxId)).toArray(),
   ]);
   const refundedByOrig = new Map<string, number>();
   for (const rt of allRefunds) {
@@ -1828,17 +2094,31 @@ export function evaluateInboxAutoBook(entry: InboxEntry, config: InboxSettings):
   return inboxAutoBookPolicy(entry, config);
 }
 
-async function prepareInboxAutoBook(entries: InboxEntry[], ctx: Ctx): Promise<InboxEntry[]> {
+async function prepareInboxAutoBook(
+  entries: InboxEntry[],
+  ctx: Ctx,
+  opts?: { alreadyPrepared?: boolean },
+): Promise<InboxEntry[]> {
   const config = useSettings.getState().inbox;
   const candidates = entries.filter((e) => !e.review && !e.item.merge_with_id && e.noticeVerdict?.trust !== 'drop'
     && inboxAutoBookPolicy(e, config).action === 'auto_book');
   if (candidates.length) {
+    const sigOf = (e: InboxEntry) => JSON.stringify([
+      e.drafts.map((d) => [d.kind, d.amount, d.currency, d.date, d.accountId, d.categoryId, d.note]),
+      e.ambiguous,
+      e.review,
+    ]);
+    const before = candidates.map(sigOf);
+    await enrichInboxEntriesWithAi(candidates, ctx).catch(() => false);
     await enrichAmbiguousInboxWithAi(candidates);
-    await checkInboxFxRates(candidates).catch(() => undefined);
-    await matchInboxDebts(candidates).catch(() => undefined);
-    await matchInboxRefunds(candidates).catch(() => undefined);
-    await markDuplicates(entries.filter((e) => e.noticeVerdict?.trust !== 'drop' || e.item.merge_with_id), ctx.today);
-    await attachDecisionContext(candidates, ctx, { persist: false }).catch(() => undefined);
+    const changed = candidates.some((e, i) => sigOf(e) !== before[i]);
+    if (!opts?.alreadyPrepared || changed) {
+      await checkInboxFxRates(candidates).catch(() => undefined);
+      await matchInboxDebts(candidates).catch(() => undefined);
+      await matchInboxRefunds(candidates).catch(() => undefined);
+      await markDuplicates(entries.filter((e) => e.noticeVerdict?.trust !== 'drop' || e.item.merge_with_id), ctx.today);
+      await attachDecisionContext(candidates, ctx, { persist: false }).catch(() => undefined);
+    }
   }
   return candidates;
 }
@@ -2212,8 +2492,22 @@ export async function enrichAmbiguousInboxWithAi(entries: InboxEntry[]): Promise
       }
       continue;
     }
+    if ('isAiCircuitOpen' in ai && ai.isAiCircuitOpen?.()) {
+      if (isAmb) {
+        e.ambiguous = true;
+        e.review = e.review || '金額或折抵不明確，請確認後再記帳';
+      }
+      continue;
+    }
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
-      const { drafts } = await ai.aiParseText(raw);
+      const timeoutMs = 'AI_BG_TIMEOUT_MS' in ai && typeof ai.AI_BG_TIMEOUT_MS === 'number' ? ai.AI_BG_TIMEOUT_MS : 6000;
+      const { drafts } = await Promise.race([
+        ai.aiParseText(raw),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('AI 解析逾時')), timeoutMs);
+        }),
+      ]);
       const validDrafts = drafts.filter((d) => Number.isFinite(d.amount) && d.amount > 0);
       if (!validDrafts.length) {
         if (isAmb) {
@@ -2312,6 +2606,8 @@ export async function enrichAmbiguousInboxWithAi(entries: InboxEntry[]): Promise
         e.ambiguous = true;
         e.review = e.review || '金額或折抵不明確，請確認後再記帳';
       }
+    } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
     }
   }
   for (const e of entries) {
@@ -2324,7 +2620,7 @@ export async function processInboxOnStartup(): Promise<{ booked: number; pending
   if (!AUTH_ENABLED) return null;
   const entries = structuredClone(await loadInbox());
   if (!entries.length) return { booked: 0, pending: 0, merged: 0 };
-  const autoReady = await prepareInboxAutoBook(entries, await parseContext());
+  const autoReady = await prepareInboxAutoBook(entries, await parseContext(), { alreadyPrepared: true });
   const config = useSettings.getState().inbox;
   for (const e of autoReady) {
     if (!e.decisionId) continue;

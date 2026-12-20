@@ -34,7 +34,7 @@ import { haptic } from '@/services/haptics';
 import { LedgerRow } from '../ledger/LedgerRow';
 
 const Widgets = lazy(() => import('./Widgets').then((m) => ({ default: m.Widgets })));
-const HomeInbox = lazy(() => import('./HomeInbox'));
+import HomeInbox from './HomeInbox';
 const WEEK_NAMES = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
 export default function HomePage() {
   const navigate = useNavigate();
@@ -299,7 +299,7 @@ export default function HomePage() {
       )}
 
       {/* 收件匣：自動記帳的待確認項目，放在首頁隨時核對；旅遊模式下隱藏（旅程帳目走時間軸） */}
-      {!travelProject && <Suspense fallback={null}><HomeInbox /></Suspense>}
+      {!travelProject && <HomeInbox />}
 
       {/* 快覽（今日可用、預算、淨資產…可在右上角自訂）；旅遊模式下隱藏一般日常快覽 */}
       {!travelProject && (

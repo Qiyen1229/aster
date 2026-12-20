@@ -2,10 +2,12 @@
 import { create } from 'zustand';
 
 export const INBOX_PENDING_SNAPSHOT = 'inbox.pendingSnapshot';
+export const INBOX_ENTRIES_CACHE = 'inbox.entriesCache';
 export interface InboxPendingSnapshot {
   ids: number[];
   expiredCount: number | null;
   checkedAt: number;
+  attentionCount?: number;
 }
 
 /** n：伺服器收件匣的待確認數；extra：本機推算的「預計扣款」與週期帳目待確認數（兩者分開計，各自更新）。顯示用 useInboxTotal */

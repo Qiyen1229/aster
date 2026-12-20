@@ -7,12 +7,14 @@ export const loadAccountsPage = () => import('../features/accounts/AccountsPage'
 export const loadPlanPage = () => import('../features/plan/PlanPage');
 export const loadReportsPage = () => import('../features/reports/ReportsPage');
 export const loadSettingsPage = () => import('../features/settings/SettingsPage');
+export const loadInboxPage = () => import('../features/inbox/InboxPage');
 
 const TAB_LOADERS: Record<string, () => Promise<unknown>> = {
   '/accounts': loadAccountsPage,
   '/plan': loadPlanPage,
   '/reports': loadReportsPage,
   '/settings': loadSettingsPage,
+  '/inbox': loadInboxPage,
 };
 
 const prefetched = new Set<string>();

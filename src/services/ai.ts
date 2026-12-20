@@ -33,7 +33,7 @@ async function aiPost<T>(path: string, body: unknown): Promise<T> {
   return api<T>(path, { method: 'POST', body });
 }
 
-const AI_BG_TIMEOUT_MS = 6000;
+export const AI_BG_TIMEOUT_MS = 6000;
 const AI_CB_THRESHOLD = 2;
 const AI_CB_COOLDOWN_MS = 5 * 60_000;
 let aiBgFailCount = 0;

@@ -4,7 +4,7 @@
  * ② 待確認：捷徑送來的交易、通知、Siri 一句話 → 一鍵記帳、編輯後記帳、略過
  * （iPhone 捷徑設定已獨立至「設定」→「加入 iPhone 捷徑」）
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { categoryLabel, useAccounts, useCategories } from '@/app/hooks';
@@ -17,8 +17,9 @@ import { todayKey } from '@/domain/period';
 import { deleteTransactions, deleteTransfers } from '@/db/repo/ledger';
 import { unsettleDebt } from '@/db/repo/plan';
 import {
-  ackInbox, bookInboxEntries, clearInboxBookingReceipt, confirmInboxEntry, effectiveChannelSource, evaluateInboxAutoBook, getChannelHealthAlerts, getInboxSyncState, getPendingInboxPair, inboxExpiresAt, inboxExpiresSoon, inboxSender, itemEventMs, mergeDuplicate, mergePendingInboxPair, loadInbox, markDuplicates, needsInboxAccountConfirmation, offsetInboxEntryAsRefund, settleInboxEntryWithDebt, skipInboxEntry, SOURCE_LABEL, syncInboxBlockRulesToServer, useInboxCount,
+  ackInbox, bookInboxEntries, clearInboxBookingReceipt, confirmInboxEntry, effectiveChannelSource, evaluateInboxAutoBook, getChannelHealthAlerts, getInboxSyncState, getPendingInboxPair, inboxExpiresAt, inboxExpiresSoon, inboxSender, itemEventMs, mergeDuplicate, mergePendingInboxPair, loadInbox, markDuplicates, needsInboxAccountConfirmation, offsetInboxEntryAsRefund, readCachedInboxEntries, settleInboxEntryWithDebt, skipInboxEntry, SOURCE_LABEL, syncInboxBlockRulesToServer, useInboxCount,
   type ChannelHealthAlert,
+  type InboxAiPatch,
   type InboxEntry,
   type MatchedRefundCandidate,
 } from '@/services/inbox';
@@ -183,11 +184,23 @@ export default function InboxPage() {
     });
   };
 
-  const history = useLiveQuery(listInboxHistory, [], []);
+  const history = useLiveQuery(() => (tab === 'history' ? listInboxHistory() : Promise.resolve([])), [tab]);
+  const quickHistoryCount = useLiveQuery(async () => {
+    const [txCount, trCount] = await Promise.all([
+      db.transactions.where('id').startsWith('inbox-').filter((t) => !t.deletedAt && !t.transferId).count(),
+      db.transfers.where('id').startsWith('inbox-').filter((t) => !t.deletedAt).count(),
+    ]);
+    return txCount + trCount;
+  }, [], 0);
+  const historyCount = tab === 'history' && history !== undefined ? history.length : quickHistoryCount;
   const pendingSnapshot = useLiveQuery(() => db.meta.get(INBOX_PENDING_SNAPSHOT), [])?.value as InboxPendingSnapshot | undefined;
-  const bookedIds = useLiveQuery(async () => new Set((await db.auto_decisions.toArray())
-    .filter((decision) => inboxBookingOutcome(decision) && decision.inboxItemId)
-    .map((decision) => Number(decision.inboxItemId))), [], new Set<number>());
+  const entryIdKeys = useMemo(() => (entries ?? []).map((e) => String(e.item.id)), [entries]);
+  const entryIdSig = entryIdKeys.join(',');
+  const bookedIds = useLiveQuery(async () => {
+    if (!entryIdKeys.length) return new Set<number>();
+    const rows = await db.auto_decisions.where('inboxItemId').anyOf(entryIdKeys).toArray();
+    return new Set(rows.filter((decision) => inboxBookingOutcome(decision) && decision.inboxItemId).map((decision) => Number(decision.inboxItemId)));
+  }, [entryIdSig], new Set<number>());
   useEffect(() => {
     const staleBooked = (entries ?? []).filter((e) => bookedIds.has(e.item.id) && !e.item.merge_with_id).map((e) => e.item.id);
     if (!staleBooked.length) return;
@@ -300,12 +313,65 @@ export default function InboxPage() {
   }, []);
   const prevCountRef = useRef(count);
   useEffect(() => {
+    if (!AUTH_ENABLED) return;
+    let alive = true;
+    void readCachedInboxEntries().then((cached) => {
+      if (!alive || !cached?.length) return;
+      const visible = cached.filter((entry) => !optimisticRemovedRef.current.has(entry.item.id));
+      if (!visible.length) return;
+      setEntries((prev) => (prev === null ? visible.map((entry) => withInboxEdits(entry, editsRef.current.get(entry.item.id))) : prev));
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
+  useEffect(() => {
     void reload();
   }, [reload]);
   useEffect(() => {
     if (count > prevCountRef.current) void reload();
     prevCountRef.current = count;
   }, [count, reload]);
+  useEffect(() => {
+    const onAiUpdated = (ev: Event) => {
+      const patches = (ev as CustomEvent<InboxAiPatch[]>).detail;
+      if (!Array.isArray(patches) || !patches.length) return;
+      const byItem = new Map<number, InboxAiPatch[]>();
+      for (const p of patches) {
+        const list = byItem.get(p.itemId);
+        if (list) list.push(p);
+        else byItem.set(p.itemId, [p]);
+      }
+      setEntries((prev) => {
+        if (!prev) return prev;
+        let touched = false;
+        const next = prev.map((entry) => {
+          if (optimisticRemovedRef.current.has(entry.item.id)) return entry;
+          const itemPatches = byItem.get(entry.item.id);
+          if (!itemPatches) return entry;
+          const userEdits = editsRef.current.get(entry.item.id)?.patches;
+          const drafts = [...entry.drafts];
+          let entryTouched = false;
+          for (const p of itemPatches) {
+            const cur = drafts[p.draftIdx];
+            if (!cur) continue;
+            const userCatEdited = Boolean(userEdits?.get(p.draftIdx)?.categoryId);
+            const nextCat = p.categoryId && !userCatEdited ? p.categoryId : cur.categoryId;
+            const nextCatSrc = p.categoryId && !userCatEdited ? (p.categorySource ?? 'memory') : cur.categorySource;
+            const nextNote = p.note ?? cur.note;
+            const nextPending = p.aiPending ? { ...cur.aiPending, ...p.aiPending } : cur.aiPending;
+            if (nextCat !== cur.categoryId || nextNote !== cur.note || nextPending !== cur.aiPending) {
+              drafts[p.draftIdx] = { ...cur, categoryId: nextCat, categorySource: nextCatSrc, note: nextNote, aiPending: nextPending };
+              entryTouched = true;
+            }
+          }
+          if (entryTouched) touched = true;
+          return entryTouched ? { ...entry, drafts } : entry;
+        });
+        return touched ? next : prev;
+      });
+    };
+    window.addEventListener('aster:inbox-ai-updated', onAiUpdated);
+    return () => { window.removeEventListener('aster:inbox-ai-updated', onAiUpdated); };
+  }, []);
   useEffect(() => {
     const onRefresh = () => { void reload(); };
     const onVis = () => { if (document.visibilityState === 'visible') void reload(); };
@@ -991,7 +1057,7 @@ export default function InboxPage() {
           className={`inbox-tab${tab === 'history' ? ' active' : ''}`}
           onClick={() => setTab('history')}
         >
-          入帳紀錄{history.length > 0 ? `（${history.length}）` : ''}
+          入帳紀錄{historyCount > 0 ? `（${historyCount}）` : ''}
         </button>
       </div>
 
@@ -1140,6 +1206,8 @@ export default function InboxPage() {
             </>
           )}
         </>
+      ) : history === undefined ? (
+        <SkeletonRows n={2} />
       ) : (
         <InboxHistoryPanel history={history} accounts={accMap} categories={catMap} today={today} />
       )}

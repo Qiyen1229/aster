@@ -4,8 +4,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { db } from '@/db/schema';
 import { AUTH_ENABLED } from '@/stores/auth';
-import { useInboxCount } from '@/services/inboxCount';
+import { INBOX_PENDING_SNAPSHOT, useInboxCount, type InboxPendingSnapshot } from '@/services/inboxCount';
 import type { InboxEntry } from '@/services/inbox';
 import type { ForecastData } from '@/services/forecast';
 import { Icon } from '@/ui/Icon';
@@ -14,21 +15,42 @@ export default function HomeInbox() {
   const navigate = useNavigate();
   const count = useInboxCount((s) => s.n);
   const [entries, setEntries] = useState<InboxEntry[] | null>(null);
+  const [snapshot, setSnapshot] = useState<{ count: number; attentionCount: number } | null>(null);
   const [fc, setFc] = useState<ForecastData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const mountedRef = useRef(true);
+  const reloadingRef = useRef(false);
+  const prevCountRef = useRef(count);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
 
+  // SWR 秒開：掛載瞬間先讀本機快照，讓橫幅在數毫秒內出現，不必等待網路與完整解析
+  useEffect(() => {
+    if (!AUTH_ENABLED) return;
+    let alive = true;
+    void db.meta.get(INBOX_PENDING_SNAPSHOT).then((row) => {
+      if (!alive || !mountedRef.current) return;
+      const val = row?.value as InboxPendingSnapshot | undefined;
+      const cnt = Array.isArray(val?.ids) ? val.ids.length : 0;
+      if (cnt > 0) {
+        setSnapshot({ count: cnt, attentionCount: typeof val?.attentionCount === 'number' ? val.attentionCount : 0 });
+      }
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
+
   const reload = useCallback(async () => {
+    reloadingRef.current = true;
     try {
       const m = await import('@/services/inbox');
       const inboxList = await m.loadInbox();
       if (!mountedRef.current) return;
+      prevCountRef.current = useInboxCount.getState().n;
       setEntries(inboxList);
+      setSnapshot(null);
       setLoadError(null);
       void import('@/services/forecast')
         .then((fm) => fm.loadForecast())
@@ -40,6 +62,7 @@ export default function HomeInbox() {
         });
     } catch (err) {
       if (!mountedRef.current) return;
+      setSnapshot(null);
       const msg = (err as Error)?.message;
       if (msg) {
         setLoadError(msg);
@@ -49,12 +72,20 @@ export default function HomeInbox() {
       const state = await getInboxSyncState().catch(() => ({ lastSyncAt: null, lastError: null }));
       if (!mountedRef.current) return;
       setLoadError(state.lastError || '收件匣載入失敗');
+    } finally {
+      reloadingRef.current = false;
     }
   }, []);
 
   useEffect(() => {
     if (AUTH_ENABLED) void reload();
-  }, [reload, count]);
+  }, [reload]);
+
+  useEffect(() => {
+    if (!AUTH_ENABLED) return;
+    if (!reloadingRef.current && count > prevCountRef.current) void reload();
+    prevCountRef.current = count;
+  }, [count, reload]);
 
   useEffect(() => {
     if (!AUTH_ENABLED) return;
@@ -89,12 +120,15 @@ export default function HomeInbox() {
   }
 
   const fcCount = (fc?.rules.length ?? 0) + (fc?.predicted.length ?? 0);
-  const pendingTotal = (entries?.length ?? 0) + fcCount;
+  const inboxCount = entries !== null ? entries.length : (snapshot?.count ?? 0);
+  const pendingTotal = inboxCount + fcCount;
   if (pendingTotal === 0) return null;
 
-  const attentionCount = (entries ?? []).filter((e) =>
-    Boolean(e.review || e.ambiguous || e.dup || !e.drafts.length || e.matchedDebts?.length || e.matchedRefunds?.length),
-  ).length;
+  const attentionCount = entries !== null
+    ? entries.filter((e) =>
+        Boolean(e.review || e.ambiguous || e.dup || !e.drafts.length || e.matchedDebts?.length || e.matchedRefunds?.length),
+      ).length
+    : (snapshot?.attentionCount ?? 0);
 
   return (
     <button
@@ -113,7 +147,7 @@ export default function HomeInbox() {
         <span className="home-inbox-banner-sub">
           {attentionCount > 0
             ? `${attentionCount} 筆需注意 · 點擊前往處理`
-            : fcCount > 0 && !(entries?.length ?? 0)
+            : fcCount > 0 && inboxCount === 0
               ? `含 ${fcCount} 筆預計扣款 · 點擊前往處理`
               : '點擊快速核對入帳'}
         </span>

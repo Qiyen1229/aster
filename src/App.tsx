@@ -55,7 +55,7 @@ function VoiceHost() {
   return used.current ? <Suspense fallback={null}><VoiceSheet /></Suspense> : null;
 }
 
-import { loadAccountsPage, loadPlanPage, loadReportsPage, loadSettingsPage, prefetchCoreTabsIdle } from './app/routePrefetch';
+import { loadAccountsPage, loadInboxPage, loadPlanPage, loadReportsPage, loadSettingsPage, prefetchCoreTabsIdle } from './app/routePrefetch';
 import { SettingFocusWatcher } from './features/settings/useSettingFocus';
 
 const LedgerPage = lazy(() => import('./features/ledger/LedgerPage'));
@@ -97,7 +97,7 @@ const CashflowPage = lazy(() => import('./features/reports/CashflowPage'));
 const WidgetsPage = lazy(() => import('./features/settings/WidgetsPage'));
 const SummaryPage = lazy(() => import('./features/reports/SummaryPage'));
 const AdminPage = lazy(() => import('./features/admin/AdminPage'));
-const InboxPage = lazy(() => import('./features/inbox/InboxPage'));
+const InboxPage = lazy(loadInboxPage);
 const RemindersPage = lazy(() => import('./features/home/RemindersSheet'));
 const ShortcutsPage = lazy(() => import('./features/settings/ShortcutsPage'));
 const InboxWhitelistPage = lazy(() => import('./features/settings/InboxWhitelistPage'));

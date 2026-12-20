@@ -95,6 +95,8 @@ export interface RecordDecisionInput {
   candidates?: AutoDecisionCandidate[];
   chosen?: AutoDecision['chosen'];
   duplicateOfTxId?: string;
+  /** 批次寫入時可延後清理，避免逐筆掃描索引 */
+  skipPrune?: boolean;
 }
 
 /** 清理超過 90 天或超過 2000 筆的舊決策紀錄 */
@@ -143,7 +145,7 @@ export async function recordDecision(input: RecordDecisionInput): Promise<AutoDe
   };
 
   await db.auto_decisions.put(decision);
-  await pruneDecisions(ts);
+  if (!input.skipPrune) await pruneDecisions(ts);
   return decision;
 }
 
