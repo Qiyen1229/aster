@@ -1,5 +1,9 @@
 # 變更紀錄
 
+## 0.1.347（2026-12-21）— 移除本機關鍵字問答引擎與觀察清單重複整理殘留
+- 移除 `src/services/localTalk.ts` 與對應測試（`local-talk.test.ts`、`v4112.test.ts`），精簡對話框分流邏輯。
+- 清除 `src/db/dedupe.ts` 與 `src/services/sync.ts` 內的 `watchlist` 重複資料合併殘留，更新 `sync-engine.test.ts`。
+
 ## 0.1.346（2026-12-21）— 移除規則沙盒模擬器、股票觀察清單與 wish 殘留工具
 - 移除規則沙盒模擬器（`RulesSimulatorTab.tsx`），「自動分類規則」折疊區精簡為直接顯示規則健康，並同步更新設定搜尋索引。
 - 移除股票觀察清單與到價提醒（`WatchlistPage.tsx`、`add_watch`、`checkPriceAlerts`、啟動查價與對應 UI／推播說明），報價更新聚焦實際持倉；保留 Dexie `watchlist` 表結構供舊資料遷移與同步相容。

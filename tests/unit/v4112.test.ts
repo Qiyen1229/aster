@@ -7,12 +7,11 @@ import { db } from '@/db/schema';
 import { buildDefaultCategories } from '@/db/seed/categories';
 import { addAccount } from '@/db/repo/accounts';
 import { addTransaction } from '@/db/repo/ledger';
-import { processRecurring, saveBudget } from '@/db/repo/plan';
+import { processRecurring } from '@/db/repo/plan';
 import { localEditPlan, looksLikeOperation } from '@/domain/agent/intent';
 import { addDays, todayKey } from '@/domain/period';
 import { applyPlan, loadAgentData, previewPlan, undoOp } from '@/services/agent';
 import { ask, followUp } from '@/services/nlquery';
-import { accountTalk, budgetTalk } from '@/services/localTalk';
 import { resolveDraft, scheduleDrafts } from '@/services/quickentry';
 import { chatHistory } from '@/features/home/AiChat';
 import type { Msg } from '@/features/home/aiChatStore';
@@ -158,29 +157,6 @@ describe('查帳追問與比較', () => {
     expect((await followUp('換成交通', a.query))!.fu.query.categoryLabel).toBe('交通');
     expect(await followUp('今天天氣如何', a.query)).toBeNull();
     expect(await followUp('午餐 120', a.query)).toBeNull();
-  });
-});
-
-describe('帳戶與預算：本機回答', () => {
-  it('★ 指名帳戶回餘額；問總共／淨資產列出各帳戶；有花費字眼的不處理', async () => {
-    const one = (await accountTalk('我的中國信託有多少錢'))!;
-    expect(one.text).toContain('中國信託');
-    expect(one.text).toContain('23,456');
-    const all = (await accountTalk('我總共有多少錢'))!;
-    expect(all.text).toContain('淨資產');
-    expect(all.text).toContain('錢包');
-    expect(await accountTalk('中國信託這個月花多少')).toBeNull();
-    expect(await accountTalk('你好')).toBeNull();
-  });
-  it('★ 預算：沒設定會教怎麼設；有設定回剩餘、今日還可花、預估', async () => {
-    const none = (await budgetTalk('我這個月預算還剩多少'))!;
-    expect(none.text).toContain('還沒有設定');
-    await saveBudget({ name: '總預算', categoryId: '', amountMinor: 3_000_000, currency: 'TWD', period: 'month', rollover: false, alertPercents: [80], active: 1, startDate: todayKey() } as never);
-    await add({ amountMinor: 100000 });
-    const r = (await budgetTalk('我這個月還能花多少'))!;
-    expect(r.text).toContain('總預算');
-    expect(r.text).toContain('今天還可以花');
-    expect(await budgetTalk('設飲食每月預算 8000')).toBeNull(); // 要改預算是操作，不在這裡處理
   });
 });
 
