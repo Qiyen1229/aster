@@ -1,6 +1,8 @@
-# 維運手冊（備份、還原、升級、監控）
+# 維運手冊（維護者內部參考：備份、還原、升級、監控）
 
-適用於 Synology NAS 的 Docker 部署（專案資料夾 `/volume1/docker/Aster`、compose 專案名 `aster`、API 容器 `clure-api`）。
+> 本文件僅供專案維護者管理既有環境參考，非對外安裝或部署教學。
+
+現行部署環境：`PVE VM 106`（`~/aster`、compose 專案名 **`clure`**（對齊 `docker-compose.yml`）、API 容器 `clure-api`）。
 
 ## 1. 備份：該備份什麼
 
@@ -23,7 +25,7 @@ sudo docker exec clure-api /opt/venv/bin/python -m app.cli backup           # �
 sudo docker exec clure-api /opt/venv/bin/python -m app.cli verify-backup /data/backups/aster-20261031-030000.db.gz
 ```
 
-> **備份放在同一台機器上不算真的備份。** 請定期（例如每週）把 `data/api/backups/` 複製到另一顆硬碟、另一台機器或雲端（Synology 可用 Hyper Backup 或 Cloud Sync）。
+> **備份放在同一台機器上不算真的備份。** 請定期（例如每週）把 `data/api/backups/` 複製到另一顆硬碟、另一台機器或離線儲存。
 
 ### PostgreSQL
 容器內沒有 pg_dump，請從 postgres 容器執行：

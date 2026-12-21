@@ -17,6 +17,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run check:docs
       - run: npx tsc --noEmit
       - run: npx eslint .
       - run: npx vitest run

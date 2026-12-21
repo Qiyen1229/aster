@@ -35,6 +35,7 @@ export default function TaxPage() {
         <Segmented value={year} onChange={setYear} ariaLabel="所得年度"
           options={[thisYear - 2, thisYear - 1, thisYear].map((y) => ({ value: String(y), label: `${y} 年` }))} />
         <p className="muted" style={{ fontSize: '0.8rem', margin: '6px 8px 0' }}>{Number(year) - 1911} 年度所得，{Number(year) - 1910} 年 5 月申報</p>
+        <p className="muted" style={{ fontSize: '0.78rem', margin: '4px 8px 0' }}>依 113 年度簡化參數估算（未含扶養與特別扣除額細節），僅供參考，不構成報稅依據。</p>
       </div>
       {base !== 'TWD' && <p className="card" style={{ fontSize: '0.85rem' }}>⚠️ 主幣別不是新台幣，金額以 {base} 計算，與台灣稅務級距比較時請自行換算。</p>}
       {data?.missingCurrencies && data.missingCurrencies.length > 0 && (

@@ -93,6 +93,7 @@ export default function FirePage() {
         <h1>財務自由試算</h1>
         <div style={{ width: 44 }} />
       </header>
+      <p className="muted" style={{ fontSize: '0.78rem', margin: '0 8px 10px' }}>採固定常態報酬與通膨假設，未納入稅負與報酬序列風險，僅供試算參考。</p>
       {!data ? <SkeletonRows n={4} /> : (
         <>
           <section className="card glass">

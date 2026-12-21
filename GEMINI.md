@@ -26,3 +26,10 @@
 ## 版本更新與發佈重點規範
 - **預設採用「靜默升版」**：執行版本升級（修改 `package.json`、`server/app/main.py`、`src/release.json` 與 `src/features/whatsnew/releaseNotes.ts`）時，預設於 `RELEASE_NOTES` 最前方新增該版本且設為 `features: []`（不跳出新功能介紹彈窗），不需事先提案或詢問更新重點文案。
 - **例外（明確要求功能介紹時）**：僅當使用者明確表示本次需要「版本更新重點 / 新功能介紹」時，才先提出預計寫入的範例（含每個項目的 `title`（不超過 10 字）、`intro`、`howto` 以及 `release.json` 的 `headline`），經使用者確認後再寫入並提交發佈。
+
+## 文件單一真相與產品定位規範
+- **核心定位**：Aster 為「**開源、免費的自動個人資產管理 App**」。對外文件與文案**禁止**再標榜「參考 Moze / Moze 式」或「自架（self-host）」定位（不主動提供對外自架教學）；`docs/OPERATIONS.md` 僅作維護者內部紀錄（與 `docker-compose.yml` 專案名 `clure` 及 PVE VM 106 對齊）。
+- **禁止「不彈窗就沒紀錄」**：即使 `releaseNotes.ts` 為靜默 `features: []`，每次升版**仍必須同步於 `CHANGELOG.md` 頂部補一則真實簡短條目**。
+- **禁止手寫固定測試總數**：`README.md` 與對外文件一律以 GitHub Actions CI badge 為準，不手寫固定測試數。
+- **過期草稿與歷史文件隔離**：臨時草稿一律移入 `docs/archive/`；封存交接檔須明確標示非現行規範。
+- **提交前必跑檢查**：涉及版本或文件改動時，必須通過 `npm run check:docs`。

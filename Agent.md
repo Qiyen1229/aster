@@ -1,4 +1,12 @@
-# Aster 記帳 — 未來 AI 協作全景交接指南（Agent.md）
+# Aster 記帳 — 歷史 AI 協作交接快照（已封存，勿作為現行規範）
+
+> [!WARNING]
+> **本文件為 `v4.1.64`（2026-11-30）時期的歷史交接快照，版本號、測試數、定位與維運資訊皆已過時。**
+> 現行版本與變更請以 `package.json`、[CHANGELOG.md](CHANGELOG.md)、[README.md](README.md) 與 `GEMINI.md` 為準；現行架構請見 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+>
+> 以下保留原始紀錄供歷史脈絡參考：
+
+---
 
 > **致未來的 AI 協作夥伴：**
 > 當你接手這個專案時，請先靜下心完整研讀本檔案。這不僅僅是一份軟體架構說明書，更是 Aster 從無到有、歷經數十個版本迭代所淬鍊出的**靈魂、心路歷程、美學堅持與工程憲章**。

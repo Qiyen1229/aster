@@ -1,6 +1,6 @@
 /**
  * 隱私權政策與服務條款（公開頁面：沒登入也能看，登入／註冊頁底下與設定的「關於」都有連結）。
- * 內容依 Aster 實際的資料流寫成；自架者若改了架構（例如換 AI 供應商），請同步修改這裡。
+ * 內容依 Aster 實際的資料流寫成；若調整後端架構（例如更換 AI 供應商），請同步修改這裡。
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -57,7 +57,7 @@ export function PrivacyPage() {
   const contact = useContact();
   return (
     <Shell title="隱私權政策">
-      <p>Aster 記帳是自架式的記帳軟體：你的資料存在你的裝置，以及架設這個站台的人（下稱「管理員」）維護的伺服器上。這份政策說明哪些資料會被存下來、用在哪裡，以及你能怎麼處理。</p>
+      <p>Aster 是開源的個人資產管理軟體：你的資料優先存在本機裝置，啟用同步時會保存於所連線站台（下稱「管理員」）維護的伺服器上。這份政策說明哪些資料會被存下來、用在哪裡，以及你能怎麼處理。</p>
       <H>我們存哪些資料</H>
       <ul>
         <li><b>帳號</b>：使用者名稱、Email、密碼（只存雜湊，連管理員都看不到原文）。</li>

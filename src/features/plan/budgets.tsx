@@ -1,6 +1,6 @@
 /**
  * 預算：月／週／自訂週期、總額或分類／專案預算、結轉、警示門檻。
- * 卡片顯示進度條、剩餘金額、剩餘天數、今日可用（Moze 式動態每日額度）、推估期末花費、超支警示。
+ * 卡片顯示進度條、剩餘金額、剩餘天數、今日可用（動態每日額度）、推估期末花費、超支警示。
  */
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';

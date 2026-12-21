@@ -1,7 +1,7 @@
 {
   "name": "aster",
   "private": true,
-  "version": "0.1.342",
+  "version": "0.1.343",
   "type": "module",
   "scripts": {
     "dev": "vite --port 9122",
@@ -12,6 +12,7 @@
     "test:e2e": "node tests/e2e/travel-smoke.mjs",
     "test:e2e:core": "node tests/e2e/core-ledger-smoke.mjs",
     "typecheck": "tsc --noEmit",
+    "check:docs": "node scripts/check-docs.mjs",
     "icons": "node scripts/gen-icons.mjs",
     "pack:nas": "sh scripts/pack-nas.sh",
     "lint": "eslint .",
