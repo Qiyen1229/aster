@@ -1,5 +1,8 @@
 # 變更紀錄
 
+## 0.1.349（2026-12-21）— 修復 CI web 舊測試殘留
+- 更新 `tests/unit/aichat-routing.test.ts`：配合 `v0.1.347` 移除 `localTalk.ts`，將「我的中國信託有多少錢」改驗證分流至 `aiAsk`。
+
 ## 0.1.348（2026-12-21）— LINE／Discord／Telegram 週報與異常升級為原生圖表卡片（方案 A）
 - 後端 `outgoing.py` 與 `schema/notify.py` 支援 `subtitle` 與 `bars`（最多 6 條百分比長條圖），LINE Flex Message 原生繪製雙欄 KPI 格線與彩色橫向長條圖（免外部圖床、不外洩資料），Discord／Telegram 同步附上 Unicode 條狀圖。
 - 修復 `notifications.ts` 在開啟背景推播時連帶跳過對外通道轉送、且週報／月報誤以 `anomaly` 事件發送的問題；`push_service.py` 略過轉送 `weekly:`／`monthly:` 的佔位文字「點開看看」，避免 LINE 重複收到兩則訊息。
