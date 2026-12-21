@@ -165,7 +165,7 @@ export async function reserveInboxSource(sourceId: string | undefined, shape: st
 
 export async function commitManualEntry(sourceId: string | undefined, save: () => Promise<void>, shape = ['transactions']): Promise<boolean> {
   if (sourceId && !await db.meta.get(`booked:${sourceId}`)) await reserveInboxSource(sourceId, shape);
-  return db.transaction('rw', [db.transactions, db.transfers, db.accounts, db.attachments, db.debts, db.people, db.durables, db.rules, db.meta, db.settings, db.exchange_rates, db.categories, db.stock_trades, db.wishes], async () => {
+  return db.transaction('rw', [db.transactions, db.transfers, db.accounts, db.attachments, db.debts, db.people, db.durables, db.rules, db.meta, db.settings, db.exchange_rates, db.categories, db.stock_trades], async () => {
     const key = sourceId ? `booked:${sourceId}` : undefined;
     const rowId = sourceId ? `${sourceId}-0` : undefined;
     if (key) {

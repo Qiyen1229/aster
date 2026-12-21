@@ -133,14 +133,14 @@ def _agent_plan_payload(body: AgentPlanRequest) -> tuple[dict, dict]:
     cats, accs = _clean_names(body.categories), _clean_names(body.accounts)
     people, goals, stocks = _clean_names(body.people), _clean_names(body.goals), _clean_names(body.stocks)
     projects, recurring, tags = _clean_names(body.projects), _clean_names(body.recurring), _clean_names(body.tags)
-    wishes, durables, inbox = _clean_names(body.wishes), _clean_names(body.durables), _clean_names(body.inbox)
+    durables, inbox = _clean_names(body.durables), _clean_names(body.inbox)
     payload: dict = {"今天": body.today, "需求": body.text, "可選分類": cats, "可選帳戶": accs}
     for key, names in (("可選對象", people), ("可選目標", goals), ("可選標的代號", stocks), ("可選專案", projects), ("可選週期", recurring),
-                       ("可選標籤", tags), ("可選願望", wishes), ("可選耐久財", durables), ("收件匣待確認", inbox)):
+                       ("可選標籤", tags), ("可選耐久財", durables), ("收件匣待確認", inbox)):
         if names:
             payload[key] = names
     kwargs = {"people": people, "goals": goals, "stocks": stocks, "projects": projects, "recurring": recurring,
-              "wishes": wishes, "durables": durables, "inbox": inbox}
+              "durables": durables, "inbox": inbox}
     return payload, kwargs
 
 

@@ -58,7 +58,7 @@ function RemindersContent({ onGo, lastCheckedAt }: { onGo?: () => void; lastChec
       )}
       <AttentionCard onGo={onGo} hideInbox={inboxList.length > 0} />
       {list.length === 0 ? (
-        <EmptyState emoji="🔕" title="目前沒有通知" text="帳單到期、預算警示、訂閱續約與到價提醒都會出現在這裡。" />
+        <EmptyState emoji="🔕" title="目前沒有通知" text="帳單到期、預算警示與訂閱續約都會出現在這裡。" />
       ) : (
         <section aria-label="通知紀錄">
           <div className="rem-section-title">通知紀錄</div>

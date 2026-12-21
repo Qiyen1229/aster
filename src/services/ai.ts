@@ -305,9 +305,9 @@ export interface AgentPlanValue { summary: string; steps: { tool: string; args: 
  * 只送這一句話與分類／帳戶名稱，不送任何帳目；AI 不能執行任何事，結果在本機預覽並由使用者確認才會寫入。
  */
 export async function aiAgentPlan(text: string, screen?: string, onPartial?: (summary: string) => void): Promise<{ plan: AgentPlanValue; quota: AiQuota }> {
-  const [cats, accs, ctx, debts, people, goals, stocks, projects, recurring, tags, wishes, durables] = await Promise.all([
+  const [cats, accs, ctx, debts, people, goals, stocks, projects, recurring, tags, durables] = await Promise.all([
     db.categories.toArray(), db.accounts.toArray(), parseContext(), db.debts.toArray(), db.people.toArray(), db.goals.toArray(), db.stocks.toArray(),
-    db.projects.toArray(), db.recurring_rules.toArray(), db.tags.toArray(), db.wishes.toArray(), db.durables.toArray(),
+    db.projects.toArray(), db.recurring_rules.toArray(), db.tags.toArray(), db.durables.toArray(),
   ]);
   const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
   const owing = new Set(debts.filter((d) => !d.deletedAt && !d.settled).map((d) => d.personId));
@@ -322,7 +322,6 @@ export async function aiAgentPlan(text: string, screen?: string, onPartial?: (su
     projects: uniq(projects.filter((p) => !p.deletedAt && p.status === 'active').map((p) => p.name)).slice(0, 40),
     recurring: uniq(recurring.filter((r) => !r.deletedAt).map((r) => r.name)).slice(0, 60),
     tags: uniq(tags.map((t) => t.name)).slice(0, 60),
-    wishes: uniq(wishes.filter((w) => !w.deletedAt && w.status === 'waiting').map((w) => w.name)).slice(0, 40),
     durables: uniq(durables.filter((x) => !x.deletedAt && x.status === 'active').map((x) => x.name)).slice(0, 60),
     // 提到收件匣才送待確認項目的標籤（只送商家／備註，不送金額）
     inbox: /收件[匣夾]/.test(text) ? (await loadInboxReadOnly().catch(() => [])).slice(0, 30).map((e) => (e.item.merchant || e.drafts[0]?.note || e.item.text.slice(0, 20)).slice(0, 30)) : [],

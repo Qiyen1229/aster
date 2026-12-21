@@ -79,7 +79,6 @@ describe('階段二：設定搜尋索引與覆蓋檢查', () => {
       'inbox.minConfidence',
       'inbox.defaultAccount',
       'inbox.cardMap',
-      'rules.simulator',
       'rules.health',
     ];
     for (const id of movedIds) {

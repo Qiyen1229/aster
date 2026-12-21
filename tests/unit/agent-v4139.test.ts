@@ -350,23 +350,7 @@ describe('耐久財', () => {
   });
 });
 
-describe('觀察清單與股利', () => {
-  it('加入觀察＋到價提醒；對已觀察標的再設提醒是附加；還原後清空', async () => {
-    const steps = await previewPlan([
-      step('add_watch', { symbol: '0050', price: 200, op: '>=' }),
-      step('add_watch', { symbol: '0050', price: 150, op: '<=' }),
-    ]);
-    const log = await applyPlan(steps, '觀察 0050');
-    const w = (await db.watchlist.toArray())[0];
-    expect(w.stockId).toBe('s50');
-    expect(w.alerts).toEqual([
-      { op: '>=', priceDec: '200', enabled: true },
-      { op: '<=', priceDec: '150', enabled: true },
-    ]);
-    expect((await undoOp(log.id)).skipped).toBe(0);
-    expect(await db.watchlist.count()).toBe(0);
-  });
-
+describe('股利', () => {
   it('買進後記現金股利：扣匯費後實拿入帳；還原後股利、帳目、交易全復原', async () => {
     const steps = await previewPlan([
       step('buy_stock', { symbol: '0050', shares: 1000, account: '台新', date: addDays(today, -30) }),
@@ -391,13 +375,11 @@ describe('觀察清單與股利', () => {
     expect((await db.stock_trades.toArray()).every((t) => t.deletedAt)).toBe(true);
   });
 
-  it('擋下：沒有持股就記股利、投資頁沒有的標的', async () => {
+  it('擋下：沒有持股就記股利', async () => {
     const steps = await previewPlan([
       step('add_dividend', { symbol: '0050', per_share: 2 }),
-      step('add_watch', { symbol: '2330', price: 1000 }),
     ]);
     expect(steps[0].preview.blocked).toContain('沒有「0050」的持股');
-    expect(steps[1].preview.blocked).toContain('投資頁裡沒有');
   });
 });
 

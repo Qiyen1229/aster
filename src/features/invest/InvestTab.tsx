@@ -172,7 +172,6 @@ export default function InvestTab() {
 
           <div className="btn-row" style={{ marginBottom: 12 }}>
             <button className="btn small" style={{ flex: 1 }} onClick={() => setAdding(true)}><Icon name="plus" size={16} />交易</button>
-            <button className="btn small tinted" style={{ flex: 1 }} onClick={() => navigate('/invest/watchlist')}>觀察清單</button>
             <button className="btn small tinted" style={{ flex: 1 }} onClick={() => navigate('/invest/dividends')}>股利</button>
           </div>
 

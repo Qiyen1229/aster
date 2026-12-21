@@ -12,7 +12,7 @@ from app.service.ai_service import _agent_plan_payload
 TODAY = date(2026, 11, 9)
 CATS, ACCS = ["午餐", "飲料"], ["錢包", "中國信託"]
 KW = dict(people=["小明"], goals=["日本旅遊"], stocks=["0050"], projects=["沖繩"],
-          recurring=["Netflix"], wishes=["耳機"], durables=["相機"], inbox=["全家"])
+          recurring=["Netflix"], durables=["相機"], inbox=["全家"])
 
 
 def plan(steps: list[dict], **kw) -> list[dict]:
@@ -28,9 +28,8 @@ def test_new_tools_pass_validation() -> None:
         {"tool": "manage_inbox", "args": {"action": "book", "keyword": "全家"}},
         {"tool": "add_category", "args": {"name": "毛孩", "kind": "expense", "parent": "午餐"}},
         {"tool": "add_dividend", "args": {"symbol": "0050", "per_share": 2, "kind": "cash"}},
-        {"tool": "add_wish", "args": {"name": "鍵盤", "price": 3000, "cool_days": 14, "url": "https://example.com"}},
     ])
-    assert [s["tool"] for s in ok] == ["add_installment", "add_project", "set_travel_mode", "manage_recurring", "manage_inbox", "add_category", "add_dividend", "add_wish"]
+    assert [s["tool"] for s in ok] == ["add_installment", "add_project", "set_travel_mode", "manage_recurring", "manage_inbox", "add_category", "add_dividend"]
     assert ok[0]["args"]["periods"] == 12 and ok[0]["args"]["apr"] == 0
     assert ok[1]["args"]["currency"] == "JPY" and ok[1]["args"]["is_travel"] is True
     assert ok[2]["args"] == {"project": "沖繩"}
@@ -38,41 +37,35 @@ def test_new_tools_pass_validation() -> None:
     assert ok[4]["args"] == {"action": "book", "keyword": "全家"}
     assert ok[5]["args"]["parent"] == "午餐"
     assert ok[6]["args"]["per_share"] == 2.0
-    assert ok[7]["args"]["cool_days"] == 14 and ok[7]["args"]["url"] == "https://example.com"
 
 
 def test_more_new_tools() -> None:
     ok = plan([
-        {"tool": "decide_wish", "args": {"name": "耳機", "decision": "extend"}},
         {"tool": "manage_durable", "args": {"action": "add", "name": "單車", "cost": 20000, "life_years": 10}},
         {"tool": "manage_durable", "args": {"action": "use", "name": "相機"}},
         {"tool": "manage_durable", "args": {"action": "sell", "name": "相機", "price": 0, "account": "錢包"}},
-        {"tool": "add_watch", "args": {"symbol": "0050", "price": 200, "op": "<="}},
         {"tool": "delete_transfer", "args": {"match": {"from_account": "錢包", "amount": 500}}},
         {"tool": "manage_debt", "args": {"person": "小明", "action": "unsettle", "amount": 3500}},
         {"tool": "edit_goal", "args": {"goal": "日本旅遊", "set": {"target_amount": 200000, "deadline": "2027-06-30", "account": "錢包", "status": "archived"}}},
     ])
-    assert len(ok) == 8
-    assert ok[0]["args"] == {"name": "耳機", "decision": "extend"}
-    assert ok[1]["args"]["cost"] == 20000.0 and ok[1]["args"]["life_years"] == 10
-    assert ok[3]["args"]["price"] == 0.0  # 淘汰填 0 要放行
-    assert ok[4]["args"]["op"] == "<="
-    assert ok[5]["args"]["match"]["amount"] == 500.0
-    assert ok[6]["args"]["action"] == "unsettle"
-    assert ok[7]["args"]["set"]["status"] == "archived" and ok[7]["args"]["set"]["account"] == "錢包"
+    assert len(ok) == 6
+    assert ok[0]["args"]["cost"] == 20000.0 and ok[0]["args"]["life_years"] == 10
+    assert ok[2]["args"]["price"] == 0.0  # 淘汰填 0 要放行
+    assert ok[3]["args"]["match"]["amount"] == 500.0
+    assert ok[4]["args"]["action"] == "unsettle"
+    assert ok[5]["args"]["set"]["status"] == "archived" and ok[5]["args"]["set"]["account"] == "錢包"
 
 
 def test_add_account_and_travel_back_to_normal() -> None:
     ok = plan([
         {"tool": "add_account", "args": {"name": "現金", "type": "cash", "initial_balance": 500}},
         {"tool": "set_travel_mode", "args": {"project": None}},
-        {"tool": "add_watch", "args": {"symbol": "0050"}},
-        {"tool": "add_wish", "args": {"name": "滑鼠", "price": 1500, "url": "javascript:alert(1)"}},
+        {"tool": "add_wish", "args": {"name": "滑鼠", "price": 1500, "url": "javascript:alert(1)"}},  # 已移除：丟掉
+        {"tool": "add_watch", "args": {"symbol": "0050"}},  # 已移除：丟掉
     ])
+    assert len(ok) == 2
     assert ok[0]["args"] == {"name": "現金", "type": "cash", "currency": None, "initial_balance": 500.0}
     assert ok[1]["args"] == {"project": None}
-    assert ok[2]["args"]["price"] is None and ok[2]["args"]["op"] is None
-    assert ok[3]["args"]["url"] is None  # 非 http(s) 網址不傳
 
 
 def test_signed_initial_balance_and_explicit_dividend_fee() -> None:
@@ -149,13 +142,14 @@ def test_transaction_extensions() -> None:
 
 def test_prompt_and_payload_carry_new_context() -> None:
     for tool in ("add_installment", "add_project", "set_travel_mode", "manage_recurring", "manage_inbox", "add_category",
-                 "add_dividend", "add_wish", "decide_wish", "manage_durable", "add_watch", "delete_transfer", "manage_debt", "edit_goal", "add_account"):
+                 "add_dividend", "manage_durable", "delete_transfer", "manage_debt", "edit_goal", "add_account"):
         assert tool in ai_tasks.AGENT_PLAN
     body = AgentPlanRequest(text="收件匣的都記一記", categories=CATS, accounts=ACCS, today="2026-11-09",
-                            projects=["沖繩"], recurring=["Netflix"], tags=["工作"], wishes=["耳機"], durables=["相機"], inbox=["全家"])
+                            projects=["沖繩"], recurring=["Netflix"], tags=["工作"], durables=["相機"], inbox=["全家"])
     payload, kw = _agent_plan_payload(body)
     assert payload["可選專案"] == ["沖繩"] and payload["可選週期"] == ["Netflix"] and payload["可選標籤"] == ["工作"]
-    assert payload["可選願望"] == ["耳機"] and payload["可選耐久財"] == ["相機"] and payload["收件匣待確認"] == ["全家"]
+    assert payload["可選耐久財"] == ["相機"] and payload["收件匣待確認"] == ["全家"]
+    assert "可選願望" not in payload
     assert kw["projects"] == ["沖繩"] and kw["inbox"] == ["全家"]
     # 空清單不送，避免提示詞膨脹
     payload2, _ = _agent_plan_payload(AgentPlanRequest(text="嗨", categories=CATS, accounts=ACCS, today="2026-11-09"))

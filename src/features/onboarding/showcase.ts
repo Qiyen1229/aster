@@ -43,7 +43,7 @@ export const CANDIDATES: ShowcaseFeature[] = [
   {
     id: 'agent', icon: 'sliders', title: '一句話整理帳本', since: '0.1.6', power: 5, novelty: 5,
     pitch: '用說的批次整理，先預覽、可以一鍵還原',
-    bullets: ['記帳改帳之外：分期、專案、訂閱、願望、耐用品、分帳都能用說的', '最多 8 個步驟一起做：全部成功或全部不動', '執行後整包可還原，刪除的帳目也能救回來'],
+    bullets: ['記帳改帳之外：分期、專案、訂閱、耐用品、分帳都能用說的', '最多 8 個步驟一起做：全部成功或全部不動', '執行後整包可還原，刪除的帳目也能救回來'],
     howto: '在 Cilo 對話框直接說出你想整理的事',
   },
   {
@@ -85,7 +85,7 @@ export const CANDIDATES: ShowcaseFeature[] = [
   {
     id: 'invest', icon: 'pie', title: '投資組合', since: '0.1.1', power: 4, novelty: 2,
     pitch: '台股、美股的損益一目了然',
-    bullets: ['手續費、證交稅自動算', '已實現／未實現損益、XIRR', '股利行事曆與到價提醒'],
+    bullets: ['手續費、證交稅自動算', '已實現／未實現損益、XIRR', '股利行事曆與配息試算'],
     howto: '底部導覽列的「投資」',
   },
   {
@@ -115,7 +115,7 @@ export const CANDIDATES: ShowcaseFeature[] = [
   {
     id: 'swipe-undo', icon: 'trash', title: '左滑刪除可復原', since: '0.1.12', power: 3, novelty: 2,
     pitch: '列表左滑就刪，3 秒內隨時反悔',
-    bullets: ['專案、預算、週期、目標、願望、分期、耐用品都適用', '列先收合消失、3 秒後才真正刪除', '通知附倒數條，點「復原」整列回來'],
+    bullets: ['專案、預算、週期、目標、分期、耐用品都適用', '列先收合消失、3 秒後才真正刪除', '通知附倒數條，點「復原」整列回來'],
     howto: '列表列上往左滑超過門檻放開；3 秒內點通知的「復原」',
   },
   {

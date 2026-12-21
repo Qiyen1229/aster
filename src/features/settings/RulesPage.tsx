@@ -1,6 +1,6 @@
 /**
  * 自動分類規則：備註／商家文字 → 分類（可加標籤）。
- * 包含三頁籤：規則清單（含生命週期狀態與信心度）、規則模擬器（含近 90 天歷史 Dry-run）、規則健康儀表板。
+ * 包含規則清單（含生命週期狀態與信心度）與規則健康儀表板。
  */
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -10,14 +10,11 @@ import type { CategoryRule, RuleStatus } from '@/db/types';
 import { useAccounts, useCategories } from '@/app/hooks';
 import { computeRuleConfidence } from '@/services/decisionLog';
 import { CONFIDENCE_LABEL } from '@/features/inbox/InboxDecisionUI';
-import { EmptyState, Segmented } from '@/ui/controls';
+import { EmptyState } from '@/ui/controls';
 import { Disclosure } from '@/ui/Collapse';
 import { Icon } from '@/ui/Icon';
 import { blankRule, RULE_MATCH_LABEL, RuleEditorSheet, ruleTargetSummary, type RuleDraft } from './RuleEditorSheet';
-import { RulesSimulatorTab } from './RulesSimulatorTab';
 import { RULE_STATUS_LABEL, RulesHealthTab } from './RulesHealthTab';
-
-type ToolsTab = 'simulator' | 'health';
 
 function effectiveStatus(r: CategoryRule): RuleStatus {
   if (r.status === 'retired') return 'retired';
@@ -30,7 +27,6 @@ export default function RulesPage() {
   const { map: catMap } = useCategories();
   const { map: accMap } = useAccounts();
   const rules = (useLiveQuery(() => db.rules.orderBy('priority').toArray(), []) ?? []).filter((r) => !r.deletedAt);
-  const [toolTab, setToolTab] = useState<ToolsTab>('simulator');
   const [draft, setDraft] = useState<RuleDraft | null>(null);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | RuleStatus>('all');
@@ -145,24 +141,13 @@ export default function RulesPage() {
       )}
 
       <Disclosure
-        summary="進階工具（規則模擬器／規則健康）"
+        summary="規則健康"
         className="set-details"
         style={{ marginTop: 14 }}
-        focusIds={['rules.simulator', 'rules.health']}
+        focusIds={['rules.health']}
       >
-        <div style={{ margin: '10px 0 12px' }} data-setting-id="rules.simulator">
-          <Segmented
-            value={toolTab}
-            ariaLabel="進階規則工具"
-            onChange={setToolTab}
-            options={[
-              { value: 'simulator', label: '規則模擬器' },
-              { value: 'health', label: '規則健康' },
-            ]}
-          />
-        </div>
-        <div data-setting-id="rules.health">
-          {toolTab === 'simulator' ? <RulesSimulatorTab /> : <RulesHealthTab onEditRule={(d) => setDraft(d)} />}
+        <div data-setting-id="rules.health" style={{ marginTop: 10 }}>
+          <RulesHealthTab onEditRule={(d) => setDraft(d)} />
         </div>
       </Disclosure>
 

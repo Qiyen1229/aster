@@ -480,7 +480,7 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
     expect(useSettings.getState().inbox.blockRules).toEqual([{ field: 'merchant', value: '星巴克' }]);
   });
 
-  it('RulesPage 規則清單可顯示狀態與信心並手動升為啟用；可切換至規則模擬器（含 Dry-run）與規則健康', async () => {
+  it('RulesPage 規則清單可顯示狀態與信心；可展開規則健康並暫停規則', async () => {
     const now = Date.now();
     const today = todayKey();
     await db.rules.put({
@@ -573,64 +573,11 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
     // 列表移除「升為啟用」手動按鈕
     expect(findButton(host, '升為啟用')).toBeUndefined();
 
-    // 展開進階工具（規則模擬器／規則健康）
-    const toolsToggle = findButton(host, '進階工具');
+    // 展開規則健康
+    const toolsToggle = findButton(host, '規則健康');
     expect(toolsToggle).toBeTruthy();
     await act(async () => {
       toolsToggle!.click();
-    });
-
-    // Switch to 規則模擬器
-    const toolsBar = host.querySelector('[aria-label="進階規則工具"]')!;
-    const simTab = findButton(toolsBar, '規則模擬器');
-    expect(simTab).toBeTruthy();
-    await act(async () => {
-      simTab!.click();
-    });
-
-    const textInput = host.querySelector('input[placeholder*="全聯"]') as HTMLInputElement;
-    expect(textInput).toBeTruthy();
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-      setter.call(textInput, '於 全聯 消費 NT$200');
-      textInput.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-
-    const runSimBtn = findButton(host, '執行模擬預覽');
-    expect(runSimBtn).toBeTruthy();
-    await act(async () => {
-      runSimBtn!.click();
-    });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 30));
-    });
-    const result = host.querySelector('[data-testid="simulator-preview-result"]');
-    expect(result?.textContent).toContain('餐飲');
-    expect(result?.textContent).toContain('待確認');
-    expect(result?.querySelector('[data-testid="simulator-disposition-reason"]')?.textContent).toBeTruthy();
-    expect(result?.querySelector('[data-testid="applied-rule-fields"]')?.textContent).toContain('分類規則');
-
-    const dryRunBtn = findButton(host, '近 90 天歷史資料 Dry-run');
-    expect(dryRunBtn).toBeTruthy();
-    await act(async () => {
-      dryRunBtn!.click();
-    });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 30));
-    });
-    const dryText = host.querySelector('[data-testid="dryrun-result"]')?.textContent ?? '';
-    expect(dryText).toContain('共掃描 1 筆近 90 天帳目，有 1 筆分類或帳戶會受影響');
-    expect(dryText).toContain('其他支出 → 餐飲');
-
-    // Verify dry-run is read-only
-    const txAfter = await db.transactions.get('tx-hist-1');
-    expect(txAfter?.categoryId).toBe('exp-other_exp');
-
-    // Switch to 規則健康
-    const healthTab = findButton(host.querySelector('[aria-label="進階規則工具"]')!, '規則健康');
-    expect(healthTab).toBeTruthy();
-    await act(async () => {
-      healthTab!.click();
     });
     await act(async () => {
       await new Promise((r) => setTimeout(r, 40));

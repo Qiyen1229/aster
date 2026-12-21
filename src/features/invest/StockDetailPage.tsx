@@ -1,6 +1,6 @@
 /**
  * 個股頁：現價與漲跌、市場狀態、走勢（1D/1W/1M/3M/1Y/ALL，標示平均成本）、持倉計算、
- * 「若今天賣出」扣除費稅後淨損益、成本／現價殖利率、交易與股利紀錄、手動輸入現價、加入觀察清單。
+ * 「若今天賣出」扣除費稅後淨損益、成本／現價殖利率、交易與股利紀錄、手動輸入現價。
  */
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import Decimal from 'decimal.js';
@@ -8,7 +8,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/schema';
 import type { Dividend, StockTrade } from '@/db/types';
-import { addWatch, deleteDividend, deleteTrade, removeWatch, restoreTrade } from '@/db/repo/invest';
+import { deleteDividend, deleteTrade, restoreTrade } from '@/db/repo/invest';
 import { MARKET_STATE_LABEL, marketState } from '@/domain/invest/market-hours';
 import { formatMoney } from '@/domain/money';
 import { usePortfolio, fmtShares } from '@/services/portfolio';
@@ -38,7 +38,6 @@ export default function StockDetailPage() {
   const price = useLiveQuery(() => db.price_cache.get(id), [id]);
   const trades = useLiveQuery(() => db.stock_trades.where('stockId').equals(id).filter((t) => !t.deletedAt).toArray(), [id]);
   const dividends = useLiveQuery(() => db.dividends.where('stockId').equals(id).toArray(), [id]);
-  const watch = useLiveQuery(() => db.watchlist.where('stockId').equals(id).first(), [id]);
   const pf = usePortfolio();
   const h = pf ? [...pf.holdings, ...pf.closed].find((x) => x.stock.id === id) : undefined;
   const [range, setRange] = useState<HistoryRange>('3m');
@@ -102,9 +101,7 @@ export default function StockDetailPage() {
       <header className="topbar">
         <button className="icon-btn" aria-label="返回" onClick={() => navigate(-1)}><Icon name="chevronL" /></button>
         <h1>{stock.symbol}</h1>
-        <button className="icon-btn" aria-label={watch ? '移出觀察清單' : '加入觀察清單'} onClick={() => (watch ? void removeWatch(watch.id) : void addWatch(stock.id))}>
-          <Icon name="template" className={watch ? 'accent' : ''} />
-        </button>
+        <span className="icon-btn" aria-hidden="true" />
       </header>
       <section style={{ padding: '0 4px 8px' }}>
         <div style={{ fontWeight: 600 }}>{stock.name} <span className="muted" style={{ fontSize: '0.8rem' }}>{MARKET_LABEL[stock.market]}{stock.industry ? ` · ${stock.industry}` : ''} · {cur}</span></div>

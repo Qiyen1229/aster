@@ -74,7 +74,6 @@ const Onboarding = lazy(() => import('./features/onboarding/Onboarding'));
 const ProjectDetailPage = lazy(() => import('./features/plan/projects').then((m) => ({ default: m.ProjectDetailPage })));
 const YearReview = lazy(() => import('./features/reports/YearReview'));
 const StockDetailPage = lazy(() => import('./features/invest/StockDetailPage'));
-const WatchlistPage = lazy(() => import('./features/invest/WatchlistPage'));
 const DividendsPage = lazy(() => import('./features/invest/DividendsPage'));
 const FxPage = lazy(() => import('./features/settings/FxPage'));
 const InvestSettingsPage = lazy(() => import('./features/settings/InvestSettingsPage'));
@@ -384,7 +383,6 @@ export default function App() {
             <Route path="/reports/cashflow" element={<CashflowPage />} />
             <Route path="/reports/summary" element={<SummaryPage />} />
             <Route path="/invest/stock/:id" element={<StockDetailPage />} />
-            <Route path="/invest/watchlist" element={<WatchlistPage />} />
             <Route path="/invest/dividends" element={<DividendsPage />} />
             <Route path="/invest" element={<Navigate to="/accounts?tab=invest" replace />} />
             <Route path="/settings/fx" element={<FxPage />} />

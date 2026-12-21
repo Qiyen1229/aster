@@ -15,7 +15,7 @@ import { db, uid } from '@/db/schema';
 import { bookDrafts, inboxDraftShape, reserveInboxSource } from './quickentry';
 import { addDebts, addInstallment, addLoan, confirmPending, deleteBudget, deleteInstallment, deleteProject, deleteRecurringRule, findOrCreatePerson, removeLoan, saveBudget, saveGoal, saveProject, saveRecurring, settleDebt, skipPending, unsettleDebt } from '@/db/repo/plan';
 import { addTransaction, addTransfer, deleteTransactions, deleteTransfers, restoreTransactions, restoreTransfers, updateTransaction, type TxInput } from '@/db/repo/ledger';
-import { addTrade, addWatch, deleteDividend, deleteTrade, saveDividend, updateAlerts } from '@/db/repo/invest';
+import { addTrade, deleteDividend, deleteTrade, saveDividend } from '@/db/repo/invest';
 import { addDurable, addUse, sellDurable, syncTxDurable } from '@/db/repo/durables';
 import { accountTypeInfo, addAccount, deleteOrArchiveAccount } from '@/db/repo/accounts';
 import { addCategory, deleteOrArchiveCategory } from '@/db/repo/categories';
@@ -38,7 +38,7 @@ const KEEP_DAYS = 7;
 const KEEP_N = 20;
 
 type Table = 'transactions' | 'budgets' | 'recurring_rules' | 'goals' | 'rules' | 'transfers' | 'debts' | 'stock_trades'
-  | 'categories' | 'accounts' | 'projects' | 'wishes' | 'durables' | 'installments' | 'dividends' | 'watchlist' | 'settings';
+  | 'categories' | 'accounts' | 'projects' | 'durables' | 'installments' | 'dividends' | 'settings';
 interface Change {
   table: Table;
   id: string;
@@ -66,7 +66,7 @@ export interface AgentOpLog {
 
 /** 執行與還原都會動到的資料表（同一個 Dexie 交易） */
 const txTables = () => [db.transactions, db.transfers, db.accounts, db.attachments, db.durables, db.budgets, db.recurring_rules, db.goals, db.rules,
-  db.debts, db.people, db.stocks, db.stock_trades, db.settings, db.meta, db.categories, db.projects, db.tags, db.wishes, db.installments, db.dividends, db.watchlist, db.exchange_rates, db.templates];
+  db.debts, db.people, db.stocks, db.stock_trades, db.settings, db.meta, db.categories, db.projects, db.tags, db.installments, db.dividends, db.exchange_rates, db.templates];
 
 const settingsRevision = () => {
   const s = useSettings.getState();
@@ -86,13 +86,13 @@ export async function loadAgentData(): Promise<AgentData> {
   const st = useSettings.getState();
   const settings = settingsRevision();
   const [categories, accounts, budgets, recurring, goals, rules, debtRows, people, stockRows, prices, tradeRows, txs,
-    projectRows, tagRows, wishRows, durableRows, transferRows, watchRows, exchangeRates, revision] = await db.transaction('r', [...txTables(), db.price_cache], () => Promise.all([
+    projectRows, tagRows, durableRows, transferRows, exchangeRates, revision] = await db.transaction('r', [...txTables(), db.price_cache], () => Promise.all([
     db.categories.toArray(), db.accounts.toArray(), db.budgets.toArray(), db.recurring_rules.toArray(), db.goals.toArray(), db.rules.toArray(),
     db.debts.toArray(), db.people.toArray(), db.stocks.toArray(), db.price_cache.toArray(), db.stock_trades.toArray(),
     db.transactions.where('date').aboveOrEqual(addDays(today, -365)).toArray().then((rows) => rows.filter((t) => !t.deletedAt)), // 先整批讀再過濾：Dexie 的 .filter() 會逐筆走游標，上萬筆時慢很多
-    db.projects.toArray(), db.tags.toArray(), db.wishes.toArray(), db.durables.toArray(),
+    db.projects.toArray(), db.tags.toArray(), db.durables.toArray(),
     db.transfers.where('date').aboveOrEqual(addDays(today, -365)).toArray().then((rows) => rows.filter((t) => !t.deletedAt)),
-    db.watchlist.toArray(), db.exchange_rates.toArray(), stateRevision(),
+    db.exchange_rates.toArray(), stateRevision(),
   ]));
   const inbox = (await loadInboxReadOnly().catch(() => [])).map((entry) => ({
     ...entry, needsAccountConfirmation: needsInboxAccountConfirmation(entry.drafts, st.inbox.defaultAccountId),
@@ -112,8 +112,7 @@ export async function loadAgentData(): Promise<AgentData> {
     stocks: stockRows.filter((x) => !x.deletedAt).map((x) => ({ id: x.id, symbol: x.symbol, name: x.name, market: x.market, currency: x.currency, assetType: x.assetType, lotSize: x.lotSize, priceDec: priceOf.get(x.id), taxRateDec: x.taxRateDec })), holdings,
     feeConfig: twFeeConfig(st.invest), defaultBrokerageId: st.invest.defaultBrokerageId || undefined,
     projects: projectRows.filter((x) => !x.deletedAt), tags: tagRows.map((t) => ({ id: t.id, name: t.name })),
-    wishes: wishRows.filter((x) => !x.deletedAt), durables: durableRows.filter((x) => !x.deletedAt), transfers: transferRows,
-    watchlist: watchRows.map((w) => ({ stockId: w.stockId, alerts: w.alerts.map((a) => ({ priceDec: a.priceDec, op: a.op, enabled: a.enabled })) })),
+    durables: durableRows.filter((x) => !x.deletedAt), transfers: transferRows,
     inbox, travelProjectId: st.travelModeProjectId, trades: tradeRows, exchangeRates, snapshot: { dbName: db.name, revision, settings },
     deps: { resolveRate, travelDraftDefaults },
   };
@@ -508,26 +507,6 @@ async function executePlan(steps: ResolvedStep[], summary: string, idempotencyKe
         log.changes.push({ table: 'durables', id: before.id, before: { ...before }, stamp: 0 });
         const res = await sellDurable({ id: before.id, endDate: o.endDate, saleMinor: o.saleMinor, income: o.income });
         if (res.saleTx) log.changes.push({ table: 'transactions', id: res.saleTx.id, stamp: 0, undo: 'tx' });
-      } else if (o.kind === 'watch') {
-        const existing = await db.watchlist.where('stockId').equals(o.stockId).first();
-        if (o.priceDec && o.op) {
-          const alert = { op: o.op, priceDec: o.priceDec, enabled: true };
-          if (existing) {
-            log.changes.push({ table: 'watchlist', id: existing.id, before: { ...existing }, stamp: 0 });
-            await updateAlerts(existing.id, [...existing.alerts, alert]);
-          } else {
-            await addWatch(o.stockId);
-            const row = await db.watchlist.where('stockId').equals(o.stockId).first();
-            if (row) {
-              log.changes.push({ table: 'watchlist', id: row.id, stamp: 0 });
-              await updateAlerts(row.id, [alert]);
-            }
-          }
-        } else if (!existing) {
-          await addWatch(o.stockId);
-          const row = await db.watchlist.where('stockId').equals(o.stockId).first();
-          if (row) log.changes.push({ table: 'watchlist', id: row.id, stamp: 0 });
-        }
       } else if (o.kind === 'inbox') {
         for (const entry of o.entries) {
           if (o.action === 'book') {

@@ -171,14 +171,8 @@ AGENT_PLAN = f"""你是記帳 App 的操作助手。使用者用一句話描述�
    args：{{"name":"分類名稱","kind":"expense|income","parent":"主分類名稱或null"}}
 22. add_dividend：記錄股利／配息（symbol 要在可選標的代號清單內）。kind：cash 現金股利、stock 股票股利（配股）；per_share 每股金額（cash）或每股配股數（stock）；持股數 App 會依除息日前的歷史交易計算；ex_date 除息日、pay_date 發放日（沒說就今天）；account 是現金入帳帳戶（沒說用預設證券交割戶）；fee 是匯費，沒有指定就 0，不要擅自加收 10 元。
    args：{{"symbol":"代號","per_share":每股股利或配股數,"kind":"cash|stock","pay_date":"YYYY-MM-DD或null","ex_date":"YYYY-MM-DD或null","account":"帳戶名稱或null","fee":匯費或null}}
-23. add_wish：把想買的非必需品加入願望清單（先冷靜幾天再決定）。cool_days 冷靜天數（沒說就 30）。
-   args：{{"name":"名稱","price":價格,"cool_days":冷靜天數或null,"category":"分類名稱或null","note":"備註或null","url":"連結或null"}}
-24. decide_wish：決定願望清單裡某項（名稱要在「可選願望」內）：bought 買了、abandoned 不買了、extend 再冷靜 7 天。
-   args：{{"name":"願望名稱","decision":"bought|abandoned|extend"}}
 25. manage_durable：管理耐久財（3C、家電、車…大額物品，追蹤持有成本）。action：add＝新增（name＋cost 購入價＋life_years 預計用幾年，沒說就不設）；use＝記「用了一次」（name 要在「可選耐久財」內）；sell＝賣掉或淘汰（price 賣出金額，淘汰填 0；account 有填就同時記一筆二手收入）。
    args：{{"action":"add|use|sell","name":"物品名稱","cost":購入價或null,"life_years":年數或null,"date":"YYYY-MM-DD或null","price":賣出金額或null,"account":"帳戶名稱或null"}}
-26. add_watch：把標的加入觀察清單，可設到價提醒（symbol 要在可選標的代號清單內）。op：'>=' 漲到、'<=' 跌到；price 提醒價（不設提醒就填 null）。
-   args：{{"symbol":"代號","price":提醒價或null,"op":">=|<=|null"}}
 27. delete_transfer：刪除轉帳紀錄（會把兩邊帳戶餘額退回去；軟刪除可還原）。match 至少要有個條件。
    args：{{"match":{{"from_account":"轉出帳戶名稱或null","to_account":"轉入帳戶名稱或null","amount":金額或null,"date_start":"YYYY-MM-DD或null","date_end":"YYYY-MM-DD或null","keywords":["備註關鍵字"]}}}}
 28. manage_debt：管理應收／應付（person 要在可選對象清單內）。action：delete＝刪除這筆欠款（關聯帳目一併刪除）；unsettle＝取消結清（結清時記的帳一併刪除）。amount 有填就只處理該金額的那筆。
@@ -345,13 +339,13 @@ def v_search_plan(data: object, categories: list[str], accounts: list[str], tags
 AGENT_TOOLS = ("reclassify", "set_budget", "add_recurring", "prepayment_sim", "add_goal", "add_rule",
                "add_transaction", "transfer", "settle_debt", "goal_deposit", "buy_stock", "sell_stock", "edit_transaction", "delete_transaction",
                "add_installment", "add_project", "set_travel_mode", "manage_recurring", "manage_inbox", "add_category", "add_dividend",
-               "add_wish", "decide_wish", "manage_durable", "add_watch", "delete_transfer", "manage_debt", "edit_goal", "add_account")
+               "manage_durable", "delete_transfer", "manage_debt", "edit_goal", "add_account")
 AGENT_MAX_STEPS = 8
 
 
 def v_agent_plan(data: object, categories: list[str], accounts: list[str], today: date, *, people: list[str] | None = None,
                  goals: list[str] | None = None, stocks: list[str] | None = None, projects: list[str] | None = None,
-                 recurring: list[str] | None = None, wishes: list[str] | None = None, durables: list[str] | None = None,
+                 recurring: list[str] | None = None, durables: list[str] | None = None,
                  inbox: list[str] | None = None) -> dict:
     """把模型規劃的步驟整理成乾淨的結構：只留白名單工具、名稱必須在使用者名單內、數字與日期限制範圍。壞掉的步驟直接丟掉。"""
     d = data if isinstance(data, dict) else {}
@@ -387,7 +381,7 @@ def v_agent_plan(data: object, categories: list[str], accounts: list[str], today
         return n if lo <= n <= hi else None
 
     people, goals, stocks = people or [], goals or [], stocks or []
-    projects, recurring, wishes, durables, inbox = projects or [], recurring or [], wishes or [], durables or [], inbox or []
+    projects, recurring, durables, inbox = projects or [], recurring or [], durables or [], inbox or []
     steps: list[dict] = []
     new_goals: set[str] = set()  # 同一份計畫裡剛建立的目標，後面的 goal_deposit 可以存入
     new_cats: set[str] = set()  # 剛用 add_category 建立的分類，後面的步驟可以直接用
@@ -551,16 +545,6 @@ def v_agent_plan(data: object, categories: list[str], accounts: list[str], today
             kind = a.get("kind") if a.get("kind") in ("cash", "stock") else "cash"
             if sym and per is not None:
                 args = {"symbol": sym, "per_share": per, "kind": kind, "pay_date": day(a.get("pay_date")), "ex_date": day(a.get("ex_date")), "account": accpick(a.get("account")), "fee": money(a.get("fee"), allow_zero=True)}
-        elif tool == "add_wish":
-            name, price = _text(a.get("name"), 30), money(a.get("price"))
-            url = _text(a.get("url"), 200)
-            if name and price is not None:
-                args = {"name": name, "price": price, "cool_days": int_in(a.get("cool_days"), 1, 365), "category": catpick(a.get("category")),
-                        "note": _text(a.get("note"), 60) or None, "url": url if url.startswith(("http://", "https://")) else None}
-        elif tool == "decide_wish":
-            name, decision = pick(a.get("name"), wishes), a.get("decision")
-            if name and decision in ("bought", "abandoned", "extend"):
-                args = {"name": name, "decision": decision}
         elif tool == "manage_durable":
             action, name = a.get("action"), _text(a.get("name"), 30)
             if name and action in ("add", "use", "sell"):
@@ -572,11 +556,6 @@ def v_agent_plan(data: object, categories: list[str], accounts: list[str], today
                     price = money(a.get("price"), allow_zero=True) if action == "sell" else None
                     if action == "use" or price is not None:
                         args = {"action": action, "name": name, "cost": None, "life_years": None, "date": day(a.get("date")), "price": price, "account": accpick(a.get("account")) if action == "sell" else None}
-        elif tool == "add_watch":
-            sym = pick(a.get("symbol"), stocks)
-            price = money(a.get("price"))
-            if sym:
-                args = {"symbol": sym, "price": price, "op": (a.get("op") if a.get("op") in (">=", "<=") else ">=") if price is not None else None}
         elif tool == "delete_transfer":
             m = a.get("match") if isinstance(a.get("match"), dict) else {}
             ds, de = day(m.get("date_start")), day(m.get("date_end"))

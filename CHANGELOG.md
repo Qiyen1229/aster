@@ -1,5 +1,10 @@
 # 變更紀錄
 
+## 0.1.346（2026-12-21）— 移除規則沙盒模擬器、股票觀察清單與 wish 殘留工具
+- 移除規則沙盒模擬器（`RulesSimulatorTab.tsx`），「自動分類規則」折疊區精簡為直接顯示規則健康，並同步更新設定搜尋索引。
+- 移除股票觀察清單與到價提醒（`WatchlistPage.tsx`、`add_watch`、`checkPriceAlerts`、啟動查價與對應 UI／推播說明），報價更新聚焦實際持倉；保留 Dexie `watchlist` 表結構供舊資料遷移與同步相容。
+- 徹底清除 `v0.1.344` 遺留的 `add_wish`／`decide_wish`／`wishes` AI 工具與推播排程；保留 `db.wishes` 表結構供舊資料遷移與同步相容。
+
 ## 0.1.345（2026-12-21）— 新增興櫃官方免費報價，移除港股市場與對話內嵌檢視卡
 - 興櫃報價：`twseOpenApi` 整合櫃買中心免金鑰官方 API（`tpex_esb_latest_statistics`），支援 6 碼成交時間解析、無成交時退回均價／前日均價，並納入台股名單 OpenAPI 搜尋備援。
 - 移除港股市場（`HK`）：清除 `Market` 型別、`market-hours`、`providers`、`search`、`registry`、`InvestTab`、`StockSearch`、`TradeSheet` 與對應文件與測試。

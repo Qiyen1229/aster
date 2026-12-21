@@ -1,11 +1,10 @@
 /**
  * 開啟 App 時的補算任務（不阻塞首屏；網路類與本機類並行，較重的偵測排在瀏覽器閒置時一個接一個做）：
- *  ① 週期帳目到期展開 ② 分期期數入帳 ③ 匯率（>12h）④ 股價更新 ⑤ 到價提醒
- *  ⑥ 每日快照補齊 ⑦ 本地提醒（帳單、預算、訂閱、備份、週報／月報）⑧ 電子發票載具 ⑨ 收件匣
+ *  ① 週期帳目到期展開 ② 分期期數入帳 ③ 匯率（>12h）④ 股價更新
+ *  ⑤ 每日快照補齊 ⑥ 本地提醒（帳單、預算、訂閱、備份、週報／月報）⑦ 電子發票載具 ⑧ 收件匣
  */
 import { db } from '@/db/schema';
 import { processInstallments, processRecurring } from '@/db/repo/plan';
-import { checkPriceAlerts } from '@/db/repo/invest';
 import { refreshRatesIfStale } from './fx';
 import { describeQuoteErrors, refreshQuotes } from './quotes/registry';
 import { takeSnapshot } from './snapshots';
@@ -14,12 +13,12 @@ import { todayKey } from '@/domain/period';
 import { getJson } from './quotes/http';
 import { useSettings } from '@/stores/settings';
 import { notifyUser } from './notify';
-import { notify, runReminderChecks } from './notifications';
+import { runReminderChecks } from './notifications';
 
-/** 需要更新報價的標的：有持股或在觀察清單中 */
+/** 需要更新報價的標的：有持股紀錄者 */
 export async function trackedStocks() {
-  const [trades, watch] = await Promise.all([db.stock_trades.toArray(), db.watchlist.toArray()]);
-  const ids = new Set([...trades.filter((t) => !t.deletedAt).map((t) => t.stockId), ...watch.map((w) => w.stockId)]);
+  const trades = await db.stock_trades.toArray();
+  const ids = new Set(trades.filter((t) => !t.deletedAt).map((t) => t.stockId));
   return (await db.stocks.bulkGet([...ids])).filter((s): s is NonNullable<typeof s> => !!s);
 }
 
@@ -27,8 +26,6 @@ export async function updateAllQuotes(opts: { silent?: boolean } = {}) {
   const stocks = await trackedStocks();
   if (!stocks.length) return null;
   const r = await refreshQuotes(stocks);
-  const hits = await checkPriceAlerts();
-  for (const h of hits) await notify(h.title, h.body, h.url, 'price_alert', h.id);
   await takeSnapshot().catch(() => undefined);
   if (!opts.silent && r.failed.length) {
     notifyUser({ text: `${r.failed.length} 檔報價更新失敗，顯示最後一次價格（${describeQuoteErrors(r.errors)}）`, duration: 7000 });

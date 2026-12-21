@@ -8,7 +8,6 @@ import { DEFAULT_SETTINGS } from '@/db/repo/settings';
 import { useSettings } from '@/stores/settings';
 import { Amount } from '@/ui/controls';
 import { addAccount } from '@/db/repo/accounts';
-import { checkPriceAlerts } from '@/db/repo/invest';
 import { runReminderChecks } from '@/services/notifications';
 import { computeInsights, insightsOn } from '@/services/insights';
 import { addDays, todayKey } from '@/domain/period';
@@ -53,43 +52,6 @@ describe('階段一：收掉假開關後舊設定為 false 仍固定開啟', () 
     expect(snap).toBeDefined();
     expect(Array.isArray(snap.findings)).toBe(true);
     expect(Array.isArray(snap.warnings)).toBe(true);
-  });
-
-  it('checkPriceAlerts 即使 notify.priceAlert=false 仍依觀察清單條件觸發', async () => {
-    await db.stocks.add({
-      id: 's-2330',
-      symbol: '2330',
-      name: '台積電',
-      market: 'TWSE',
-      currency: 'TWD',
-      assetType: 'stock',
-      lotSize: 1000,
-      createdAt: 1,
-      updatedAt: 1,
-    });
-    await db.price_cache.put({
-      stockId: 's-2330',
-      priceDec: '1050',
-      prevCloseDec: '1040',
-      changeDec: '10',
-      changePctDec: '0.96',
-      marketTime: Date.now(),
-      updatedAt: Date.now(),
-      isManual: false,
-      source: 'test',
-    });
-    await db.watchlist.add({
-      id: 'w-2330',
-      stockId: 's-2330',
-      sort: 0,
-      alerts: [{ op: '>=', priceDec: '1000', enabled: true }],
-      createdAt: 1,
-      updatedAt: 1,
-    });
-
-    const hits = await checkPriceAlerts();
-    expect(hits).toHaveLength(1);
-    expect(hits[0].title).toContain('台積電');
   });
 
   it('信用卡繳款提醒在 notify.cardDue=false 時仍提醒，但已設自動扣繳者略過', async () => {

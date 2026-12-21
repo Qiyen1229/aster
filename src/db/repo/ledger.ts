@@ -709,11 +709,10 @@ export async function undoPartialDebtSettlement(targetId: string, origDebtId: st
   });
 }
 
-/** 復原剛記下的一筆交易（含連動刪除耐用品追蹤與還原願望狀態） */
-export async function undoCreatedTransaction(txId: string, opts?: { durableId?: string; wishId?: string }): Promise<void> {
-  await db.transaction('rw', [db.transactions, db.transfers, db.accounts, db.durables, db.debts, db.stock_trades, db.wishes], async () => {
+/** 復原剛記下的一筆交易（含連動刪除耐用品追蹤） */
+export async function undoCreatedTransaction(txId: string, opts?: { durableId?: string }): Promise<void> {
+  await db.transaction('rw', [db.transactions, db.transfers, db.accounts, db.durables, db.debts, db.stock_trades], async () => {
     await deleteTransactions([txId]);
     if (opts?.durableId) await db.durables.delete(opts.durableId);
-    if (opts?.wishId) await db.wishes.update(opts.wishId, { status: 'waiting', decidedAt: undefined, transactionId: undefined, updatedAt: Date.now() });
   });
 }

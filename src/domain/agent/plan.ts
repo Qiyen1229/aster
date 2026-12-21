@@ -12,7 +12,7 @@
  * （後面的步驟看得到前面步驟的結果）。
  * 這幾個會動到帳戶的工具目前只支援主幣別帳戶（外幣需要匯率，請用記帳面板）。
  */
-import type { Account, AppliedRuleIds, Budget, Category, CategoryRule, Dividend, Durable, ExchangeRate, Goal, Installment, Project, RecurringRule, StockTrade, Transaction, Transfer, Wish } from '@/db/types';
+import type { Account, AppliedRuleIds, Budget, Category, CategoryRule, Dividend, Durable, ExchangeRate, Goal, Installment, Project, RecurringRule, StockTrade, Transaction, Transfer } from '@/db/types';
 import { computePosition } from '@/domain/invest/position';
 import { currencyInfo, convertMinor } from '@/domain/money';
 import { statAmount } from '@/domain/ledger';
@@ -80,7 +80,7 @@ export const MAX_DELETE = 20;
 export type ToolName = 'reclassify' | 'set_budget' | 'add_recurring' | 'prepayment_sim' | 'add_goal' | 'add_rule'
   | 'add_transaction' | 'transfer' | 'add_debt' | 'settle_debt' | 'goal_deposit' | 'buy_stock' | 'sell_stock' | 'edit_transaction' | 'delete_transaction'
   | 'add_installment' | 'add_project' | 'set_travel_mode' | 'manage_recurring' | 'manage_inbox' | 'add_category' | 'add_dividend'
-  | 'manage_durable' | 'add_watch' | 'delete_transfer' | 'manage_debt' | 'edit_goal' | 'add_account';
+  | 'manage_durable' | 'delete_transfer' | 'manage_debt' | 'edit_goal' | 'add_account';
 export interface RawStep { tool: string; args: Record<string, unknown> }
 
 /** 計畫執行時要真的做的事（services/agent.ts 照這個寫入） */
@@ -109,7 +109,6 @@ export type Op =
   | { kind: 'durable_add'; draftId: string; input: { name: string; costMinor: number; currency: string; purchaseDate: string; lifeYears?: number } }
   | { kind: 'durable_use'; durableId: string }
   | { kind: 'durable_sell'; durableId: string; endDate: string; saleMinor: number; income?: { accountId: string; categoryId: string } }
-  | { kind: 'watch'; stockId: string; priceDec: string | null; op: '>=' | '<=' | null }
   | { kind: 'transfer_delete'; ids: string[] }
   | { kind: 'debt_manage'; action: 'delete' | 'unsettle'; debtIds: string[] }
   | { kind: 'goal_edit'; goalId: string; set: { targetMinor?: number; deadline?: string | null; linkedAccountIds?: string[]; status?: 'active' | 'archived' } };
@@ -170,13 +169,11 @@ export interface AgentData {
   snapshot?: ResolvedStep['snapshot'];
   feeConfig?: TwFeeConfig;
   defaultBrokerageId?: string;
-  /** v4.1.39 全能助手：專案、願望、耐久財、轉帳、觀察清單、收件匣（預覽用，執行時以資料庫為準） */
+  /** v4.1.39 全能助手：專案、耐久財、轉帳、收件匣（預覽用，執行時以資料庫為準） */
   projects?: Project[];
   tags?: { id: string; name: string }[];
-  wishes?: Wish[];
   durables?: Durable[];
   transfers?: Transfer[];
-  watchlist?: { stockId: string; alerts: { priceDec: string; op: '>=' | '<='; enabled: boolean }[] }[];
   inbox?: InboxEntryItem[];
   travelProjectId?: string | null;
   deps?: PlanDeps;
@@ -476,7 +473,7 @@ interface Work {
   removedDebts: Set<string>;
   /** 這份計畫裡結清欠款時入帳的金額（欠款 id → 帳戶與增減），後面的取消結清／刪除要能退回 */
   settleEffects: Map<string, { accountId: string; delta: number }>;
-  /** 草稿 id 流水號（分類／帳戶／專案／願望／耐久財共用，前綴不同） */
+  /** 草稿 id 流水號（分類／帳戶／專案／耐久財共用，前綴不同） */
   draftSeq: number;
 }
 
@@ -921,7 +918,7 @@ function deleteTxTool(a: Record<string, unknown>, d: AgentData, work: Transactio
   };
 }
 
-// ───────────── v4.1.39 全能助手：分期、專案、旅遊模式、週期管理、收件匣、分類、股利、願望、耐久財、觀察、刪轉帳、欠款管理、改目標、新帳戶 ─────────────
+// ───────────── v4.1.39 全能助手：分期、專案、旅遊模式、週期管理、收件匣、分類、股利、耐久財、刪轉帳、欠款管理、改目標、新帳戶 ─────────────
 
 const ACC_TYPE_LABEL: Record<string, string> = { bank: '銀行', cash: '現金', credit: '信用卡', epay: '電子支付' };
 const cur3 = (v: unknown): string | null => { const s = str(v).toUpperCase(); return /^[A-Z]{3}$/.test(s) ? s : null; };
@@ -1332,24 +1329,6 @@ function manageDurableTool(a: Record<string, unknown>, d: AgentData, W: Work): R
   return blockedStep(tool, title, '不支援的操作');
 }
 
-function addWatchTool(a: Record<string, unknown>, d: AgentData): ResolvedStep {
-  const tool: ToolName = 'add_watch';
-  const symbol = str(a.symbol).toUpperCase();
-  const stock = (d.stocks ?? []).find((s) => s.symbol.toUpperCase() === symbol);
-  if (!stock) return blockedStep(tool, '加入觀察清單', `投資頁裡沒有「${symbol || '（未說明）'}」這檔標的，請先新增一次交易`);
-  const price = num(a.price);
-  const op = a.op === '>=' || a.op === '<=' ? a.op : price > 0 ? '>=' : null;
-  const existing = (d.watchlist ?? []).find((w) => w.stockId === stock.id);
-  const lines = [existing ? `「${stock.symbol}」已經在觀察清單裡` : `把「${stock.symbol} ${stock.name}」加入觀察清單`];
-  if (price > 0 && op) lines.push(`到價提醒：${op === '>=' ? '漲到' : '跌到'} ${price} 時通知你`);
-  else lines.push('不設到價提醒');
-  lines.push('帳戶餘額：不受影響');
-  return {
-    op: { kind: 'watch', stockId: stock.id, priceDec: price > 0 ? String(price) : null, op: price > 0 ? op : null },
-    preview: { tool, title: `觀察「${stock.symbol}」${price > 0 && op ? `（${op === '>=' ? '≥' : '≤'} ${price} 提醒）` : ''}`, lines, warnings: [] },
-  };
-}
-
 function deleteTransferTool(a: Record<string, unknown>, d: AgentData, W: Work): ResolvedStep {
   const tool: ToolName = 'delete_transfer';
   const title = '刪除轉帳';
@@ -1529,7 +1508,6 @@ const TOOL_REGISTRY: Record<ToolName, ToolHandler> = {
   add_installment: (a, d, W) => addInstallmentTool(a, d, W),
   add_dividend: (a, d, W) => addDividendTool(a, d, W),
   manage_durable: (a, d, W) => manageDurableTool(a, d, W),
-  add_watch: (a, d) => addWatchTool(a, d),
   delete_transfer: (a, d, W) => deleteTransferTool(a, d, W),
   manage_debt: (a, d, W) => manageDebtTool(a, d, W),
   edit_goal: (a, d, W) => editGoalTool(a, d, W),
@@ -1547,7 +1525,6 @@ export function resolvePlan(steps: RawStep[], data: AgentData): ResolvedStep[] {
     recurring: data.recurring.map((r) => ({ ...r, pendingDates: [...r.pendingDates], template: { ...r.template } })),
     debts: (data.debts ?? []).map((x) => ({ ...x })),
     projects: [...(data.projects ?? [])],
-    wishes: (data.wishes ?? []).map((w) => ({ ...w })),
     durables: (data.durables ?? []).map((x) => ({ ...x })),
   };
   const work = data.txs.map((t) => ({ ...t }));

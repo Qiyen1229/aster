@@ -130,7 +130,7 @@ export async function runHealthCheck(): Promise<HealthIssue[]> {
       const trSet = new Set(oldTr as string[]);
       const tradeSet = new Set(oldTrade as string[]);
       const now = Date.now();
-      await db.transaction('rw', [db.transactions, db.transfers, db.stock_trades, db.durables, db.attachments, db.installments, db.debts, db.wishes, db.dividends], async () => {
+      await db.transaction('rw', [db.transactions, db.transfers, db.stock_trades, db.durables, db.attachments, db.installments, db.debts, db.dividends], async () => {
         if (txSet.size) {
           await db.durables.filter((d) => (!!d.txId && txSet.has(d.txId)) || (!!d.saleTxId && txSet.has(d.saleTxId))).modify((d) => {
             if (d.txId && txSet.has(d.txId)) delete d.txId;
@@ -145,10 +145,6 @@ export async function runHealthCheck(): Promise<HealthIssue[]> {
             if (d.loanTxId && txSet.has(d.loanTxId)) delete d.loanTxId;
             if (d.settleTransferId && txSet.has(d.settleTransferId)) delete d.settleTransferId;
             d.updatedAt = now;
-          });
-          await db.wishes.filter((w) => !!w.transactionId && txSet.has(w.transactionId)).modify((w) => {
-            delete w.transactionId;
-            w.updatedAt = now;
           });
           await db.transfers.filter((tr) => !!tr.feeTransactionId && txSet.has(tr.feeTransactionId)).modify((tr) => {
             delete tr.feeTransactionId;

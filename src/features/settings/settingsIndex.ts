@@ -206,7 +206,7 @@ export const SETTINGS_INDEX: SettingIndexItem[] = [
     label: '自動分類規則',
     page: '設定 › 分類規則',
     route: '/settings/rules',
-    keywords: ['分類規則', '關鍵字分類', '改寫商家名稱', '規則模擬器', '規則健康'],
+    keywords: ['分類規則', '關鍵字分類', '改寫商家名稱', '規則健康'],
   },
   {
     id: 'cat.pinned',
@@ -603,13 +603,6 @@ export const SETTINGS_INDEX: SettingIndexItem[] = [
   },
 
   // ── 規則管理子頁 (/settings/rules) ──
-  {
-    id: 'rules.simulator',
-    label: '規則模擬器',
-    page: '自動分類規則',
-    route: '/settings/rules',
-    keywords: ['模擬', '測試規則', '試跑'],
-  },
   {
     id: 'rules.health',
     label: '規則健康',

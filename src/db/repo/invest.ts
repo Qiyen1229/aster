@@ -1,5 +1,5 @@
 /**
- * 投資資料存取：標的、交易（買／賣／配股／分割）、股利、觀察清單。
+ * 投資資料存取：標的、交易（買／賣／配股／分割）、股利。
  *
  * 與記帳整合（可在每筆交易關閉）：
  * - 買進：從現金帳戶扣「成交金額」（分類：股票買進，不計入收支統計）＋「手續費」另記一筆支出（計入統計）
@@ -9,7 +9,7 @@
  */
 import Decimal from 'decimal.js';
 import { db, uid } from '../schema';
-import type { Dividend, Stock, StockTrade, WatchItem } from '../types';
+import type { Dividend, Stock, StockTrade } from '../types';
 import { addTransaction, deleteTransactions, restoreTransactions } from './ledger';
 import { toMinor } from '@/domain/money';
 import type { StockMeta } from '@/services/quotes/search';
@@ -207,59 +207,4 @@ export async function restoreDividend(snap: DeletedDividendSnapshot): Promise<vo
 export function nhiSupplement(grossMinor: number, currency: string): number {
   if (currency !== 'TWD' || grossMinor < 2000000) return 0;
   return toMinor(new Decimal(grossMinor).div(100).mul('0.0211').floor(), 'TWD');
-}
-
-// ───── 觀察清單 ─────
-
-export async function addWatch(stockId: string) {
-  if (await db.watchlist.where('stockId').equals(stockId).first()) return;
-  const count = await db.watchlist.count();
-  const row: WatchItem = { id: uid(), stockId, sort: count, alerts: [], createdAt: now(), updatedAt: now() };
-  await db.watchlist.add(row);
-}
-
-export async function removeWatch(id: string) { await db.watchlist.delete(id); }
-
-export async function updateAlerts(id: string, alerts: WatchItem['alerts']) {
-  await db.watchlist.update(id, { alerts, updatedAt: now() });
-}
-
-/**
- * 更新報價後檢查到價提醒：只在「穿越」條件的那一刻通知一次。
- * 例如「台積電跌破 2300」：跌破時通知；之後一直在 2300 以下不再通知；要先站回 2300 以上（重新武裝），
- * 再次跌破才會再通知。（舊資料沒有 triggered 欄位，但有觸發紀錄的，視為已觸發。）
- */
-export async function checkPriceAlerts(): Promise<{ id: string; title: string; body: string; url: string }[]> {
-  const items = await db.watchlist.toArray();
-  const hits: { id: string; title: string; body: string; url: string }[] = [];
-  for (const w of items) {
-    const [stock, price] = await Promise.all([db.stocks.get(w.stockId), db.price_cache.get(w.stockId)]);
-    if (!stock || !price) continue;
-    let changed = false;
-    const alerts = w.alerts.map((a) => {
-      if (!a.enabled) return a;
-      try {
-        const p = new Decimal(price.priceDec);
-        const hit = a.op === '>=' ? p.gte(a.priceDec) : p.lte(a.priceDec);
-        const was = a.triggered ?? !!a.lastTriggeredAt;
-        if (hit && !was) {
-          changed = true;
-          const at = Date.now();
-          hits.push({
-            id: `price:${w.id}:${a.op}:${a.priceDec}:${at}`,
-            title: `${stock.name} ${a.op === '>=' ? '站上' : '跌破'} ${a.priceDec}`,
-            body: `現價 ${price.priceDec}（${Number(price.changePctDec) >= 0 ? '+' : ''}${Number(price.changePctDec).toFixed(2)}%）`,
-            url: `/invest/stock/${stock.id}`,
-          });
-          return { ...a, triggered: true, lastTriggeredAt: at };
-        }
-        if (!hit && was) { changed = true; return { ...a, triggered: false }; } // 回到條件之外：重新武裝
-      } catch {
-        return a;
-      }
-      return a;
-    });
-    if (changed) await db.watchlist.update(w.id, { alerts, updatedAt: now() });
-  }
-  return hits;
 }

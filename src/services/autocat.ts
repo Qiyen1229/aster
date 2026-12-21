@@ -143,7 +143,7 @@ async function load() {
   return cache;
 }
 
-/** 多層情境規則評估（含正規化商家別名與觀察期規則預測），供收件匣與規則模擬器使用 */
+/** 多層情境規則評估（含正規化商家別名與觀察期規則預測），供收件匣使用 */
 export async function evaluateDraftContext(input: DraftContextInput): Promise<DraftContextEvaluation> {
   const { rules, aliasOverrides } = await load();
   const merchantRaw = input.merchant?.trim() || input.rawText.trim();
