@@ -143,6 +143,40 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
   });
   const [autoCat, setAutoCat] = useState<(CategorySuggestion & { prev: string }) | null>(null);
   const saved = useRef(false);
+  const objectUrlsRef = useRef<Set<string>>(new Set());
+  const viewerUrlRef = useRef<string | null>(null);
+  const freshIdsRef = useRef<string[]>([]);
+  const isMountedRef = useRef(true);
+  const trackUrl = (url: string) => {
+    objectUrlsRef.current.add(url);
+    return url;
+  };
+  const revokeUrl = (url: string | null | undefined) => {
+    if (!url) return;
+    objectUrlsRef.current.delete(url);
+    if (viewerUrlRef.current === url) viewerUrlRef.current = null;
+    URL.revokeObjectURL(url);
+  };
+  const revokeAllUrls = () => {
+    for (const url of objectUrlsRef.current) URL.revokeObjectURL(url);
+    objectUrlsRef.current.clear();
+    viewerUrlRef.current = null;
+  };
+  useEffect(() => {
+    freshIdsRef.current = atts.filter((a) => a.fresh).map((a) => a.id);
+  }, [atts]);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      revokeAllUrls();
+      if (!saved.current && freshIdsRef.current.length) {
+        const ids = freshIdsRef.current;
+        freshIdsRef.current = [];
+        void discardAttachments(ids);
+      }
+    };
+  }, []);
   const editOriginRef = useRef<{
     type: string; categoryId: string; accountId: string; amountMinor: number;
     currency: string; date: string; note: string; merchant?: string; decisionId?: string;
@@ -173,7 +207,11 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
       return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); };
     } else if (mounted) {
       setPhase('closing');
-      const t = window.setTimeout(() => setMounted(false), 185);
+      const t = window.setTimeout(() => {
+        revokeAllUrls();
+        setViewer(null);
+        setMounted(false);
+      }, 185);
       return () => window.clearTimeout(t);
     }
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -257,9 +295,11 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
 
   useEffect(() => {
     if (!editing || !open) return;
+    let alive = true;
     (async () => {
       if (editTxId) {
         const t = await db.transactions.get(editTxId);
+        if (!alive) return;
         if (!t) { onClose(); return; }
         editOriginRef.current = {
           type: t.type,
@@ -313,7 +353,8 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
         setDurableLinked(!!dur && !dur.lifeYears);
         if (dur?.lifeYears) { setDurableYears(dur.lifeYears); setDurableCustom([1, 2, 3, 5, 7, 10].includes(dur.lifeYears) ? 0 : dur.lifeYears); }
         const rows = await db.attachments.bulkGet(t.attachmentIds);
-        setAtts(rows.filter(Boolean).map((r) => ({ id: r!.id, url: URL.createObjectURL(r!.thumb), fresh: false })));
+        if (!alive) return;
+        setAtts(rows.filter(Boolean).map((r) => ({ id: r!.id, url: trackUrl(URL.createObjectURL(r!.thumb)), fresh: false })));
         if (t.type === 'expense' && t.split) {
           const byIds = t.split.debtIds.length
             ? (await db.debts.bulkGet(t.split.debtIds)).filter((d): d is Debt => !!d && !d.deletedAt)
@@ -357,6 +398,7 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
       }
       setLoaded(true);
     })();
+    return () => { alive = false; };
   }, [editing, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 外幣：自動帶入匯率（帳目幣別 → 帳戶幣別；或轉帳 轉出帳戶 → 轉入帳戶）
@@ -395,7 +437,13 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
     danger: true,
   });
   const handleClose = () => {
-    if (!saved.current) void discardAttachments(atts.filter((a) => a.fresh).map((a) => a.id));
+    if (!saved.current) {
+      const freshIds = atts.filter((a) => a.fresh).map((a) => a.id);
+      if (freshIds.length) {
+        freshIdsRef.current = [];
+        void discardAttachments(freshIds);
+      }
+    }
     onClose();
   };
   const requestClose = () => {
@@ -639,7 +687,8 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
       }
       if (!editing && settings.continuousAdd && !prefill?.inboxId) {
         // 再記一筆：保留分類／帳戶／日期，清空金額與備註
-        atts.forEach((a) => URL.revokeObjectURL(a.url));
+        revokeAllUrls();
+        setViewer(null);
         reset();
         haptic('success');
       } else {
@@ -830,7 +879,11 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
     for (const f of Array.from(files).slice(0, 4)) {
       try {
         const a: Attachment = await saveImageAttachment(f);
-        setAtts((s) => [...s, { id: a.id, url: URL.createObjectURL(a.thumb), fresh: true }]);
+        if (!isMountedRef.current) {
+          void discardAttachments([a.id]);
+          continue;
+        }
+        setAtts((s) => [...s, { id: a.id, url: trackUrl(URL.createObjectURL(a.thumb)), fresh: true }]);
       } catch (e) {
         useUI.getState().showSnack({ text: `照片處理失敗：${(e as Error).message}` });
       }
@@ -838,7 +891,11 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
   };
   const openViewer = async (id: string) => {
     const a = await db.attachments.get(id);
-    if (a) setViewer(URL.createObjectURL(a.blob));
+    if (!a || !isMountedRef.current) return;
+    if (viewerUrlRef.current) revokeUrl(viewerUrlRef.current);
+    const url = trackUrl(URL.createObjectURL(a.blob));
+    viewerUrlRef.current = url;
+    setViewer(url);
   };
 
   // ── 畫面 ──
@@ -1254,7 +1311,14 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
                   {atts.map((a) => (
                     <div key={a.id} className="thumb">
                       <img src={a.url} alt="收據" onClick={() => void openViewer(a.id)} />
-                      <button type="button" aria-label="移除照片" onClick={() => setAtts((s) => s.filter((x) => x.id !== a.id))}><Icon name="close" /></button>
+                      <button type="button" aria-label="移除照片" onClick={() => {
+                        revokeUrl(a.url);
+                        setAtts((s) => s.filter((x) => x.id !== a.id));
+                        if (a.fresh) {
+                          freshIdsRef.current = freshIdsRef.current.filter((id) => id !== a.id);
+                          void discardAttachments([a.id]);
+                        }
+                      }}><Icon name="close" /></button>
                     </div>
                   ))}
                 </div>
@@ -1400,7 +1464,7 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
       <ProjectPicker open={picker === 'project'} onClose={() => setPicker(null)} projects={projects} value={projectId} onPick={setProjectId} />
       <DatePickerSheet open={picker === 'date'} onClose={() => setPicker(null)} value={date} onPick={setDate} />
       <TimePickerSheet open={picker === 'time'} onClose={() => setPicker(null)} value={time} onPick={setTime} />
-      <Sheet open={!!viewer} onClose={() => { if (viewer) URL.revokeObjectURL(viewer); setViewer(null); }} title="收據" full>
+      <Sheet open={!!viewer} onClose={() => { revokeUrl(viewerUrlRef.current ?? viewer); setViewer(null); }} title="收據" full>
         {viewer && <img src={viewer} alt="收據照片" style={{ width: '100%', borderRadius: 12 }} />}
       </Sheet>
     </>,

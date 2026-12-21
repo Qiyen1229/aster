@@ -26,7 +26,8 @@ const BACKUP_FORMAT = 1;
  */
 const DEVICE_STATE_TABLES = new Set(['meta', OUTBOX, 'errors']);
 
-async function blobToB64(b: Blob): Promise<string> {
+async function blobToB64(b: unknown): Promise<string> {
+  if (typeof Blob === 'undefined' || !(b instanceof Blob)) return '';
   const ab = typeof b.arrayBuffer === 'function'
     ? await b.arrayBuffer()
     : await new Response(b).arrayBuffer();

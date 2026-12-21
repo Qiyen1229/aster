@@ -16,6 +16,8 @@ export interface HealthIssue {
 }
 
 const PURGE_DAYS = 30;
+const ORPHAN_ATTACHMENT_GRACE_MS = 24 * 60 * 60 * 1000;
+const blobSize = (b: unknown) => (typeof Blob !== 'undefined' && b instanceof Blob ? b.size : 0);
 
 export async function runHealthCheck(): Promise<HealthIssue[]> {
   const issues: HealthIssue[] = [];
@@ -86,13 +88,14 @@ export async function runHealthCheck(): Promise<HealthIssue[]> {
     },
   });
 
-  // 孤兒附件
+  // 孤兒附件（保留 24 小時緩衝期，避免誤刪正在新增的收據照片或尚未同步下載完成的帳目附件）
   const atts = await db.attachments.toArray();
   const txIds = new Set(await db.transactions.toCollection().primaryKeys());
-  const orphans = atts.filter((a) => !a.transactionId || !txIds.has(a.transactionId));
+  const nowMs = Date.now();
+  const orphans = atts.filter((a) => (!a.transactionId || !txIds.has(a.transactionId)) && nowMs - (a.createdAt ?? 0) > ORPHAN_ATTACHMENT_GRACE_MS);
   if (orphans.length) issues.push({
     id: 'orphan_attachments', title: '沒有對應帳目的照片', count: orphans.length,
-    detail: `約佔 ${Math.round(orphans.reduce((s, a) => s + a.blob.size + a.thumb.size, 0) / 1024)} KB`,
+    detail: `約佔 ${Math.round(orphans.reduce((s, a) => s + blobSize(a.blob) + blobSize(a.thumb), 0) / 1024)} KB`,
     fix: async () => { await db.attachments.bulkDelete(orphans.map((a) => a.id)); return `已刪除 ${orphans.length} 張`; },
   });
 

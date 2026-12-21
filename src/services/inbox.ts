@@ -445,13 +445,16 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string, o
         ?? primary?.currency
         ?? itemCurrency;
       const chosenDate = (tpl?.matched && tpl.txDate ? tpl.txDate : undefined) ?? primary?.date ?? date;
-      // 排除「回饋將於次月入帳」「退款須知」等行銷／說明文字，避免把消費通知誤判為收入
+      // 排除「回饋將於次月入帳」「退款須知」「如需退貨」等行銷／說明文字，避免把消費通知誤判為收入
       const strippedForIncome = it.text
         .replace(/(?:點數|回饋|紅利|LINE\s*POINTS)[^。\n]{0,16}入帳/gi, '')
-        .replace(/(?:退款|退貨)(?:須知|說明|規定|辦法|政策)/g, '');
+        .replace(/(?:退款|退貨|退刷|刷退|退費)(?:須知|說明|規定|辦法|政策|期限|條件|申請方式|窗口|流程|專線|免運)/g, '')
+        .replace(/(?:不接受|恕不|無法|不得|如需|若有|如有|欲辦理)\s*(?:退款|退貨|退刷|刷退|退費)/g, '');
       // 優先排除出金語意（「您的轉帳已入帳至對方帳戶」「轉出」「扣款」「自動加值」）避免被「入帳」字眼反判為收入
       const isOutflow = /轉出|匯出|扣款|扣繳|自動加值|儲值|提款|提領|刷卡|消費|付款|已入帳至對方|入帳至對方|轉入他行/.test(strippedForIncome);
-      const isExplicitIncome = /退款|退貨|退刷|跨行轉入|薪資|薪水|發薪|股利|配息|利息/.test(strippedForIncome)
+      const isCompletedRefund = /退款|退貨|退刷|刷退|退費/.test(strippedForIncome) && !isNonCompletedRefund(it.text);
+      const isExplicitIncome = isCompletedRefund
+        || /跨行轉入|薪資|薪水|發薪|股利|配息|利息/.test(strippedForIncome)
         || (!isOutflow && (/入帳|進帳|存入|轉入/.test(strippedForIncome) || primary?.kind === 'income'));
       const fallbackNote = (primary?.note ?? it.text)
         .replace(/【[^】]{1,24}】/g, ' ')
@@ -470,6 +473,8 @@ export async function draftsFromItem(it: InboxRaw, ctx: Ctx, fallback: string, o
         resolvedKind = 'income';
       } else if (tpl?.refundStatus === 'pending' || tpl?.refundStatus === 'cancelled' || isNonCompletedRefund(it.text)) {
         return [];
+      } else if (isCompletedRefund) {
+        resolvedKind = 'income';
       } else if (isOutflow) {
         resolvedKind = 'expense';
       } else if (tpl?.matched && tpl.kind && tpl.kind !== 'transfer') {

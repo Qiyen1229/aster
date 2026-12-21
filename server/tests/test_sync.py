@@ -89,6 +89,38 @@ def test_validation(api: Api) -> None:
     assert push(api, DEV_A, [big]).status_code == 413
 
 
+def test_attachment_payload_limit_allows_up_to_768kb(api: Api) -> None:
+    api.register("alice")
+    # 一般資料表維持 256 KB 上限
+    normal_over = {"table": "transactions", "key": '"t_big"', "updated_at": 1000, "deleted": False, "payload": {"note": "x" * (256 * 1024)}}
+    assert push(api, DEV_A, [normal_over]).status_code == 413
+
+    # attachments 資料表允許單筆上限 768 KB（例如 500 KB base64 縮圖／附件）
+    att_ok = {"table": "attachments", "key": '"a1"', "updated_at": 1000, "deleted": False, "payload": {"id": "a1", "data": "a" * (500 * 1024)}}
+    r_ok = push(api, DEV_A, [att_ok])
+    assert r_ok.status_code == 200 and r_ok.json()["accepted"] == 1
+    pulled = pull(api, 0, DEV_B).json()["changes"]
+    assert len(pulled) == 1 and pulled[0]["table"] == "attachments" and len(pulled[0]["payload"]["data"]) == 500 * 1024
+
+    # attachments 超過 768 KB 仍應拒絕 413
+    att_over = {"table": "attachments", "key": '"a2"', "updated_at": 1001, "deleted": False, "payload": {"id": "a2", "data": "b" * (768 * 1024)}}
+    r_over = push(api, DEV_A, [att_over])
+    assert r_over.status_code == 413 and r_over.headers["X-Sync-Error"] == "payload_too_large"
+
+    # E2EE rekey stage 亦套用相同的分表上限
+    assert _begin_rekey(api, DEV_A).status_code == 200
+    rekey_att = {
+        "table": "attachments", "key": '"a1"', "updated_at": 1000, "deleted": False,
+        "payload": {"$enc": 1, "v": 1, "iv": "iv", "ct": "c" * (500 * 1024)},
+    }
+    assert api.c.put("/api/sync/keys/migration", json={"migration_id": DEV_A, "changes": [rekey_att]}, headers=api._h()).status_code == 200
+    rekey_att_over = {
+        "table": "attachments", "key": '"a1"', "updated_at": 1000, "deleted": False,
+        "payload": {"$enc": 1, "v": 1, "iv": "iv", "ct": "c" * (768 * 1024)},
+    }
+    assert api.c.put("/api/sync/keys/migration", json={"migration_id": DEV_A, "changes": [rekey_att_over]}, headers=api._h()).status_code == 413
+
+
 def test_pagination(api: Api) -> None:
     api.register("alice")
     push(api, DEV_A, [change(f"t{i}", 1000 + i) for i in range(30)])

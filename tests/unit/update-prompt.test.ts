@@ -124,7 +124,7 @@ describe('UpdatePrompt 更新提示', () => {
     expect(reloadMock).toHaveBeenCalledTimes(1);
   });
 
-  it('點擊「稍後」會暫時隱藏，回到前景時重新顯示並檢查更新', async () => {
+  it('點擊「稍後」後 6 小時冷卻期內回到前景只檢查更新、不重彈橫幅，滿 6 小時後才重新顯示', async () => {
     const { UpdatePrompt } = await import('@/app/overlays');
 
     await act(async () => {
@@ -149,12 +149,57 @@ describe('UpdatePrompt 更新提示', () => {
     expect(container.querySelector('.banner')).toBeNull();
 
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    // 冷卻期內（1 小時後）回到前景：應呼叫 update，但不得重設 dismissed
     await act(async () => {
+      vi.advanceTimersByTime(60 * 60 * 1000);
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    expect(container.querySelector('.banner')).toBeNull();
+    expect(regUpdate).toHaveBeenCalled();
+
+    // 滿 6 小時後回到前景：應重新顯示橫幅
+    await act(async () => {
+      vi.advanceTimersByTime(5 * 60 * 60 * 1000);
       document.dispatchEvent(new Event('visibilitychange'));
     });
 
     expect(container.querySelector('.banner')).not.toBeNull();
-    expect(regUpdate).toHaveBeenCalled();
+  });
+
+  it('元件卸載時會清除 guardTimer，避免 5 秒後仍觸發過期 snackbar', async () => {
+    const { UpdatePrompt } = await import('@/app/overlays');
+    const { useUI } = await import('@/stores/ui');
+    useUI.setState({ snack: null });
+
+    await act(async () => {
+      root.render(React.createElement(UpdatePrompt));
+    });
+    await act(async () => {
+      await vi.dynamicImportSettled();
+    });
+
+    const mockReg = await navigator.serviceWorker.getRegistration();
+    await act(async () => {
+      mocks.callbacks?.onRegisteredSW?.('/sw.js', mockReg);
+      mocks.callbacks?.onNeedRefresh?.();
+    });
+
+    const updateBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '更新');
+    await act(async () => {
+      updateBtn!.click();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+
+    await act(async () => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(useUI.getState().snack).toBeNull();
   });
 
   it('點擊「稍後」後在冷卻期內即使 onNeedRefresh 再次觸發也不會彈回，且更新中仍可略過', async () => {

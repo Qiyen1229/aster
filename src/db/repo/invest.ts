@@ -203,8 +203,9 @@ export async function restoreDividend(snap: DeletedDividendSnapshot): Promise<vo
   });
 }
 
-/** 台股二代健保補充保費：單次股利 ≥ 20,000 元時扣 2.11% */
+/** 台股二代健保補充保費：單次股利 ≥ 20,000 元時扣 2.11%，單次上限 1,000 萬元，四捨五入至元 */
 export function nhiSupplement(grossMinor: number, currency: string): number {
   if (currency !== 'TWD' || grossMinor < 2000000) return 0;
-  return toMinor(new Decimal(grossMinor).div(100).mul('0.0211').floor(), 'TWD');
+  const cappedMinor = Math.min(grossMinor, 1_000_000_000);
+  return toMinor(new Decimal(cappedMinor).div(100).mul('0.0211').toDecimalPlaces(0, Decimal.ROUND_HALF_UP), 'TWD');
 }

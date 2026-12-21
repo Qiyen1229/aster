@@ -1,6 +1,7 @@
 """Google OAuth 2.0 輔助：產生授權網址、簽章／驗證 state、交換與驗證 Google ID Token。"""
 from __future__ import annotations
 
+import hmac
 import json
 import secrets
 import urllib.error
@@ -32,24 +33,31 @@ def sanitize_next_path(raw: str | None) -> str:
     return raw
 
 
+_DEV_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
 def resolve_redirect_uri(request: Request) -> str:
     s = get_settings()
     if s.google_redirect_uri.strip():
         return s.google_redirect_uri.strip()
     if s.public_url.strip():
         return f"{s.public_url.strip().rstrip('/')}/api/auth/google/callback"
-    proto = request.headers.get("x-forwarded-proto") or request.url.scheme
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
-    return f"{proto}://{host}/api/auth/google/callback"
+    hostname = (request.url.hostname or "").lower()
+    scheme = request.url.scheme.lower()
+    if s.env != "production" and hostname in _DEV_LOCAL_HOSTS and scheme in {"http", "https"}:
+        host = f"[{hostname}]" if ":" in hostname else hostname
+        port = f":{request.url.port}" if request.url.port else ""
+        return f"{scheme}://{host}{port}/api/auth/google/callback"
+    raise ServiceError(503, "管理員尚未設定網站網址（CLURE_PUBLIC_URL）或 Google 回呼網址，無法使用 Google 登入")
 
 
-def create_oauth_state(*, next_path: str = "/", mode: str = "login") -> str:
+def create_oauth_state(*, next_path: str = "/", mode: str = "login", nonce: str | None = None) -> str:
     s = get_settings()
     now = utcnow()
     exp = now + timedelta(minutes=10)
     payload = {
         "type": "google_oauth",
-        "nonce": secrets.token_urlsafe(12),
+        "nonce": nonce or secrets.token_urlsafe(24),
         "next": sanitize_next_path(next_path),
         "mode": "register" if mode == "register" else "login",
         "exp": int(exp.replace(tzinfo=timezone.utc).timestamp()),
@@ -57,15 +65,20 @@ def create_oauth_state(*, next_path: str = "/", mode: str = "login") -> str:
     return jwt.encode(payload, s.resolved_jwt_secret(), algorithm=s.jwt_algorithm)
 
 
-def verify_oauth_state(state: str | None) -> dict[str, Any] | None:
+def verify_oauth_state(state: str | None, *, expected_nonce: str | None = None) -> dict[str, Any] | None:
     if not state:
         return None
     s = get_settings()
     try:
-        payload = jwt.decode(state, s.resolved_jwt_secret(), algorithms=[s.jwt_algorithm], options={"require": ["exp", "type"]})
+        payload = jwt.decode(state, s.resolved_jwt_secret(), algorithms=[s.jwt_algorithm], options={"require": ["exp", "type", "nonce"]})
     except jwt.PyJWTError:
         return None
     if payload.get("type") != "google_oauth":
+        return None
+    nonce = payload.get("nonce")
+    if not isinstance(nonce, str) or not nonce:
+        return None
+    if expected_nonce is not None and not hmac.compare_digest(nonce, expected_nonce):
         return None
     return payload
 

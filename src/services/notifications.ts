@@ -4,6 +4,7 @@
  * （iOS 16.4+ 需先「加入主畫面」並允許通知）。不支援或未授權時，提醒會顯示在 App 內的提醒中心（鈴鐺）。
  * 啟用帳號系統時，另可開啟背景推播（services/push.ts）：由自架伺服器在 App 關閉時送出預先排好的提醒。
  */
+import Dexie from 'dexie';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { db } from '@/db/schema';
@@ -74,18 +75,42 @@ export async function requestPermission(): Promise<PermissionState> {
   return r as PermissionState;
 }
 
+const outgoingSentKey = (id: string) => `outgoing_summary_sent:${id}`;
+
+/** 原子領取「對外富卡片已送出」標記，與 db.reminders 脫鉤（避免背景推播先寫入 reminders 後永遠擋掉週報／月報富卡片） */
+async function claimOutgoingSent(id: string): Promise<boolean> {
+  const key = outgoingSentKey(id);
+  return Dexie.ignoreTransaction(() =>
+    db.transaction('rw', db.meta, async () => {
+      if (await db.meta.get(key)) return false;
+      await db.meta.put({ key, value: Date.now() });
+      return true;
+    }),
+  );
+}
+
 /**
  * 顯示通知（系統通知 + 寫入提醒中心）；同一個 id 只會通知一次。
  * system=false：只寫入提醒中心（背景推播已經送過系統通知時，避免重複跳出）；
- * 若 outgoing.always 為 true，仍會將完整摘要卡送往對外通道（LINE／Discord／Telegram）。
+ * 若 outgoing.always 為 true，即使 db.reminders 已存在（例如由背景推播寫入），仍會獨立去重並將完整摘要卡送往對外通道（LINE／Discord／Telegram）。
  */
 export async function notify(title: string, body: string, url = '/', kind: NotifyKind = 'daily_log', dedupeId?: string, opts: { system?: boolean; outgoing?: OutgoingMeta } = {}) {
   const id = dedupeId ?? `${kind}:${title}:${todayKey()}`;
-  if (await db.reminders.get(id)) return;
+  const existing = await db.reminders.get(id);
+  if (existing) {
+    if (opts.outgoing?.always && await claimOutgoingSent(id)) {
+      void import('./outgoing').then((m) => m.emitFromReminder(kind, title, body, url, id, opts.outgoing));
+    }
+    return;
+  }
   const row: Reminder = { id, kind, refId: url, dueAt: Date.now(), done: 0, notifiedAt: Date.now(), title, body };
   await db.reminders.put(row);
   // 同時轉送到對外通道（Discord／Telegram／LINE／Webhook）
-  if (opts.system !== false || opts.outgoing?.always) {
+  if (opts.outgoing?.always) {
+    if (await claimOutgoingSent(id)) {
+      void import('./outgoing').then((m) => m.emitFromReminder(kind, title, body, url, id, opts.outgoing));
+    }
+  } else if (opts.system !== false) {
     void import('./outgoing').then((m) => m.emitFromReminder(kind, title, body, url, id, opts.outgoing));
   }
   const { notify: cfg } = useSettings.getState();
@@ -222,7 +247,9 @@ export async function runReminderChecks(now = new Date()) {
     const curStart = summaryRange(unit, today).range.start;
     if (now.getTime() < new Date(`${curStart}T09:00:00`).getTime()) continue;
     const id = `${unit === 'week' ? 'weekly' : 'monthly'}:${curStart}`;
-    if (await db.reminders.get(id)) continue;
+    const hasReminder = !!(await db.reminders.get(id));
+    const hasOutgoingSent = !!(await Dexie.ignoreTransaction(() => db.meta.get(outgoingSentKey(id))));
+    if (hasReminder && hasOutgoingSent) continue;
     const sum = await loadSummary(unit, addDays(curStart, -1));
     if (!sum.count) continue;
     const label = unit === 'week' ? '上週' : `${Number(sum.range.start.slice(5, 7))} 月`;

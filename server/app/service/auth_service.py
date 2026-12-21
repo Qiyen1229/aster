@@ -215,17 +215,22 @@ class AuthService:
         self._notify_new_registration(user, client, "Google 註冊")
         return user, tokens
 
-    def setup_profile(self, user: User, req: SetupProfileRequest, client: ClientInfo) -> User:
-        """Google 註冊後初次補齊使用者名稱與密碼。"""
+    def setup_profile(self, user: User, req: SetupProfileRequest, client: ClientInfo) -> tuple[User, IssuedTokens]:
+        """Google 註冊後初次補齊使用者名稱與密碼（僅限尚未設定過密碼的帳號）。"""
+        if user.password_changed_at is not None:
+            raise ServiceError(403, "已完成帳號設定，如需修改密碼請使用「變更密碼」")
         if req.username != user.username and self.users.get_by_username(req.username) is not None:
             raise ServiceError(409, "此使用者名稱已被使用")
         now = utcnow()
         user.username = req.username
         user.password_hash = hash_password(req.password)
         user.password_changed_at = now
+        user.token_version += 1  # 其他裝置全部登出，避免既有劫持 Session 存留
+        self.tokens.revoke_all_for_user(user.id, now)
+        tokens = self.issue_tokens(user, client)  # 目前裝置保持登入
         self.audit.record("auth.setup_profile", client, user_id=user.id)
         self.db.commit()
-        return user
+        return user, tokens
 
     # ───── 登入 ─────
     def login(self, req: LoginRequest, client: ClientInfo) -> tuple[User, IssuedTokens]:

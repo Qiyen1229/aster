@@ -90,7 +90,7 @@ export function Widgets() {
         return <Card key={k} title="今日可用" onClick={() => navigate('/plan?tab=budget')}>
           {b ? <>
             <div className="widget-value num" style={{ fontSize: 'min(1.45rem, 16cqi)' }}>
-              <Amount minor={b.status.todayLeft} currency={b.budget.currency} tone="cf-net" opts={{ decimals: 0 }} />
+              <Amount minor={b.status.todayLeft} currency={b.budget.currency} tone="none" className={b.status.todayLeft > 0 ? 'success' : b.status.todayLeft < 0 ? 'danger' : ''} opts={{ decimals: 0 }} />
             </div>
             <div className="bar" style={{ margin: '4px 0' }}><i style={{ width: `${Math.min(100, b.status.pct)}%`, ['--c' as string]: b.status.level === 'over' ? 'var(--danger)' : b.status.level === 'warn' ? 'var(--warning)' : 'var(--accent)' }} /></div>
             <div className="widget-sub num">本月剩 <Amount minor={b.status.remaining} currency={b.budget.currency} tone="none" opts={{ decimals: 0 }} /></div>

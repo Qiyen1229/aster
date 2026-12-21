@@ -26,12 +26,24 @@ from app.core.security import token_subject
 _ACCESS = "clure_access"
 _REFRESH = "clure_refresh"
 _CSRF = "csrf_token"
+_OAUTH_STATE = "clure_oauth_state"
 CSRF_HEADER = "x-csrf-token"
 # Access Token 需要送到 /api 與 /proxy（nginx auth_request 以它判斷報價代理的登入狀態），因此用整個網站路徑。
 # 1.2.1 以前是 /api：登入、刷新、登出時一併刪除舊路徑的 Cookie，避免同名 Cookie 並存。
 ACCESS_PATH = "/"
 LEGACY_ACCESS_PATH = "/api"
 REFRESH_PATH = "/api/auth"
+OAUTH_STATE_PATH = "/api/auth/google"
+# 僅未登入／會話週期端點容許 anon CSRF（或舊 Refresh 綁定的 CSRF）；已登入的敏感變更端點一律要求綁定目前使用者
+PRE_AUTH_CSRF_PATHS = frozenset({
+    "/api/auth/register-code",
+    "/api/auth/register",
+    "/api/auth/login",
+    "/api/auth/forgot-password",
+    "/api/auth/reset-password",
+    "/api/auth/refresh",
+    "/api/auth/logout",
+})
 
 
 def is_secure(request: Request) -> bool:
@@ -52,6 +64,22 @@ def refresh_name(request: Request) -> str:
 
 def csrf_name(request: Request) -> str:
     return f"__Host-{_CSRF}" if is_secure(request) else _CSRF
+
+
+def oauth_state_name(request: Request) -> str:
+    return f"__Secure-{_OAUTH_STATE}" if is_secure(request) else _OAUTH_STATE
+
+
+def set_oauth_state_cookie(response: Response, request: Request, nonce: str) -> None:
+    response.set_cookie(oauth_state_name(request), nonce, max_age=600, path=OAUTH_STATE_PATH, httponly=True, secure=is_secure(request), samesite="lax")
+
+
+def read_oauth_state_cookie(request: Request) -> str | None:
+    return request.cookies.get(oauth_state_name(request))
+
+
+def clear_oauth_state_cookie(response: Response, request: Request) -> None:
+    response.delete_cookie(oauth_state_name(request), path=OAUTH_STATE_PATH, httponly=True, secure=is_secure(request), samesite="lax")
 
 
 def read_access(request: Request) -> str | None:
@@ -130,14 +158,14 @@ def csrf_binding(request: Request) -> str:
 
 
 def csrf_accepts(value: str | None, request: Request) -> bool:
-    """這個 Token 對這個請求有效嗎。除了目前綁定，登入／刷新／登出（/api/auth/）還容許兩種「還沒（或不再）登入」的情況，
+    """這個 Token 對這個請求有效嗎。除了目前綁定，僅未登入／會話週期端點（PRE_AUTH_CSRF_PATHS）容許兩種情況，
     否則瀏覽器裡殘留舊的 Refresh Token（被踢掉、已過期）的人會永遠過不了登入的 CSRF 檢查：
     - anon：登入頁拿到的 Token
     - 這個瀏覽器的 Refresh Token 所屬使用者：Access Token 過期被瀏覽器丟掉時，刷新請求仍帶著登入時發的 Token
     """
     if csrf_valid(value, csrf_binding(request)):
         return True
-    if request.url.path.startswith("/api/auth/"):
+    if request.url.path in PRE_AUTH_CSRF_PATHS:
         if csrf_valid(value, "anon"):
             return True
         sub = token_subject(read_refresh(request) or "", "refresh")

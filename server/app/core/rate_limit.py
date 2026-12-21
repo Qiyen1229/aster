@@ -37,9 +37,13 @@ class RateLimiter:
                 result = (False, max(1, self.window - (now - row.window_start)))
             else:
                 row.count += 1
-            # 偶爾清掉過期的計數，避免表無限成長
+            # 偶爾清掉過期的計數，避免表無限成長（僅清除自身過期項目，其餘至少保留 24 小時以保護 dedupe_limiter）
             if now % 50 == 0:
-                db.execute(delete(RateLimitHit).where(RateLimitHit.window_start < now - 3600))
+                db.execute(delete(RateLimitHit).where(
+                    RateLimitHit.key.startswith(f"{self.name}:", autoescape=True),
+                    RateLimitHit.window_start < now - self.window,
+                ))
+                db.execute(delete(RateLimitHit).where(RateLimitHit.window_start < now - max(self.window, 86400)))
         return result
 
     def reset(self) -> None:

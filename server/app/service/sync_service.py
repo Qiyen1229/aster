@@ -28,7 +28,12 @@ from app.service.errors import ServiceError
 log = logging.getLogger("aster.sync")
 
 MAX_PAYLOAD_BYTES = 256 * 1024
+MAX_ATTACHMENT_PAYLOAD_BYTES = 768 * 1024
 MAX_RECORDS_PER_USER = 100_000
+
+
+def _max_payload_bytes(table: str) -> int:
+    return MAX_ATTACHMENT_PAYLOAD_BYTES if table == "attachments" else MAX_PAYLOAD_BYTES
 PROTOCOL_VERSION = 4
 MAX_CLOCK_AHEAD_MS = 5 * 60 * 1000
 TOMBSTONE_DAYS = 90
@@ -136,7 +141,7 @@ class SyncService:
                 raise ServiceError(409, "加密遷移與原始資料不一致")
             self._validate_envelope(c.payload, cfg.enabled, m.base_version + 1)
             payload = json.dumps(c.payload, ensure_ascii=False, separators=(",", ":"))
-            if len(payload.encode()) > MAX_PAYLOAD_BYTES:
+            if len(payload.encode()) > _max_payload_bytes(c.table):
                 raise ServiceError(413, "重新加密後單筆資料過大", {"X-Sync-Error": "payload_too_large"})
             staged = self.db.get(SyncRekeyRecord, (user.id, rec.id))
             if staged:
@@ -197,7 +202,7 @@ class SyncService:
             if not c.deleted:
                 self._validate_envelope(c.payload, enabled, version)
             body = None if c.deleted else json.dumps(c.payload, ensure_ascii=False, separators=(",", ":"))
-            if body is not None and len(body.encode()) > MAX_PAYLOAD_BYTES:
+            if body is not None and len(body.encode()) > _max_payload_bytes(c.table):
                 raise ServiceError(413, "單筆資料過大", {"X-Sync-Error": "payload_too_large"})
             encoded.append((c, body))
 

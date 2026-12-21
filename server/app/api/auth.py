@@ -1,13 +1,17 @@
 """認證路由：註冊、登入、刷新、登出、目前使用者、變更密碼。"""
 from __future__ import annotations
 
+import secrets
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Body, Depends, Request, Response
 from fastapi.responses import RedirectResponse, Response as PlainResponse
 from sqlalchemy.orm import Session
 
-from app.api.cookies import clear_auth_cookies, read_bearer_token, read_refresh, set_auth_cookies
+from app.api.cookies import (
+    clear_auth_cookies, clear_oauth_state_cookie, read_bearer_token, read_oauth_state_cookie,
+    read_refresh, set_auth_cookies, set_oauth_state_cookie,
+)
 from app.api.deps import get_client, get_current_user, get_db, get_optional_user, login_account_limiter, login_ip_limiter, rate_limit, register_limiter, reset_account_limiter, reset_ip_limiter
 from app.core.config import get_settings
 from app.core.google_oauth import (
@@ -60,9 +64,10 @@ def register_code(body: RegisterCodeRequest, client: ClientInfo = Depends(get_cl
     return {"token": token, "message": "驗證碼已寄出，請至信箱查看（10 分鐘內有效）"}
 
 
-@router.post("/setup-profile", response_model=UserPublic, summary="Google 註冊後設定帳號名稱與密碼")
-def setup_profile(body: SetupProfileRequest, client: ClientInfo = Depends(get_client), user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> User:
-    return AuthService(db).setup_profile(user, body, client)
+@router.post("/setup-profile", response_model=UserPublic | BearerAuthResponse, summary="Google 註冊後設定帳號名稱與密碼")
+def setup_profile(body: SetupProfileRequest, request: Request, response: Response, client: ClientInfo = Depends(get_client), user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> UserPublic | BearerAuthResponse:
+    user, tokens = AuthService(db).setup_profile(user, body, client)
+    return _respond(response, request, tokens, user, bearer=_is_bearer_mode(request))
 
 
 @router.get("/google/start", summary="跳轉 Google 帳號登入／註冊")
@@ -70,9 +75,13 @@ def google_start(request: Request, next: str = "/", mode: str = "login", client:
     rate_limit(login_ip_limiter, client.ip)
     if not google_configured():
         raise ServiceError(503, "尚未設定 Google 帳號登入")
-    state = create_oauth_state(next_path=next, mode=mode)
+    nonce = secrets.token_urlsafe(24)
+    state = create_oauth_state(next_path=next, mode=mode, nonce=nonce)
     redirect_uri = resolve_redirect_uri(request)
-    return RedirectResponse(build_google_auth_url(redirect_uri, state), status_code=302)
+    resp = RedirectResponse(build_google_auth_url(redirect_uri, state), status_code=302)
+    resp.headers["Cache-Control"] = "no-store"
+    set_oauth_state_cookie(resp, request, nonce)
+    return resp
 
 
 @router.get("/google/callback", name="google_callback", summary="Google OAuth 回呼處理")
@@ -84,11 +93,14 @@ def google_callback(
     client: ClientInfo = Depends(get_client),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
-    parsed_state = verify_oauth_state(state)
+    cookie_nonce = read_oauth_state_cookie(request)
+    parsed_state = verify_oauth_state(state, expected_nonce=cookie_nonce or "")
     fail_page = "/register" if (parsed_state or {}).get("mode") == "register" else "/login"
 
     def fail_redirect(msg: str) -> RedirectResponse:
-        return RedirectResponse(f"{fail_page}?{urlencode({'oauth_error': msg})}", status_code=302)
+        resp = RedirectResponse(f"{fail_page}?{urlencode({'oauth_error': msg})}", status_code=302)
+        clear_oauth_state_cookie(resp, request)
+        return resp
 
     if error:
         return fail_redirect("已取消 Google 驗證" if error == "access_denied" else "Google 驗證失敗")
@@ -106,6 +118,7 @@ def google_callback(
     target = sanitize_next_path(parsed_state.get("next"))
     resp = RedirectResponse(target, status_code=302)
     resp.headers["Cache-Control"] = "no-store"
+    clear_oauth_state_cookie(resp, request)
     set_auth_cookies(
         resp, request,
         access=tokens.access_token, access_exp=tokens.access_expires,

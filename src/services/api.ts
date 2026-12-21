@@ -11,7 +11,7 @@ export class ApiError extends Error {
 }
 
 const NO_AUTO_REFRESH = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'];
-const BEARER_TOKEN_PATHS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/change-password'];
+const BEARER_TOKEN_PATHS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/change-password', '/auth/setup-profile'];
 const ACCESS_TOKEN_KEY = 'clure.access_token';
 const REFRESH_TOKEN_KEY = 'clure.refresh_token';
 type RefreshResult = 'ok' | 'unauth' | 'transient';

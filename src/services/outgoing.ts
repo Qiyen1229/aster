@@ -85,6 +85,7 @@ const GENERIC_TITLE: Record<OutEvent, string> = {
 };
 const LEVEL: Partial<Record<OutEvent, OutLevel>> = { anomaly: 'warn', budget: 'warn', prize: 'success' };
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
+const clip = (s: string, max: number): string => (s.length <= max ? s : Array.from(s).slice(0, max).join(''));
 
 /** 把一則 App 內通知轉送到對外通道；任何失敗都安靜略過（不能影響記帳與原本的通知） */
 export async function emitFromReminder(kind: Reminder['kind'], title: string, body: string, path: string, key: string, meta?: OutgoingMeta): Promise<void> {
@@ -92,24 +93,29 @@ export async function emitFromReminder(kind: Reminder['kind'], title: string, bo
     if (!(await hasActiveChannels())) return;
     const event = meta?.event ?? KIND_EVENT[kind] ?? 'reminder';
     const priv = !!useSync.getState().e2ee?.enabled && !useSettings.getState().outgoingDetail;
+    const safeTitle = clip((priv ? GENERIC_TITLE[event] : title || GENERIC_TITLE[event]), 120);
     const payload: Record<string, unknown> = {
       event,
-      title: priv ? GENERIC_TITLE[event] : title,
-      body: priv ? '點開 Aster 查看詳情' : body,
+      title: safeTitle,
+      body: clip(priv ? '點開 Aster 查看詳情' : (body ?? ''), 1000),
       level: meta?.level ?? LEVEL[event] ?? 'info',
-      path,
-      key,
+      path: clip(path ?? '', 200),
+      key: clip(key ?? '', 120),
     };
     if (!priv) {
-      if (meta?.subtitle) payload.subtitle = meta.subtitle.slice(0, 120);
-      if (meta?.fields?.length) payload.fields = meta.fields.slice(0, 10).map(([k, v]) => [k.slice(0, 30), v.slice(0, 100)]);
+      if (meta?.subtitle) payload.subtitle = clip(meta.subtitle, 120);
+      if (meta?.fields?.length) payload.fields = meta.fields.slice(0, 10).map(([k, v]) => [clip(k, 30), clip(v, 100)]);
       if (meta?.bars?.length) {
-        payload.bars = meta.bars.slice(0, 6).map((b) => ({
-          label: b.label.slice(0, 30),
-          value: b.value.slice(0, 40),
-          pct: Math.max(0, Math.min(100, Number.isFinite(b.pct) ? b.pct : 0)),
-          color: b.color && HEX_COLOR_RE.test(b.color) ? b.color : '',
-        }));
+        const bars = meta.bars
+          .map((b) => ({
+            label: clip(b.label.trim(), 30),
+            value: clip(b.value, 40),
+            pct: Math.max(0, Math.min(100, Number.isFinite(b.pct) ? b.pct : 0)),
+            color: b.color && HEX_COLOR_RE.test(b.color) ? b.color : '',
+          }))
+          .filter((b) => b.label.length > 0)
+          .slice(0, 6);
+        if (bars.length) payload.bars = bars;
       }
     }
     await api('/notify/event', { method: 'POST', body: payload });

@@ -20,12 +20,29 @@ initGlobalErrorLogging();
 applyTheme(readCachedTheme() ?? DEFAULT_SETTINGS);
 installViewportTracking();
 
-// 監聽 Vite 動態模組載入失敗（伺服器部署新版造成舊版 chunk 雜湊 404 時自動重載）
+const PRELOAD_RELOAD_KEY = 'aster.preloadReloadAt';
+const PRELOAD_RELOAD_COOLDOWN_MS = 30_000;
+
+export function handlePreloadError(event: Event): boolean {
+  const now = Date.now();
+  try {
+    const raw = window.sessionStorage.getItem(PRELOAD_RELOAD_KEY);
+    const last = raw ? Number(raw) : 0;
+    if (Number.isFinite(last) && last > 0 && now >= last && now - last < PRELOAD_RELOAD_COOLDOWN_MS) {
+      return false;
+    }
+    window.sessionStorage.setItem(PRELOAD_RELOAD_KEY, String(now));
+  } catch {
+    return false;
+  }
+  event.preventDefault();
+  window.location.reload();
+  return true;
+}
+
+// 監聽 Vite 動態模組載入失敗（伺服器部署新版造成舊版 chunk 雜湊 404 時自動重載，30 秒內最多一次）
 if (typeof window !== 'undefined') {
-  window.addEventListener('vite:preloadError', (event) => {
-    event.preventDefault();
-    window.location.reload();
-  });
+  window.addEventListener('vite:preloadError', handlePreloadError);
 }
 
 // 數字欄位一點進去就全選：要改的時候直接輸入或一鍵刪除（全站共用，不必每個欄位各自處理）

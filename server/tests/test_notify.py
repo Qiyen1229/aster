@@ -200,8 +200,11 @@ def test_line_discord_telegram_rich_bars_and_subtitle(monkeypatch: pytest.Monkey
     s = Sent(monkeypatch)
     assert outgoing.send("line", LINE, n).ok
     bubble = s.calls[0][1]["messages"][0]["contents"]
-    # Header contains subtitle
+    # Header contains subtitle with valid 6-digit hex color (no 8-digit hex in LINE Flex)
     assert bubble["header"]["contents"][1]["text"] == "12/14～12/20・共 9 筆"
+    import re
+    assert re.fullmatch(r"#[0-9A-Fa-f]{6}", bubble["header"]["contents"][1]["color"])
+    assert not re.search(r"#[0-9A-Fa-f]{7,8}\b", json.dumps(bubble))
     # Body has KPI grid (fields) + native Flex horizontal bar chart + body text
     body_boxes = bubble["body"]["contents"]
     assert len(body_boxes) == 3

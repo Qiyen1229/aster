@@ -1,5 +1,12 @@
 # 變更紀錄
 
+## 0.1.350（2026-12-21）— 第一批深度缺陷修復（安全、附件同步、富卡片、帳務與 UI）
+- **附件同步損壞（FC-1／FC-4）**：`sync.ts` 改以 base64 `{ __blob, mime, b64 }` 編解碼收據附件（相容 E2EE 與舊 `{}` 防護），伺服器與前端僅對 `attachments` 放寬單筆上限（768KB／700KB），並於 `health.ts` 孤兒附件自動清理加入 24 小時寬限期。
+- **認證與安全硬化（BS-1／BS-4／BS-7／BS-16）**：`setup_profile` 限制僅限初次設定且遞增 `token_version` 撤銷舊 session 並換發新 token（前端 `BEARER_TOKEN_PATHS` 同步補齊 `'/auth/setup-profile'`）；Google OAuth `state` 綁定 `HttpOnly; SameSite=Lax` cookie 並拒收未信任 host；限縮 `anon` CSRF 至登入前路由；強化 `scripts/pack-nas.sh` 排除與壓縮後檢核正則。
+- **推播與富卡片鏈路修復（BS-2／BS-3／IA-1／CL-1）**：修正 LINE Flex 副標 8 碼色票導致 HTTP 400；修復 `rate_limit.py` 誤刪 24h `notify-dedupe` 紀錄；解耦週月報對外富卡片與 `db.reminders` 去重鍵；`outgoing.ts` 依後端 schema 上限截斷欄位。
+- **帳務與 AI 代理人正確性（FC-6／FC-10／FC-12／IA-5／IA-6／IA-7／IA-13／IA-14）**：`summarize()` 正確處理退款抵銷；二代健保補充保費改四捨五入並補 NT$1,000 萬上限；興櫃收盤時間修正為 `15:00`；`addDividendTool` 過濾已刪除交易；收件匣先判已完成退款再判支出；阻擋跨收支類型批次改分類；`undoOp` 還原 `excludeFromStats`；AI 工具改用實體自身幣別。
+- **UI 與穩定性（UI-1／UI-2／UI-4／UI-6／UI-12）**：預算剩餘／超支改用語意色（不受 `cfFollow` 反轉）；`/auth/me` 僅於 `401` 清除登入狀態；`AddSheet` 完整釋放 object URL 與未儲存孤兒附件；補回 `overlays.tsx` 6 小時冷卻與 timer 清理；`vite:preloadError` 加上 30 秒防無限重整冷卻。
+
 ## 0.1.349（2026-12-21）— 修復 CI web 舊測試殘留
 - 更新 `tests/unit/aichat-routing.test.ts`：配合 `v0.1.347` 移除 `localTalk.ts`，將「我的中國信託有多少錢」改驗證分流至 `aiAsk`。
 

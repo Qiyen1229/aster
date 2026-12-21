@@ -820,8 +820,13 @@ function editTxTool(a: Record<string, unknown>, d: AgentData, work: Transaction[
     set.amountMinor = minorOf(newAmount, t.currency);
   }
   if (str(s.category)) {
-    const c = findCategory(d.categories, str(s.category), t.type === 'income' ? 'income' : 'expense');
-    if (!c) return blocked(`找不到${t.type === 'income' ? '收入' : '支出'}分類「${str(s.category)}」`);
+    const kinds = new Set(hits.map((x) => (x.type === 'income' ? 'income' : 'expense')));
+    if (kinds.size > 1) {
+      return blocked(`符合條件的帳目同時包含收入與支出（共 ${hits.length} 筆），無法一次套用同一個分類「${str(s.category)}」，請指定 type（收入或支出）或縮小篩選條件`);
+    }
+    const kind = kinds.has('income') ? 'income' : 'expense';
+    const c = findCategory(d.categories, str(s.category), kind);
+    if (!c) return blocked(`找不到${kind === 'income' ? '收入' : '支出'}分類「${str(s.category)}」`);
     set.categoryId = c.id;
   }
   if (str(s.account)) {
@@ -865,7 +870,7 @@ function editTxTool(a: Record<string, unknown>, d: AgentData, work: Transaction[
   if (set.excludeFromStats !== undefined) pieces.push(set.excludeFromStats ? '不計入收支統計' : '計入收支統計');
   lines.push(`符合條件：${label}`, `共 ${hits.length} 筆`, ...pieces);
   const delta = (set.amountMinor !== undefined ? set.amountMinor - t.amountMinor : 0) * (t.type === 'income' ? 1 : -1);
-  lines.push(set.amountMinor !== undefined || set.accountId ? `帳戶餘額：${delta >= 0 ? '增加' : '減少'} ${fmt(Math.abs(delta), cur)}（${set.accountId ? '兩個帳戶都會跟著調整' : '依新金額重算'}）` : '帳戶餘額：不受影響');
+  lines.push(set.amountMinor !== undefined || set.accountId ? `帳戶餘額：${delta >= 0 ? '增加' : '減少'} ${fmt(Math.abs(delta), t.currency || cur)}（${set.accountId ? '兩個帳戶都會跟著調整' : '依新金額重算'}）` : '帳戶餘額：不受影響');
   const ids = new Set(hits.map((x) => x.id));
   for (const w of work) {
     if (!ids.has(w.id)) continue;
@@ -1230,7 +1235,7 @@ function addDividendTool(a: Record<string, unknown>, d: AgentData, W: Work): Res
   const exDate = dateOrNull(a.ex_date) ?? payDate;
   if (payDate < exDate) return blockedStep(tool, title, '發放日不能早於除息日');
   const held = d.trades
-    ? computePosition(d.trades.filter((t) => t.stockId === stock.id && t.date < exDate), 'avg', currencyInfo(stock.currency).exp).shares
+    ? computePosition(d.trades.filter((t) => !t.deletedAt && t.stockId === stock.id && t.date < exDate), 'avg', currencyInfo(stock.currency).exp).shares
     : new Decimal(W.shares.get(stock.id) ?? d.holdings?.[stock.id] ?? 0);
   if (held.lte(0)) return blockedStep(tool, title, `除息日前沒有「${stock.symbol}」的持股，請確認除息日與歷史交易`);
   const status = payDate > d.today ? 'announced' : 'paid';
@@ -1240,8 +1245,10 @@ function addDividendTool(a: Record<string, unknown>, d: AgentData, W: Work): Res
   const cur = stock.currency;
   const gross = kind === 'cash' ? toMinor(new Decimal(per).mul(held), cur) : 0;
   const withholding = cur === 'USD' ? Math.floor(gross * 0.3) : 0;
-  // 與 repo/invest 的 nhiSupplement 相同：台股單次 ≥ 2 萬扣 2.11% 二代健保
-  const nhi = cur === 'TWD' && gross >= 2_000_000 ? toMinor(new Decimal(gross).div(100).mul('0.0211').floor(), 'TWD') : 0;
+  // 與 repo/invest 的 nhiSupplement 相同：台股單次 ≥ 2 萬扣 2.11% 二代健保（上限 NT$10,000,000，四捨五入）
+  const nhi = cur === 'TWD' && gross >= 2_000_000
+    ? toMinor(Decimal.min(gross, 1_000_000_000).div(100).mul('0.0211').toDecimalPlaces(0, Decimal.ROUND_HALF_UP), 'TWD')
+    : 0;
   const requestedFee = a.fee == null ? 0 : num(a.fee);
   if (!Number.isFinite(requestedFee) || requestedFee < 0) return blockedStep(tool, title, '匯費必須是非負金額');
   const fee = kind === 'cash' ? minorOf(requestedFee, cur) : 0;
@@ -1341,16 +1348,17 @@ function deleteTransferTool(a: Record<string, unknown>, d: AgentData, W: Work): 
   const amount = num(m.amount);
   const kws = (Array.isArray(m.keywords) ? m.keywords : []).map((k) => str(k).toLowerCase()).filter(Boolean).slice(0, 4);
   if (!from && !to && !ds && !de && !(amount > 0) && !kws.length) return blockedStep(tool, title, '沒有任何條件，請說明是哪筆轉帳（例如「昨天轉到玉山的 5000」）');
+  const accCurrency = (id: string) => d.accounts.find((x) => x.id === id)?.currency ?? d.baseCurrency;
   const hits = (d.transfers ?? []).filter((t) => !t.deletedAt &&
     (!from || t.fromAccountId === from.id) && (!to || t.toAccountId === to.id) &&
     (!ds || t.date >= ds) && (!de || t.date <= de) &&
-    (!(amount > 0) || Math.abs(t.fromAmountMinor - minorOf(amount, d.baseCurrency)) < 1) &&
+    (!(amount > 0) || Math.abs(t.fromAmountMinor - minorOf(amount, accCurrency(t.fromAccountId))) < 1) &&
     (!kws.length || kws.some((k) => t.note.toLowerCase().includes(k))));
   if (!hits.length) return blockedStep(tool, title, '找不到符合條件的轉帳（候選範圍是最近一年）');
   if (hits.length > MAX_DELETE) return blockedStep(tool, title, `符合的轉帳有 ${hits.length} 筆，一次最多刪 ${MAX_DELETE} 筆，請縮小範圍`);
   const accName = (id: string) => d.accounts.find((x) => x.id === id)?.name ?? '';
   const warnings: string[] = [];
-  const lines = hits.slice(0, 8).map((t) => `${t.date}　「${accName(t.fromAccountId)}」→「${accName(t.toAccountId)}」　${fmt(t.fromAmountMinor, d.baseCurrency)}${t.note ? `（${t.note}）` : ''}`);
+  const lines = hits.slice(0, 8).map((t) => `${t.date}　「${accName(t.fromAccountId)}」→「${accName(t.toAccountId)}」　${fmt(t.fromAmountMinor, accCurrency(t.fromAccountId))}${t.note ? `（${t.note}）` : ''}`);
   if (hits.length > 8) lines.push(`…還有 ${hits.length - 8} 筆`);
   const touched = new Set<string>();
   for (const t of hits) {
@@ -1372,7 +1380,7 @@ function deleteTransferTool(a: Record<string, unknown>, d: AgentData, W: Work): 
   lines.push('兩邊帳戶餘額會退回去；這是軟刪除，執行後可以按「還原」全部救回來');
   return {
     op: { kind: 'transfer_delete', ids: hits.map((t) => t.id) },
-    preview: { tool, title: hits.length === 1 ? `刪除轉帳：${accName(hits[0].fromAccountId)}→${accName(hits[0].toAccountId)} ${fmt(hits[0].fromAmountMinor, d.baseCurrency)}` : `刪除 ${hits.length} 筆轉帳`, lines, warnings: hits.length > 1 ? [`會一次刪 ${hits.length} 筆，請確認清單`, ...warnings] : warnings, affectedTx: hits.length, accountsTouched: touched.size, accountIds: [...touched] },
+    preview: { tool, title: hits.length === 1 ? `刪除轉帳：${accName(hits[0].fromAccountId)}→${accName(hits[0].toAccountId)} ${fmt(hits[0].fromAmountMinor, accCurrency(hits[0].fromAccountId))}` : `刪除 ${hits.length} 筆轉帳`, lines, warnings: hits.length > 1 ? [`會一次刪 ${hits.length} 筆，請確認清單`, ...warnings] : warnings, affectedTx: hits.length, accountsTouched: touched.size, accountIds: [...touched] },
   };
 }
 
@@ -1450,13 +1458,15 @@ function editGoalTool(a: Record<string, unknown>, d: AgentData, W: Work): Resolv
   const acc = str(s.account) ? findAccount(d.accounts, str(s.account)) : undefined;
   if (str(s.account) && !acc) return blockedStep(tool, title, `找不到帳戶「${str(s.account)}」`);
   const status = s.status === 'active' || s.status === 'archived' ? s.status : undefined;
+  const draft = W.draftGoals.get(name);
+  const goal = draft ? undefined : (d.goals ?? []).find((g) => g.name === name);
+  const goalCurrency = draft?.input.currency ?? goal?.currency ?? d.baseCurrency;
   const set: Extract<Op, { kind: 'goal_edit' }>['set'] = {};
-  if (target > 0) set.targetMinor = minorOf(target, d.baseCurrency);
+  if (target > 0) set.targetMinor = minorOf(target, goalCurrency);
   if (deadline !== undefined) set.deadline = deadline;
   if (acc) set.linkedAccountIds = [acc.id];
   if (status) set.status = status;
   if (!Object.keys(set).length) return blockedStep(tool, title, '請說明要改什麼（目標金額、截止日、連結帳戶、封存）');
-  const draft = W.draftGoals.get(name);
   if (draft) {
     if (set.targetMinor !== undefined) draft.input.targetMinor = set.targetMinor;
     if (set.deadline !== undefined) draft.input.deadline = set.deadline ?? undefined;
@@ -1464,10 +1474,9 @@ function editGoalTool(a: Record<string, unknown>, d: AgentData, W: Work): Resolv
     if (set.status) draft.input.status = set.status;
     return { op: null, preview: { tool, title: `修改目標「${name}」（併入上一步）`, lines: ['直接修改這份計畫裡剛建立的目標，一起建立'], warnings: [], readonly: true } };
   }
-  const goal = (d.goals ?? []).find((g) => g.name === name);
   if (!goal) return blockedStep(tool, title, `找不到目標「${name}」`);
   const lines: string[] = [];
-  if (set.targetMinor !== undefined) lines.push(`目標金額 ${fmt(goal.targetMinor, goal.currency)} → ${fmt(set.targetMinor, goal.currency)}`);
+  if (set.targetMinor !== undefined) lines.push(`目標金額 ${fmt(goal.targetMinor, goalCurrency)} → ${fmt(set.targetMinor, goalCurrency)}`);
   if (set.deadline !== undefined) lines.push(`截止日 ${goal.deadline ?? '（未設）'} → ${set.deadline ?? '（取消）'}`);
   if (set.linkedAccountIds) lines.push(`連結帳戶「${acc!.name}」：目標進度＝帳戶餘額＋手動存入`);
   if (set.status) lines.push(set.status === 'archived' ? '封存目標（不再出現在進行中清單）' : '恢復為進行中');

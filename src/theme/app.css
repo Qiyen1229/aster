@@ -219,6 +219,7 @@ img { display: block; max-width: 100%; }
 .cf-net-pos { color: var(--cf-net-pos); }
 .cf-net-neg { color: var(--cf-net-neg); }
 .accent { color: var(--accent-text); }
+.success { color: var(--success); }
 .danger { color: var(--danger); }
 
 /* 共用排版與報表／設定收斂樣式 */

@@ -97,6 +97,7 @@ const SESSIONS: Record<'TW' | 'US', { tz: string; pre: number; open: number; clo
   TW: { tz: 'Asia/Taipei', pre: 8 * 60 + 30, open: 9 * 60, close: 13 * 60 + 30 },
   US: { tz: 'America/New_York', pre: 4 * 60, open: 9 * 60 + 30, close: 16 * 60 },
 };
+const EMERGING_CLOSE = 15 * 60; // 興櫃交易時間至 15:00
 
 export function marketGroup(m: Market): 'TW' | 'US' {
   return m === 'US' ? 'US' : 'TW';
@@ -109,7 +110,7 @@ export function marketState(m: Market, now = new Date()): MarketState {
   if (p.weekday === 0 || p.weekday === 6) return 'holiday';
   if (g === 'TW' && TW_HOLIDAYS.has(p.date)) return 'holiday';
   if (g === 'US' && usHolidays(Number(p.date.slice(0, 4))).has(p.date)) return 'holiday';
-  let closeMin = s.close;
+  let closeMin = m === 'EMERGING' ? EMERGING_CLOSE : s.close;
   if (g === 'US') {
     const y = Number(p.date.slice(0, 4));
     const thanksGiving = nthWeekday(y, 10, 4, 4);

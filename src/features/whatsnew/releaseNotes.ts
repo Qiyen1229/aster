@@ -25,6 +25,10 @@ export interface ReleaseNote {
 /** 新的在前（自 v0.1.309 重新起算） */
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '0.1.350', date: '2026-12-21',
+    features: [],
+  },
+  {
     version: '0.1.349', date: '2026-12-21',
     features: [],
   },

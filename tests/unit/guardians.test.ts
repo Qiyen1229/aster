@@ -2,7 +2,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/db/schema';
-import { listHealthAutoFixLog, runBackgroundHealthMaintenance } from '@/services/health';
+import { listHealthAutoFixLog, runBackgroundHealthMaintenance, runHealthCheck } from '@/services/health';
 import { listOpLog, recordOp } from '@/services/opLog';
 import { aiCategorizeNotesWithStatus, aiSimplifyTitlesWithStatus, isAiCircuitOpen, resetAiCircuitForTest } from '@/services/ai';
 import { enqueueAiBackfill, listAiBackfillQueue, runAiBackfill } from '@/services/aiBackfill';
@@ -50,13 +50,24 @@ describe('background guardians (health auto-fix, opLog, AI circuit & backfill)',
       createdAt: now,
       updatedAt: now,
     });
-    // 孤兒附件（無對應帳目）
+    // 孤兒附件（無對應帳目，且超過 24 小時緩衝期）
     await db.attachments.put({
       id: 'att-orphan',
       transactionId: 'tx-nonexistent',
       blob: new Blob(['a']),
       thumb: new Blob(['b']),
       mime: 'image/png',
+      width: 1,
+      height: 1,
+      createdAt: now - 25 * 3_600_000,
+    });
+    // 剛建立（24 小時緩衝期內）的孤兒附件：不應被當作孤兒刪除
+    await db.attachments.put({
+      id: 'att-fresh',
+      transactionId: '',
+      blob: new Blob(['fresh']),
+      thumb: new Blob(['t']),
+      mime: 'image/jpeg',
       width: 1,
       height: 1,
       createdAt: now,
@@ -87,13 +98,44 @@ describe('background guardians (health auto-fix, opLog, AI circuit & backfill)',
 
     const acc = await db.accounts.get('acc-1');
     expect(acc?.balanceMinor).toBe(10000);
-    expect(await db.attachments.count()).toBe(0);
+    expect(await db.attachments.get('att-orphan')).toBeUndefined();
+    expect(await db.attachments.get('att-fresh')).toBeDefined();
 
     const fixLog = await listHealthAutoFixLog();
     expect(fixLog.length).toBe(2);
 
     const ops = await listOpLog();
     expect(ops[0].kind).toBe('health_auto_fix');
+  });
+
+  it('runHealthCheck 對 24h 內孤兒附件保留緩衝，且遇到損毀非 Blob 附件不會崩潰', async () => {
+    const now = Date.now();
+    await db.attachments.bulkPut([
+      {
+        id: 'att-young',
+        transactionId: 'tx-missing',
+        blob: new Blob(['x']),
+        thumb: new Blob(['y']),
+        mime: 'image/jpeg',
+        width: 1,
+        height: 1,
+        createdAt: now - 23 * 3_600_000,
+      },
+      {
+        id: 'att-corrupt',
+        transactionId: 'tx-missing',
+        blob: {} as unknown as Blob,
+        thumb: {} as unknown as Blob,
+        mime: 'image/jpeg',
+        width: 1,
+        height: 1,
+        createdAt: now - 25 * 3_600_000,
+      },
+    ]);
+    const issues = await runHealthCheck();
+    const attIssue = issues.find((i) => i.id === 'orphan_attachments');
+    expect(attIssue?.count).toBe(1);
+    expect(attIssue?.detail).toContain('0 KB');
   });
 
   it('recordOp 與 listOpLog 依最新順序保留操作歷史', async () => {

@@ -160,6 +160,8 @@ export function InputHost() {
   return typeof document !== 'undefined' ? createPortal(node, document.body) : node;
 }
 
+const DISMISS_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+
 /** Service Worker 更新提示：「有新版本，點擊更新」（鎖定中維持掛載以保留 SW 註冊，僅隱藏橫幅） */
 export function UpdatePrompt({ locked = false }: { locked?: boolean }) {
   const [updateFn, setUpdateFn] = useState<null | ((reload?: boolean) => Promise<void>)>(null);
@@ -168,6 +170,7 @@ export function UpdatePrompt({ locked = false }: { locked?: boolean }) {
   const [offlineReady, setOfflineReady] = useState(false);
   const dismissedAtRef = useRef<number | null>(null);
   const regRef = useRef<ServiceWorkerRegistration | null>(null);
+  const guardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const isDev = import.meta.env.DEV && import.meta.env.MODE !== 'test';
@@ -181,7 +184,7 @@ export function UpdatePrompt({ locked = false }: { locked?: boolean }) {
       const updateSW = registerSW({
         onNeedRefresh: () => {
           setUpdateFn(() => updateSW);
-          const inCooldown = dismissedAtRef.current !== null && Date.now() - dismissedAtRef.current < 6 * 60 * 60 * 1000;
+          const inCooldown = dismissedAtRef.current !== null && Date.now() - dismissedAtRef.current < DISMISS_COOLDOWN_MS;
           if (!inCooldown) setDismissed(false);
         },
         onOfflineReady: () => setOfflineReady(true),
@@ -193,11 +196,13 @@ export function UpdatePrompt({ locked = false }: { locked?: boolean }) {
         },
       });
 
-      // 回到前景時檢查 SW 更新並重設稍後狀態（重新提示）
+      // 回到前景時檢查 SW 更新；若「稍後」冷卻期尚未結束則維持隱藏
       onVis = () => {
         if (document.visibilityState === 'visible') {
-          dismissedAtRef.current = null;
-          setDismissed(false);
+          if (dismissedAtRef.current !== null && Date.now() - dismissedAtRef.current >= DISMISS_COOLDOWN_MS) {
+            dismissedAtRef.current = null;
+            setDismissed(false);
+          }
           regRef.current?.update().catch(() => undefined);
         }
       };
@@ -205,7 +210,7 @@ export function UpdatePrompt({ locked = false }: { locked?: boolean }) {
 
       // 每分鐘檢查 6 小時間隔是否已過
       intervalTimer = setInterval(() => {
-        if (dismissedAtRef.current && Date.now() - dismissedAtRef.current >= 6 * 60 * 60 * 1000) {
+        if (dismissedAtRef.current !== null && Date.now() - dismissedAtRef.current >= DISMISS_COOLDOWN_MS) {
           dismissedAtRef.current = null;
           setDismissed(false);
         }
@@ -215,11 +220,19 @@ export function UpdatePrompt({ locked = false }: { locked?: boolean }) {
       cancelled = true;
       if (timer) clearInterval(timer);
       if (intervalTimer) clearInterval(intervalTimer);
+      if (guardTimerRef.current) {
+        clearTimeout(guardTimerRef.current);
+        guardTimerRef.current = null;
+      }
       if (onVis) document.removeEventListener('visibilitychange', onVis);
     };
   }, []);
 
   const handleDismiss = () => {
+    if (guardTimerRef.current) {
+      clearTimeout(guardTimerRef.current);
+      guardTimerRef.current = null;
+    }
     setUpdating(false);
     dismissedAtRef.current = Date.now();
     setDismissed(true);
@@ -232,19 +245,16 @@ export function UpdatePrompt({ locked = false }: { locked?: boolean }) {
     const ui = useUI.getState();
     if (ui.add.open) ui.closeAdd();
     if (ui.actions) ui.closeActions();
-    const guardTimer = setTimeout(() => {
+    if (guardTimerRef.current) clearTimeout(guardTimerRef.current);
+    guardTimerRef.current = setTimeout(() => {
+      guardTimerRef.current = null;
       setUpdating(false);
       useUI.getState().showSnack({ text: '請手動重新整理頁面以套用新版' });
     }, 5000);
-    try {
-      await applyServiceWorkerUpdate({
-        updateSW: updateFn,
-        registration: regRef.current,
-      });
-    } finally {
-      // 若尚未導向離開，於 guardTimer 到期前維持更新中避免連點
-      void guardTimer;
-    }
+    await applyServiceWorkerUpdate({
+      updateSW: updateFn,
+      registration: regRef.current,
+    });
   };
 
   useEffect(() => {

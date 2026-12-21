@@ -256,3 +256,27 @@ def test_verify_password_for_forgotten_pin(api: Api) -> None:
     assert api.post("/api/auth/verify-password", {"password": "nope-nope"}).status_code == 400
     assert api.post("/api/auth/verify-password", {"password": PASSWORD}).status_code == 200
     assert Api().post("/api/auth/verify-password", {"password": PASSWORD}).status_code == 401  # 沒登入不行
+
+
+def test_anon_csrf_rejected_on_authenticated_auth_endpoints(api: Api) -> None:
+    from app.api.cookies import new_csrf_token
+
+    api.register("sam")
+    anon_csrf = new_csrf_token("anon")
+    _set_csrf(api, anon_csrf)
+    headers = {"X-CSRF-Token": anon_csrf}
+
+    # 已登入的敏感 /api/auth/* 操作不可接受 anon CSRF Token
+    assert api.c.post("/api/auth/change-password", json={"current_password": PASSWORD, "new_password": "NewPassw0rd!"}, headers=headers).status_code == 403
+    _set_csrf(api, anon_csrf)
+    assert api.c.post("/api/auth/2fa/setup", headers=headers).status_code == 403
+    _set_csrf(api, anon_csrf)
+    assert api.c.post("/api/auth/setup-profile", json={"username": "sam2", "password": "NewPassw0rd!"}, headers=headers).status_code == 403
+    _set_csrf(api, anon_csrf)
+    assert api.c.post("/api/auth/verify-password", json={"password": PASSWORD}, headers=headers).status_code == 403
+    _set_csrf(api, anon_csrf)
+    assert api.c.request("DELETE", "/api/auth/account", json={"password": PASSWORD}, headers=headers).status_code == 403
+
+    # 未登入／會話週期端點仍容許 anon CSRF Token
+    _set_csrf(api, anon_csrf)
+    assert api.c.post("/api/auth/logout", headers=headers).status_code == 200

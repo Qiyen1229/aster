@@ -147,4 +147,20 @@ describe('加密備份', () => {
     await restoreBackup(plain, 'replace');
     expect(await db.transactions.count()).toBe(1);
   });
+
+  it('FC-1：buildBackup 遇到舊版損毀非 Blob 附件不崩潰', async () => {
+    await db.attachments.add({
+      id: 'corrupt-photo',
+      transactionId: 't1',
+      blob: {} as unknown as Blob,
+      thumb: {} as unknown as Blob,
+      mime: 'image/jpeg',
+      width: 1,
+      height: 1,
+      createdAt: 1,
+    });
+    const json = JSON.parse(await (await buildBackup(true)).text());
+    expect(json.data.attachments[0].blob).toBe('');
+    expect(json.data.attachments[0].thumb).toBe('');
+  });
 });

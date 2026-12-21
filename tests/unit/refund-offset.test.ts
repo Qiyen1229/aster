@@ -7,6 +7,7 @@ import { addTransaction } from '@/db/repo/ledger';
 import { computeBudgets, saveBudget } from '@/db/repo/plan';
 import { totals } from '@/domain/ledger';
 import { analyze } from '@/domain/reports';
+import { summarize } from '@/domain/summary';
 import {
   matchInboxRefunds,
   offsetInboxEntryAsRefund,
@@ -212,5 +213,32 @@ describe('退款自動連回原交易與沖銷統計／預算', () => {
     const unrelatedIncome = makeRefundEntry(203, '跨行轉入退款樣本測試 21261', 21261, '2026-12-10', acc.id, '存款入帳');
     await matchInboxRefunds([unrelatedIncome]);
     expect(unrelatedIncome.matchedRefunds).toBeUndefined();
+  });
+
+  it('FC-6：summarize() 將退款沖銷視為負支出，不計入收入／最大消費／消費日', async () => {
+    const cats = new Map((await db.categories.toArray()).map((c) => [c.id, c]));
+    const mk = (id: string, type: 'expense' | 'income', date: string, amountMinor: number, categoryId: string, refundOfTxId?: string) => ({
+      id, type, accountId: 'acc', categoryId, amountMinor, currency: 'TWD', accountAmountMinor: amountMinor,
+      baseAmountMinor: amountMinor, date, ts: Date.parse(`${date}T12:00:00Z`), note: id, tagIds: [], attachmentIds: [],
+      refundOfTxId, createdAt: 0, updatedAt: 0,
+    });
+    const cur = [
+      mk('buy', 'expense', '2026-10-19', 500_00, 'exp-food'),
+      mk('refund', 'income', '2026-10-20', 600_00, 'exp-food', 'buy'), // 金額刻意比原單筆大，確認不會誤當 biggest
+      mk('coffee', 'expense', '2026-10-21', 300_00, 'exp-food'),
+    ];
+    const prev = [
+      mk('p-buy', 'expense', '2026-10-12', 600_00, 'exp-food'),
+      mk('p-refund', 'income', '2026-10-13', 200_00, 'exp-food', 'p-buy'),
+    ];
+    const s = summarize(cur, prev, cats, { start: '2026-10-19', end: '2026-10-25' }, { start: '2026-10-12', end: '2026-10-18' }, '2026-10-28', (v) => `$${v / 100}`, '週');
+    expect(s.expense).toBe(200_00);
+    expect(s.income).toBe(0);
+    expect(s.prevExpense).toBe(400_00);
+    expect(s.prevIncome).toBe(0);
+    expect(Math.round(s.changePct!)).toBe(-50);
+    expect(s.biggest?.id).toBe('buy');
+    expect(s.noSpendDays).toBe(5); // 僅 10/19、10/21 為消費日，10/20 純退款不算消費日
+    expect(s.categories.find((c) => c.id === 'exp-food')).toMatchObject({ amount: 200_00, prev: 400_00, delta: -200_00 });
   });
 });

@@ -101,6 +101,39 @@ describe('跨源 VITE_API_URL 與 Bearer JWT 認證', () => {
     expect((meInit.headers as Record<string, string>).Authorization).toBe('Bearer acc-1');
   });
 
+  it('Bearer 模式 /auth/setup-profile 會更新並儲存新的權杖（BS-1）', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://nas.example.com');
+    setAuthTokens('acc-old', 'ref-old');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 1,
+            username: 'alice',
+            email: 'alice@example.com',
+            role: 'user',
+            must_change_password: false,
+            created_at: '2026-01-01T00:00:00Z',
+            last_login_at: null,
+            access_token: 'acc-setup',
+            refresh_token: 'ref-setup',
+            token_type: 'bearer',
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 1, username: 'alice' }), { status: 200 }));
+    globalThis.fetch = fetchMock;
+
+    await api('/auth/setup-profile', { method: 'POST', body: { username: 'alice', password: 'NewPassword1' } });
+    expect(getAccessToken()).toBe('acc-setup');
+    expect(getRefreshToken()).toBe('ref-setup');
+
+    await api('/auth/me');
+    const [, meInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect((meInit.headers as Record<string, string>).Authorization).toBe('Bearer acc-setup');
+  });
+
   it('Bearer 模式 401 時以 refresh_token 刷新輪替並重試原請求', async () => {
     vi.stubEnv('VITE_API_URL', 'https://nas.example.com');
     setAuthTokens('acc-old', 'ref-old');

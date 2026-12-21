@@ -310,7 +310,7 @@ def _line(cfg: dict, n: Notice) -> tuple[str, dict, dict]:
     color = "#%06X" % LEVEL_COLOR.get(n.level, LEVEL_COLOR["info"])
     header_contents: list[dict] = [{"type": "text", "text": n.title[:100], "weight": "bold", "color": "#FFFFFF", "wrap": True}]
     if n.subtitle:
-        header_contents.append({"type": "text", "text": n.subtitle[:120], "size": "xs", "color": "#FFFFFFCC", "margin": "xs", "wrap": True})
+        header_contents.append({"type": "text", "text": n.subtitle[:120], "size": "xs", "color": "#F2F2F7", "margin": "xs", "wrap": True})
     contents: list[dict] = []
     if n.fields:
         contents.append(_line_kpi_grid(n.fields))

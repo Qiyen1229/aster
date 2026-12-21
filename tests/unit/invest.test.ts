@@ -12,6 +12,7 @@ import { computePosition, valuate, yields } from '@/domain/invest/position';
 import { DEFAULT_TW_FEES, isOddLot, twFee, twSellTax, twTaxRate } from '@/domain/invest/fees-tw';
 import { xirr } from '@/domain/invest/xirr';
 import { marketState, usHolidays } from '@/domain/invest/market-hours';
+import { nhiSupplement } from '@/db/repo/invest';
 import type { StockTrade } from '@/db/types';
 
 let seq = 0;
@@ -129,9 +130,16 @@ describe('市場狀態', () => {
   it('台股', () => {
     expect(marketState('TWSE', new Date('2026-10-12T02:00:00Z'))).toBe('open'); // 週一 10:00
     expect(marketState('TWSE', new Date('2026-10-12T00:45:00Z'))).toBe('pre'); // 08:45
+    expect(marketState('TWSE', new Date('2026-10-12T05:30:00Z'))).toBe('closed'); // 13:30
     expect(marketState('TWSE', new Date('2026-10-12T06:00:00Z'))).toBe('closed'); // 14:00
     expect(marketState('TWSE', new Date('2026-10-09T02:00:00Z'))).toBe('holiday'); // 國慶補假
     expect(marketState('TPEX', new Date('2026-10-10T02:00:00Z'))).toBe('holiday'); // 週六
+    expect(marketState('TPEX', new Date('2026-10-12T05:30:00Z'))).toBe('closed'); // 13:30
+    // FC-12：興櫃交易時間至 15:00
+    expect(marketState('EMERGING', new Date('2026-10-12T05:30:00Z'))).toBe('open'); // 13:30
+    expect(marketState('EMERGING', new Date('2026-10-12T06:59:00Z'))).toBe('open'); // 14:59
+    expect(marketState('EMERGING', new Date('2026-10-12T07:00:00Z'))).toBe('closed'); // 15:00
+    expect(marketState('EMERGING', new Date('2026-10-09T02:00:00Z'))).toBe('holiday'); // 國慶補假
   });
   it('美股假日規則', () => {
     const h = usHolidays(2026);
@@ -152,5 +160,17 @@ describe('台股休市日（證交所 OpenAPI）', () => {
       { Name: '市場無交易，僅辦理結算交割作業', Date: '1160204', Description: '' },
       { Name: '壞資料', Date: 'x' },
     ])).toEqual(['2027-01-01', '2027-02-04']);
+  });
+});
+
+describe('二代健保補充保費（FC-10）', () => {
+  it('未達 2 萬元或非台幣為 0；四捨五入至元；單次上限 1,000 萬元', () => {
+    expect(nhiSupplement(1_999_999, 'TWD')).toBe(0);
+    expect(nhiSupplement(5_000_000, 'USD')).toBe(0);
+    expect(nhiSupplement(2_000_000, 'TWD')).toBe(42_200); // 20,000 * 0.0211 = 422
+    expect(nhiSupplement(2_002_400, 'TWD')).toBe(42_300); // 20,024 * 0.0211 = 422.5064 → 423
+    expect(nhiSupplement(2_500_000, 'TWD')).toBe(52_800); // 25,000 * 0.0211 = 527.5 → 528（half-up）
+    expect(nhiSupplement(1_000_000_000, 'TWD')).toBe(21_100_000); // 10,000,000 * 0.0211 = 211,000
+    expect(nhiSupplement(1_500_000_000, 'TWD')).toBe(21_100_000); // 超過 1,000 萬封頂
   });
 });

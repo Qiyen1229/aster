@@ -76,7 +76,68 @@ const CLOCK_TOLERANCE = 2000;
 const PUSH_BATCH = 400;
 const PUSH_BYTES = 1_500_000;
 const MAX_SINGLE_PAYLOAD = 250 * 1024; // 250KB 安全閾值（伺服器單筆上限 256KB）
+const MAX_ATTACHMENT_PAYLOAD = 700 * 1024; // 700KB 安全閾值（伺服器附件單筆上限 768KB）
+const maxSinglePayload = (table: string) => (table === 'attachments' ? MAX_ATTACHMENT_PAYLOAD : MAX_SINGLE_PAYLOAD);
 const BALANCE_TABLES = new Set(['accounts', 'transactions', 'transfers']);
+
+interface SerializedBlob {
+  __blob: true;
+  mime: string;
+  b64: string;
+}
+
+const isBlob = (v: unknown): v is Blob => typeof Blob !== 'undefined' && v instanceof Blob;
+const isSerializedBlob = (v: unknown): v is SerializedBlob =>
+  !!v && typeof v === 'object' && (v as Record<string, unknown>).__blob === true &&
+  typeof (v as Record<string, unknown>).mime === 'string' && typeof (v as Record<string, unknown>).b64 === 'string';
+
+async function blobToSerialized(b: Blob, fallbackMime: string): Promise<SerializedBlob> {
+  const ab = typeof b.arrayBuffer === 'function' ? await b.arrayBuffer() : await new Response(b).arrayBuffer();
+  const buf = new Uint8Array(ab);
+  let s = '';
+  for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return { __blob: true, mime: b.type || fallbackMime, b64: btoa(s) };
+}
+
+function serializedToBlob(s: SerializedBlob, fallbackMime: string): Blob | null {
+  try {
+    const bin = atob(s.b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: s.mime || fallbackMime });
+  } catch {
+    return null;
+  }
+}
+
+async function encodeAttachmentPayload(row: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+  const mime = typeof row.mime === 'string' && row.mime ? row.mime : 'application/octet-stream';
+  let blob: SerializedBlob;
+  if (isBlob(row.blob)) blob = await blobToSerialized(row.blob, mime);
+  else if (isSerializedBlob(row.blob)) blob = row.blob;
+  else return null;
+  let thumb: SerializedBlob;
+  if (isBlob(row.thumb)) thumb = await blobToSerialized(row.thumb, 'image/jpeg');
+  else if (isSerializedBlob(row.thumb)) thumb = row.thumb;
+  else thumb = { __blob: true, mime: 'image/jpeg', b64: '' };
+  return { ...row, blob, thumb };
+}
+
+function decodeAttachmentPayload(
+  payload: Record<string, unknown>,
+  local: Record<string, unknown> | undefined,
+): Record<string, unknown> | null {
+  const mime = typeof payload.mime === 'string' && payload.mime ? payload.mime : 'application/octet-stream';
+  const blob = isBlob(payload.blob)
+    ? payload.blob
+    : isSerializedBlob(payload.blob) ? serializedToBlob(payload.blob, mime) : null;
+  if (!blob) return null;
+  const thumb = isBlob(payload.thumb)
+    ? payload.thumb
+    : (isSerializedBlob(payload.thumb) ? serializedToBlob(payload.thumb, 'image/jpeg') : null)
+      ?? (local && isBlob(local.thumb) ? local.thumb : new Blob([], { type: 'image/jpeg' }));
+  return { ...payload, blob, thumb };
+}
 
 async function getMeta<T>(key: string): Promise<T | undefined> {
   return (await db.meta.get(key))?.value as T | undefined;
@@ -205,6 +266,12 @@ export async function applyRemoteChanges(changes: SyncChange[]): Promise<Set<str
             };
           }
         }
+        if (c.table === 'attachments') {
+          const local = (await table.get(key as string)) as Record<string, unknown> | undefined;
+          const decoded = decodeAttachmentPayload(c.payload, local);
+          if (!decoded) continue;
+          nextPayload = decoded;
+        }
         await table.put(nextPayload);
       } else continue;
       if (pending) {
@@ -277,16 +344,30 @@ async function pushPending(device: string, key: CryptoKey | null, version: numbe
       const got = await db.table(name).bulkGet(list.map((e) => e.key as string));
       list.forEach((e, i) => rows.set(e.id, got[i] as Record<string, unknown> | undefined));
     }
+    const corruptedIds: string[] = [];
     for (const e of entries) {
       const row = rows.get(e.id);
-      const payload = row ? (key ? (await encryptJson(key, row, version)) as unknown as Record<string, unknown> : row) : null;
-      if (byteLength(payload) > MAX_SINGLE_PAYLOAD) { retain(e); continue; }
+      let sourceRow: Record<string, unknown> | undefined = row;
+      if (row && e.table === 'attachments') {
+        const encoded = await encodeAttachmentPayload(row);
+        if (!encoded) { corruptedIds.push(e.id); continue; }
+        sourceRow = encoded;
+      }
+      const payload = sourceRow ? (key ? (await encryptJson(key, sourceRow, version)) as unknown as Record<string, unknown> : sourceRow) : null;
+      if (byteLength(payload) > maxSinglePayload(e.table)) { retain(e); continue; }
       const change: SyncChange = { table: e.table, key: JSON.stringify(e.key), updated_at: e.at, deleted: !row, payload };
       const size = byteLength(change) + 1;
       if (sent.length && bytes + size > PUSH_BYTES) break;
       bytes += size;
       changes.push(change);
       sent.push(e);
+    }
+    if (corruptedIds.length) {
+      await db.transaction('rw', db.sync_outbox, async () => {
+        const cur = await db.sync_outbox.bulkGet(corruptedIds);
+        const byId = new Map(entries.map((e) => [e.id, e.at]));
+        await db.sync_outbox.bulkDelete(corruptedIds.filter((id, i) => cur[i]?.at === byId.get(id)));
+      });
     }
     if (changes.length) await send(changes, sent);
   }

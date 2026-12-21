@@ -3,7 +3,7 @@
  * 金額一律為主幣別最小單位（statAmount：分帳只算我的份額）。
  */
 import type { Category, Transaction } from '@/db/types';
-import { countsInStats, statAmount } from './ledger';
+import { countsInStats, expenseContribution, isRefundOffset, statAmount } from './ledger';
 import { addDays, eachDay, type Range } from './period';
 import { pctChange } from './reports';
 
@@ -33,10 +33,10 @@ function byMain(txs: Transaction[], cats: Map<string, Category>) {
   const main = new Map<string, number>();
   const sub = new Map<string, Map<string, number>>();
   for (const t of txs) {
-    if (!countsInStats(t) || t.type === 'income') continue;
+    if (!countsInStats(t) || (t.type === 'income' && !isRefundOffset(t))) continue;
     const c = cats.get(t.categoryId);
     const m = c?.parentId || t.categoryId;
-    const v = statAmount(t);
+    const v = expenseContribution(t);
     main.set(m, (main.get(m) ?? 0) + v);
     const s = sub.get(m) ?? new Map<string, number>();
     s.set(t.categoryId, (s.get(t.categoryId) ?? 0) + v);
@@ -53,16 +53,20 @@ export function summarize(cur: Transaction[], prev: Transaction[], cats: Map<str
   for (const t of cur) {
     if (!countsInStats(t)) continue;
     count++;
-    const v = statAmount(t);
-    if (t.type === 'income') { income += v; continue; }
-    expense += v;
-    spendDays.add(t.date);
-    if (!biggest || v > statAmount(biggest)) biggest = t;
+    const isRefund = isRefundOffset(t);
+    if (t.type === 'income' && !isRefund) { income += statAmount(t); continue; }
+    expense += expenseContribution(t);
+    if (!isRefund) {
+      spendDays.add(t.date);
+      if (!biggest || statAmount(t) > statAmount(biggest)) biggest = t;
+    }
   }
   let prevExpense = 0, prevIncome = 0;
   for (const t of prev) {
     if (!countsInStats(t)) continue;
-    if (t.type === 'income') prevIncome += statAmount(t); else prevExpense += statAmount(t);
+    const isRefund = isRefundOffset(t);
+    if (t.type === 'income' && !isRefund) prevIncome += statAmount(t);
+    else prevExpense += expenseContribution(t);
   }
   const last = today < range.end ? addDays(today, -1) : range.end;
   const elapsed = last >= range.start ? eachDay({ start: range.start, end: last }) : [];

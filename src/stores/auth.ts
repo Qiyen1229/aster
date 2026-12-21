@@ -70,18 +70,15 @@ export const useAuth = create<AuthState>((set, get) => ({
       if (prev && prev.id !== user.id) { location.replace('/'); return; } // Cookie 屬於另一位使用者：重新載入以切換資料庫
       set({ status: 'authed', user });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 0) {
-        const cached = cachedSession();
-        set(cached ? { status: 'offline', user: cached } : { status: 'unreachable', user: null });
-      } else if (e instanceof ApiError && (e.status === 502 || e.status === 503 || e.status === 504)) {
-        const cached = cachedSession();
-        set(cached ? { status: 'offline', user: cached } : { status: 'unreachable', user: null });
-        } else {
+      if (e instanceof ApiError && e.status === 401) {
         saveSession(null);
         clearAuthTokens();
         void import('@/services/inbox').then((m) => m.clearNativeHookCredentials()).catch(() => undefined);
         void import('@/services/sync').then((m) => m.stopSync()).catch(() => undefined);
         set({ status: 'anon', user: null });
+      } else {
+        const cached = cachedSession();
+        set(cached ? { status: 'offline', user: cached } : { status: 'unreachable', user: null });
       }
     }
   },

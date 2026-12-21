@@ -113,7 +113,7 @@ export async function loadAgentData(): Promise<AgentData> {
     feeConfig: twFeeConfig(st.invest), defaultBrokerageId: st.invest.defaultBrokerageId || undefined,
     projects: projectRows.filter((x) => !x.deletedAt), tags: tagRows.map((t) => ({ id: t.id, name: t.name })),
     durables: durableRows.filter((x) => !x.deletedAt), transfers: transferRows,
-    inbox, travelProjectId: st.travelModeProjectId, trades: tradeRows, exchangeRates, snapshot: { dbName: db.name, revision, settings },
+    inbox, travelProjectId: st.travelModeProjectId, trades: tradeRows.filter((x) => !x.deletedAt), exchangeRates, snapshot: { dbName: db.name, revision, settings },
     deps: { resolveRate, travelDraftDefaults },
   };
 }
@@ -650,8 +650,8 @@ export async function undoOp(id: string): Promise<UndoResult> {
         const b = c.before as unknown as Transaction;
         await markTx(c.id);
         touched.add(`accounts:${b.accountId}`);
-        // updateTransaction 會略過 undefined 欄位：明確給 false 才能把「不計入預算」還原掉
-        await updateTransaction(c.id, { ...inputOf(b), excludeFromBudget: b.excludeFromBudget ?? false });
+        // updateTransaction 會略過 undefined 欄位：明確給 false 才能把「不計入預算／不計入收支統計」還原掉
+        await updateTransaction(c.id, { ...inputOf(b), excludeFromBudget: b.excludeFromBudget ?? false, excludeFromStats: b.excludeFromStats ?? false });
       } else if (c.undo === 'txdel') { await markTx(c.id); await restoreTransactions([c.id]); }
       else if (c.before === undefined) {
         if (c.table === 'budgets') await deleteBudget(c.id);

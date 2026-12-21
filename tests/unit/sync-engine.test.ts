@@ -471,4 +471,113 @@ describe('跨裝置同步', () => {
     expect(sync.useSync.getState().phase).toBe('idle');
     expect([...server.recs.values()].some((r) => (r.payload as { note?: string })?.note === '重建後仍須保留')).toBe(true);
   });
+
+  it('FC-1：附件 Blob 序列化／反序列化、E2EE 往返、舊版損毀 {} 防護與附件單筆大小上限', async () => {
+    await useDevice('phone');
+    await bootstrap();
+    await sync.syncNow();
+
+    const rawBytes = new Uint8Array([1, 2, 3, 250, 251, 255]);
+    const thumbBytes = new Uint8Array([9, 8, 7]);
+    await db.attachments.put({
+      id: 'att-1',
+      transactionId: 'tx-1',
+      blob: new Blob([rawBytes], { type: 'image/jpeg' }),
+      thumb: new Blob([thumbBytes], { type: 'image/jpeg' }),
+      mime: 'image/jpeg',
+      width: 100,
+      height: 80,
+      createdAt: Date.now(),
+    });
+    // 超過一般 250KB、但在附件 700KB 安全上限內的照片（約 300KB binary → ~400KB base64）
+    const largeBytes = new Uint8Array(300 * 1024);
+    largeBytes.fill(0x42);
+    await db.attachments.put({
+      id: 'att-large',
+      transactionId: 'tx-1',
+      blob: new Blob([largeBytes], { type: 'image/jpeg' }),
+      thumb: new Blob([thumbBytes], { type: 'image/jpeg' }),
+      mime: 'image/jpeg',
+      width: 1600,
+      height: 1200,
+      createdAt: Date.now(),
+    });
+    await sync.syncNow();
+    expect(sync.useSync.getState().phase).toBe('idle');
+    expect(sync.useSync.getState().oversizedItems).toEqual([]);
+
+    const serverAtt = server.recs.get('attachments|"att-1"');
+    expect((serverAtt?.payload as { blob?: { __blob?: boolean; mime?: string; b64?: string } })?.blob?.__blob).toBe(true);
+    expect((serverAtt?.payload as { blob?: { mime?: string } })?.blob?.mime).toBe('image/jpeg');
+    expect(server.recs.has('attachments|"att-large"')).toBe(true);
+
+    // 新裝置下載後還原為真實 Blob
+    await useDevice('laptop');
+    await sync.syncNow();
+    const pulled = await db.attachments.get('att-1');
+    expect(pulled?.blob).toBeInstanceOf(Blob);
+    expect(pulled?.thumb).toBeInstanceOf(Blob);
+    expect(pulled?.blob.type).toBe('image/jpeg');
+    expect(new Uint8Array(await pulled!.blob.arrayBuffer())).toEqual(rawBytes);
+    expect(new Uint8Array(await pulled!.thumb.arrayBuffer())).toEqual(thumbBytes);
+
+    const pulledLarge = await db.attachments.get('att-large');
+    expect(pulledLarge?.blob).toBeInstanceOf(Blob);
+    expect(pulledLarge?.blob.size).toBe(300 * 1024);
+
+    // 舊版損毀 {} 不得覆蓋本機有效 Blob，也不得建立損毀新列
+    await sync.applyRemoteChanges([
+      {
+        table: 'attachments',
+        key: '"att-1"',
+        updated_at: Date.now() + 10_000,
+        deleted: false,
+        payload: { id: 'att-1', transactionId: 'tx-1', blob: {}, thumb: {}, mime: 'image/jpeg', width: 100, height: 80, createdAt: 1 },
+      },
+      {
+        table: 'attachments',
+        key: '"att-bad-new"',
+        updated_at: Date.now() + 10_000,
+        deleted: false,
+        payload: { id: 'att-bad-new', transactionId: 'tx-1', blob: {}, thumb: {}, mime: 'image/jpeg', width: 10, height: 10, createdAt: 1 },
+      },
+    ]);
+    const intact = await db.attachments.get('att-1');
+    expect(intact?.blob).toBeInstanceOf(Blob);
+    expect(new Uint8Array(await intact!.blob.arrayBuffer())).toEqual(rawBytes);
+    expect(await db.attachments.get('att-bad-new')).toBeUndefined();
+
+    // 本機若已存在損毀 {} 附件：同步時不崩潰、不上傳成刪除、也不會卡死在 outbox
+    await db.attachments.put({
+      id: 'att-corrupt-local',
+      transactionId: 'tx-1',
+      blob: {} as unknown as Blob,
+      thumb: {} as unknown as Blob,
+      mime: 'image/jpeg',
+      width: 1,
+      height: 1,
+      createdAt: Date.now(),
+    });
+    await sync.syncNow();
+    expect(sync.useSync.getState().phase).toBe('idle');
+    expect(await db.sync_outbox.count()).toBe(0);
+    expect(server.recs.has('attachments|"att-corrupt-local"')).toBe(false);
+
+    // E2EE 往返：加密時伺服器看不到 base64 標記，新裝置解鎖後仍還原為真實 Blob
+    await useDevice('phone');
+    await sync.setEncryption('photo-e2ee-pass');
+    const encAtt = server.recs.get('attachments|"att-1"');
+    expect((encAtt?.payload as { $enc?: number })?.$enc).toBe(1);
+    expect(JSON.stringify(encAtt?.payload)).not.toContain('__blob');
+
+    await useDevice('laptop');
+    await db.delete();
+    await db.open();
+    await sync.syncNow();
+    expect(sync.useSync.getState().phase).toBe('locked');
+    expect(await sync.unlockEncryption('photo-e2ee-pass')).toBe(true);
+    const encPulled = await db.attachments.get('att-1');
+    expect(encPulled?.blob).toBeInstanceOf(Blob);
+    expect(new Uint8Array(await encPulled!.blob.arrayBuffer())).toEqual(rawBytes);
+  }, 15_000);
 });
