@@ -11,7 +11,7 @@ flowchart LR
     UI --> SW[Service Worker<br/>離線＋推播]
     UI --> Rules[規則引擎<br/>一句話解析・偵測・預警]
   end
-  subgraph NAS[你的伺服器（Docker）]
+  subgraph Server[後端服務（Docker）]
     Nginx --> API[FastAPI]
     Nginx --> Proxy[報價代理]
     API --> SQL[(SQLite / PostgreSQL)]

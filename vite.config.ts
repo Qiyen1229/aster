@@ -8,7 +8,7 @@ import release from './src/release.json';
 import type { Connect, Plugin } from 'vite';
 import { handle, memoryCache } from './proxy/src/core';
 
-/** 開發／預覽伺服器內建報價代理：/proxy/* → proxy/src/core.ts（與 NAS、Cloudflare 版本同一份程式） */
+/** 開發／預覽伺服器內建報價代理：/proxy/* → proxy/src/core.ts（與正式部署、Cloudflare Worker 版本同一份程式） */
 function asterProxy(): Plugin {
   const cache = memoryCache();
   const mw: Connect.NextHandleFunction = async (req, res, next) => {
@@ -113,7 +113,7 @@ export default defineConfig({
         id: '/',
         name: 'Aster 記帳',
         short_name: 'Aster',
-        description: '自架式本機優先個人記帳與投資組合 App，支援離線記帳與多裝置同步',
+        description: '開源、免費的自動個人資產管理 App，支援離線記帳、投資追蹤與跨裝置同步',
         lang: 'zh-Hant-TW',
         start_url: '/?source=pwa',
         scope: '/',

@@ -52,6 +52,7 @@
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --dur: 280ms;
   color-scheme: light;
 }
@@ -3590,6 +3591,26 @@ button.accent, button.muted { min-height: 44px; }
 .loan-debt-amt { flex: none; font-size: 0.9rem; font-weight: 700; color: var(--text); }
 
 /* 設定搜尋列與跳頁定位高亮 */
+@keyframes settings-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes settings-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
 .settings-search-box {
   display: flex;
   align-items: center;
@@ -3600,6 +3621,19 @@ button.accent, button.muted { min-height: 44px; }
   border-radius: 12px;
   background: var(--surface);
   border: 1px solid var(--sep);
+  transition: border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out), background-color 160ms var(--ease-out);
+}
+.settings-search-box:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--sep));
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.settings-search-icon {
+  flex: none;
+  transition: color 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+.settings-search-box:focus-within .settings-search-icon {
+  color: var(--accent-text);
+  transform: scale(1.06);
 }
 .settings-search-box input {
   flex: 1;
@@ -3611,6 +3645,7 @@ button.accent, button.muted { min-height: 44px; }
   color: var(--text);
 }
 .settings-search-clear {
+  flex: none;
   width: 24px;
   height: 24px;
   border-radius: 50%;
@@ -3620,6 +3655,65 @@ button.accent, button.muted { min-height: 44px; }
   background: var(--surface-2);
   color: var(--text-2);
   cursor: pointer;
+  opacity: 0;
+  transform: scale(0.92);
+  pointer-events: none;
+  transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out), background-color 150ms var(--ease-out), color 150ms var(--ease-out);
+}
+.settings-search-clear[data-visible='true'] {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+.settings-search-clear[data-visible='true']:active {
+  transform: scale(0.92);
+  transition-duration: 120ms;
+}
+.settings-search-panel,
+.settings-browse-panel {
+  animation: settings-panel-in 200ms var(--ease-out) backwards;
+}
+.settings-search-count {
+  padding: 0 4px 8px;
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+  animation: settings-item-in 180ms var(--ease-out) backwards;
+}
+.settings-search-empty {
+  animation: settings-item-in 180ms var(--ease-out) backwards;
+}
+.settings-search-row {
+  animation: settings-item-in 180ms var(--ease-out) backwards;
+  transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out);
+}
+.settings-search-row:nth-child(2) { animation-delay: 30ms; }
+.settings-search-row:nth-child(3) { animation-delay: 60ms; }
+.settings-search-row:nth-child(4) { animation-delay: 90ms; }
+.settings-search-row:nth-child(5) { animation-delay: 120ms; }
+.settings-search-row:nth-child(6) { animation-delay: 150ms; }
+.settings-search-row:nth-child(n + 7) { animation-delay: 180ms; }
+.settings-search-row:active {
+  transform: scale(0.985);
+  transition-duration: 120ms;
+}
+.settings-search-row .row-chev {
+  transition: transform 150ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .settings-search-box:not(:focus-within):hover {
+    border-color: color-mix(in srgb, var(--text-3) 45%, var(--sep));
+  }
+  .settings-search-clear[data-visible='true']:hover {
+    background-color: var(--surface-3);
+    color: var(--text);
+    transform: scale(1.05);
+  }
+  .settings-search-row:hover {
+    background-color: var(--surface-2);
+  }
+  .settings-search-row:hover .row-chev {
+    transform: translateX(2px);
+  }
 }
 .setting-focus-highlight {
   background: color-mix(in srgb, var(--accent) 16%, var(--surface)) !important;
@@ -3628,6 +3722,37 @@ button.accent, button.muted { min-height: 44px; }
   transition: background 240ms ease, box-shadow 240ms ease;
 }
 @media (prefers-reduced-motion: reduce) {
+  .settings-search-box,
+  .settings-search-clear {
+    transition: opacity 150ms var(--ease-out), border-color 150ms var(--ease-out), background-color 150ms var(--ease-out), color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
+  }
+  .settings-search-icon {
+    transition: color 150ms var(--ease-out);
+  }
+  .settings-search-box:focus-within .settings-search-icon,
+  .settings-search-clear,
+  .settings-search-clear[data-visible='true'],
+  .settings-search-clear[data-visible='true']:hover,
+  .settings-search-clear[data-visible='true']:active,
+  .settings-search-row:active,
+  .settings-search-row:hover .row-chev {
+    transform: none;
+  }
+  .settings-search-panel,
+  .settings-browse-panel,
+  .settings-search-count,
+  .settings-search-empty,
+  .settings-search-row,
+  .settings-search-row:nth-child(n) {
+    animation: fade-in 150ms var(--ease-out) backwards;
+    animation-delay: 0ms;
+  }
+  .settings-search-row {
+    transition: background-color 150ms var(--ease-out);
+  }
+  .settings-search-row .row-chev {
+    transition: none;
+  }
   .setting-focus-highlight { transition: none; }
 }
 

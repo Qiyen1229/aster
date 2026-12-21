@@ -1,5 +1,5 @@
 /**
- * 備份與匯出：JSON 完整備份（可含照片）／還原（取代或合併）、CSV／Excel 匯出（可選期間）、PDF 報表、匯入精靈。
+ * 備份與匯出：JSON 完整備份（可含照片）／還原（取代或合併）、CSV／Excel 匯出（可選期間）、匯入精靈。
  */
 import { LabelHint } from '@/ui/Hint';
 import { NewMark } from '@/ui/NewMark';

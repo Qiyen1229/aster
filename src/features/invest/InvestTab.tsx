@@ -7,7 +7,7 @@ import { ExplainButton } from '@/ui/Explain';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { MARKET_STATE_LABEL, marketState } from '@/domain/invest/market-hours';
+import { isLegacyUnsupportedMarket, MARKET_STATE_LABEL, marketGroup, marketState } from '@/domain/invest/market-hours';
 import { formatMoney } from '@/domain/money';
 import { usePortfolio, fmtShares, type Holding } from '@/services/portfolio';
 import { snapshotSeries } from '@/services/networth';
@@ -77,14 +77,19 @@ export default function InvestTab() {
     if (r) useUI.getState().showSnack({ text: r.failed.length ? `已更新 ${r.updated} 檔，${r.failed.length} 檔失敗：${describeQuoteErrors(r.errors)}` : `已更新 ${r.updated} 檔（${[...r.sources].join('、')}）`, duration: r.failed.length ? 7000 : undefined });
   };
 
-  const markets = useMemo(() => [...new Set((pf?.holdings ?? []).map((h) => (h.stock.market === 'US' ? 'US' : 'TWSE')))], [pf]);
+  const markets = useMemo(() => [...new Set((pf?.holdings ?? []).map((h) => {
+    const g = marketGroup(h.stock.market);
+    return g === 'US' ? 'US' : g === 'TW' ? 'TWSE' : null;
+  }).filter((m): m is 'US' | 'TWSE' => m !== null))], [pf]);
+  const hasLegacyMarket = useMemo(() => (pf?.holdings ?? []).some((h) => isLegacyUnsupportedMarket(h.stock.market)), [pf]);
+  const hasHK = useMemo(() => (pf?.holdings ?? []).some((h) => (h.stock.market as string) === 'HK'), [pf]);
 
   const allocOption = useMemo(() => {
     if (!pf?.holdings.length) return null;
     const m = new Map<string, number>();
     for (const h of pf.holdings) {
       const k = alloc === 'stock' ? h.stock.name : alloc === 'industry' ? h.stock.industry || (h.stock.assetType === 'etf' ? 'ETF' : '未分類')
-        : alloc === 'market' ? MARKET_LABEL[h.stock.market] : h.stock.currency;
+        : alloc === 'market' ? (MARKET_LABEL[h.stock.market] ?? ((h.stock.market as string) === 'HK' ? '港股（已停用）' : h.stock.market)) : h.stock.currency;
       m.set(k, (m.get(k) ?? 0) + (h.val?.marketValueBaseMinor ?? h.pos.costBaseMinor));
     }
     const data = [...m].sort((a, b) => b[1] - a[1]).map(([name, value]) => ({ name, value }));
@@ -131,10 +136,11 @@ export default function InvestTab() {
   return (
     <PullToRefresh onRefresh={refresh}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '12px 0 8px', flexWrap: 'wrap' }}>
-        {(markets.length ? markets : ['TWSE']).map((m) => {
-          const st = marketState(m as 'TWSE');
+        {(markets.length ? markets : (hasLegacyMarket ? [] : ['TWSE'])).map((m) => {
+          const st = marketState(m);
           return <span key={m} className="chip" style={{ ['--c' as string]: st === 'open' ? 'var(--success)' : 'var(--text-3)' }}>{m === 'TWSE' ? '台股' : '美股'} {MARKET_STATE_LABEL[st]}</span>;
         })}
+        {hasLegacyMarket && <span className="chip" style={{ ['--c' as string]: 'var(--text-3)' }}>{hasHK ? '港股已停用報價' : '部分市場已停用報價'}</span>}
         <span className="muted" style={{ fontSize: '0.75rem', flex: 1 }}>{pf.lastUpdated ? `更新於 ${new Date(pf.lastUpdated).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}` : '尚未更新'}</span>
       </div>
 
@@ -167,6 +173,7 @@ export default function InvestTab() {
               </p>
             )}
             {pf.missingPrice > 0 && <p style={{ fontSize: '0.8rem', color: 'var(--warning)', margin: '8px 0 0' }}>⚠️ {pf.missingPrice} 檔沒有報價，以成本計算市值。可進入個股手動輸入現價。</p>}
+            {hasLegacyMarket && <p className="muted" style={{ fontSize: '0.8rem', margin: '8px 0 0' }}>{hasHK ? '港股已停止支援報價，保留唯讀檢視（歷史成本、交易與股利仍可查閱）。' : '部分市場已停止支援報價，保留唯讀檢視（歷史成本、交易與股利仍可查閱）。'}</p>}
             {pf.missingCurrencies && pf.missingCurrencies.length > 0 && <p style={{ fontSize: '0.8rem', color: 'var(--warning)', margin: '8px 0 0' }}>⚠️ 部分幣別（{pf.missingCurrencies.join('、')}）缺匯率未計入市值與損益。</p>}
           </section>
 
@@ -181,7 +188,7 @@ export default function InvestTab() {
               <SwipeRow key={h.stock.id} flat onTap={() => navigate(`/invest/stock/${h.stock.id}`)} onDelete={() => void handleDeleteHolding(h)}>
                 <div className="row" style={{ alignItems: 'flex-start' }}>
                   <div className="row-main">
-                    <div className="row-title"><b className="num">{h.stock.symbol}</b> {h.stock.name} <StaleBadge h={h} /></div>
+                    <div className="row-title"><b className="num">{h.stock.symbol}</b> {h.stock.name} {isLegacyUnsupportedMarket(h.stock.market) ? <span className="chip" style={{ ['--c' as string]: 'var(--text-3)' }}>{(h.stock.market as string) === 'HK' ? '港股唯讀' : '已停用報價'}</span> : <StaleBadge h={h} />}</div>
                     <div className="row-sub num">{fmtShares(h.pos.shares)} 股 · 均價 {h.pos.avgCost.toDecimalPlaces(2).toString()} · 現價 {h.price?.priceDec ? Number(h.price.priceDec).toLocaleString('zh-TW', { maximumFractionDigits: 4 }) : '—'}
                       {h.price && <span className={Number(h.price.changeDec) >= 0 ? 'pos' : 'neg'}> {pct(Number(h.price.changePctDec))}</span>}</div>
                   </div>

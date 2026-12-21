@@ -349,7 +349,7 @@ function AutoRecordHubSheet({ open, onClose }: { open: boolean; onClose: () => v
     <Sheet open={open} onClose={onClose} title="自動記帳">
       <div className="list">
         <Row icon="zap" label="自動記帳捷徑" hint="設定 iPhone 捷徑（銀行 App、LINE Pay、街口、訊息通知與 Apple Pay）與 Email 自動轉寄。" onClick={() => navTo('/settings/shortcuts')} />
-        <Row icon="receipt" label="電子發票載具" hint="綁定財政部手機條碼載具，自動同步發票明細、自動對獎並一鍵匯入記帳。" onClick={() => navTo('/settings/invoice')} />
+        <Row icon="receipt" label="電子發票載具" hint="管理手機條碼載具，支援 QR 掃描、載具明細匯入、自動對獎（含雲端專屬獎）與一鍵匯入記帳。" onClick={() => navTo('/settings/invoice')} />
         <Row icon="check" label="帳單對帳匯入" onClick={() => navTo('/settings/import?mode=reconcile')} />
       </div>
     </Sheet>
@@ -474,6 +474,7 @@ export default function SettingsPage() {
   const auth = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [query, setQuery] = useState('');
+  const [hasSearched, setHasSearched] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
   const [encOpen, setEncOpen] = useState(false);
   const [lookOpen, setLookOpen] = useState(false);
@@ -510,10 +511,15 @@ export default function SettingsPage() {
     }
   };
 
+  const searchMode = query.trim().length > 0;
   const searchResults = useMemo(
-    () => (query.trim() ? searchSettings(query, { authEnabled: AUTH_ENABLED }) : []),
-    [query],
+    () => (searchMode ? searchSettings(query, { authEnabled: AUTH_ENABLED }) : []),
+    [query, searchMode],
   );
+  const handleQueryChange = (next: string) => {
+    if (next.trim() && !hasSearched) setHasSearched(true);
+    setQuery(next);
+  };
 
   // 下拉刷新（Pull-to-Refresh）：共用 hook
   const { armed, refreshing, result, indicatorRef, bind: ptrBind } = usePullToRefresh(() => refreshAsterData(s.baseCurrency));
@@ -547,48 +553,64 @@ export default function SettingsPage() {
       <h1 className="large-title" style={{ marginTop: 12 }}>設定</h1>
 
       <div className="settings-search-box">
-        <Icon name="search" size={16} className="muted" />
+        <Icon name="search" size={16} className="muted settings-search-icon" />
         <input
           type="search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => handleQueryChange(e.target.value)}
           placeholder="搜尋設定（指紋、通知、備份、深淺色…）"
           aria-label="搜尋設定"
         />
-        {query && (
-          <button type="button" className="settings-search-clear" aria-label="清除搜尋" onClick={() => setQuery('')}>
-            <Icon name="close" size={14} />
-          </button>
-        )}
+        <button
+          type="button"
+          className="settings-search-clear"
+          data-visible={query ? 'true' : 'false'}
+          aria-label="清除搜尋"
+          aria-hidden={!query}
+          tabIndex={query ? 0 : -1}
+          disabled={!query}
+          onClick={() => handleQueryChange('')}
+        >
+          <Icon name="close" size={14} />
+        </button>
       </div>
 
-      {query.trim() ? (
-        searchResults.length === 0 ? (
-          <EmptyState emoji="🔎" title="找不到相關設定" text="試試其他關鍵字，例如：指紋、通知、備份、深色、載具。" />
-        ) : (
-          <div className="list">
-            {searchResults.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="row"
-                onClick={() => {
-                  setQuery('');
-                  navigate(buildSettingUrl(item));
-                }}
-              >
-                <span aria-hidden="true"><Icon name="slidersHorizontal" size={16} /></span>
-                <span className="row-main">
-                  <span className="row-title">{item.label}</span>
-                  <span className="row-sub">{item.page}</span>
-                </span>
-                <Icon name="chevronR" className="row-chev" />
-              </button>
-            ))}
-          </div>
-        )
+      {searchMode ? (
+        <div key="search" className="settings-search-panel">
+          {searchResults.length === 0 ? (
+            <div key="empty" className="settings-search-empty">
+              <EmptyState emoji="🔎" title="找不到相關設定" text="試試其他關鍵字，例如：指紋、通知、備份、深色、載具。" />
+            </div>
+          ) : (
+            <div key="results" className="settings-search-results">
+              <div className="settings-search-count" role="status" aria-live="polite">
+                找到 {searchResults.length} 項設定
+              </div>
+              <div className="list">
+                {searchResults.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="row settings-search-row"
+                    onClick={() => {
+                      handleQueryChange('');
+                      navigate(buildSettingUrl(item));
+                    }}
+                  >
+                    <span aria-hidden="true"><Icon name="slidersHorizontal" size={16} /></span>
+                    <span className="row-main">
+                      <span className="row-title">{item.label}</span>
+                      <span className="row-sub">{item.page}</span>
+                    </span>
+                    <Icon name="chevronR" className="row-chev" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       ) : (
-      <>
+      <div key="browse" className={hasSearched ? 'settings-browse-panel' : undefined}>
 
       {account && auth.user && (
         <>
@@ -722,7 +744,7 @@ export default function SettingsPage() {
       </Group>
 
       <p className="disclaimer">2026.02.03 · Qiyen 著</p>
-      </>
+      </div>
       )}
 
       {/* 集合面板 Sheet */}

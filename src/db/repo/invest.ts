@@ -12,13 +12,19 @@ import { db, uid } from '../schema';
 import type { Dividend, Stock, StockTrade } from '../types';
 import { addTransaction, deleteTransactions, restoreTransactions } from './ledger';
 import { toMinor } from '@/domain/money';
+import { isLegacyUnsupportedMarket, isSupportedMarket } from '@/domain/invest/market-hours';
 import type { StockMeta } from '@/services/quotes/search';
 import { getSetting } from './settings';
 import { getRate } from '@/services/fx';
 
 const now = () => Date.now();
 
+function legacyMarketError(market: string): Error {
+  return new Error(market === 'HK' ? '港股已停止支援新增交易，僅保留歷史紀錄唯讀檢視' : '此市場已停止支援新增交易，僅保留歷史紀錄唯讀檢視');
+}
+
 export async function ensureStock(meta: StockMeta): Promise<Stock> {
+  if (!isSupportedMarket(meta.market)) throw legacyMarketError(meta.market);
   const exist = await db.stocks.where('[market+symbol]').equals([meta.market, meta.symbol]).first();
   if (exist) {
     if (!exist.industry && meta.industry) await db.stocks.update(exist.id, { industry: meta.industry });
@@ -77,6 +83,7 @@ const tradeTables = () => [db.stocks, db.stock_trades, db.transactions, db.trans
 export async function addTrade(input: TradeInput): Promise<StockTrade> {
   const stock = await db.stocks.get(input.stockId);
   if (!stock) throw new Error('標的不存在');
+  if (isLegacyUnsupportedMarket(stock.market)) throw legacyMarketError(stock.market);
   return db.transaction('rw', tradeTables(), async () => {
     const id = uid();
     const links = await ledgerFor({ ...input, id }, stock);
@@ -91,6 +98,7 @@ export async function updateTrade(id: string, input: TradeInput): Promise<void> 
   if (!old) throw new Error('交易不存在');
   const stock = await db.stocks.get(input.stockId);
   if (!stock) throw new Error('標的不存在');
+  if (isLegacyUnsupportedMarket(stock.market)) throw legacyMarketError(stock.market);
   await db.transaction('rw', tradeTables(), async () => {
     const oldIds = [old.transactionId, old.feeTransactionId].filter(Boolean) as string[];
     // 解除被取代舊帳目的 stockTradeId 關聯，避免觸發整筆股票交易刪除或日後誤復原舊金額

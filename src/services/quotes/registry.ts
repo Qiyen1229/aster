@@ -57,9 +57,15 @@ export function refreshQuotes(stocks: Stock[]): Promise<RefreshResult> {
 async function doRefresh(stocks: Stock[]): Promise<RefreshResult> {
   const { twOrder, usOrder } = useSettings.getState().quote;
   const result: RefreshResult = { updated: 0, failed: [], sources: new Set(), errors: [] };
-  if (!navigator.onLine) { result.failed = stocks; result.errors.push('目前離線'); return result; }
   const groups: Record<'TW' | 'US', Stock[]> = { TW: [], US: [] };
-  for (const s of stocks) groups[marketGroup(s.market)].push(s);
+  for (const s of stocks) {
+    const g = marketGroup(s.market);
+    if (g === 'UNSUPPORTED') continue;
+    groups[g].push(s);
+  }
+  const supported = [...groups.TW, ...groups.US];
+  if (!supported.length) return result;
+  if (!navigator.onLine) { result.failed = supported; result.errors.push('目前離線'); return result; }
 
   for (const [g, list] of Object.entries(groups) as ['TW' | 'US', Stock[]][]) {
     if (!list.length) continue;
@@ -96,7 +102,9 @@ async function saveQuotes(stocks: Stock[], quotes: Quote[]): Promise<Set<string>
   const got = new Set<string>();
   const rows: PriceCache[] = [];
   for (const q of quotes) {
-    const s = stocks.find((x) => x.symbol === q.symbol && (x.market === q.market || marketGroup(x.market) === marketGroup(q.market)));
+    const qg = marketGroup(q.market);
+    if (qg === 'UNSUPPORTED') continue;
+    const s = stocks.find((x) => x.symbol === q.symbol && (x.market === q.market || marketGroup(x.market) === qg));
     if (!s || got.has(s.id)) continue;
     const price = Number(q.priceDec), rawPrev = Number(q.prevCloseDec);
     if (!(price > 0)) continue;
@@ -127,8 +135,13 @@ export async function setManualPrice(stockId: string, priceDec: string) {
 
 /** 走勢資料：Yahoo → FinMind（台股日線）；日線結果寫入 price_history 供離線使用 */
 export async function fetchHistory(stock: Stock, range: HistoryRange): Promise<{ bars: Bar[]; source: string; offline: boolean }> {
+  const g = marketGroup(stock.market);
+  if (g === 'UNSUPPORTED') {
+    const cached = await db.price_history.where('stockId').equals(stock.id).sortBy('date');
+    return { bars: cached.map((c) => ({ t: Date.parse(c.date), date: c.date, close: Number(c.closeDec) })), source: '快取', offline: true };
+  }
   const ref: StockRef = { market: stock.market, symbol: stock.symbol };
-  const order = marketGroup(stock.market) === 'TW' ? ['yahoo', 'finmind'] : ['yahoo'];
+  const order = g === 'TW' ? ['yahoo', 'finmind'] : ['yahoo'];
   for (const pid of order) {
     const p = PROVIDERS.find((x) => x.id === pid);
     if (!p?.history || !available(pid) || !navigator.onLine) continue;

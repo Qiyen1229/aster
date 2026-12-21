@@ -5,7 +5,7 @@
  *  - 圖表：分類環形圖（點主分類下鑽子分類、點子分類看明細）、趨勢（月：每日；年：每月）、
  *          近 12 個月收支、淨資產成長曲線、星期／時段分佈
  *  - 比較：本期 vs 上期、本期 vs 去年同期
- *  - 年度回顧、列印／PDF
+ *  - 年度回顧
  */
 import { Suspense, useMemo, useState } from 'react';
 import { useScreenDetail } from '@/stores/screenContext';

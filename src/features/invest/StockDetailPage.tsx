@@ -9,7 +9,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/schema';
 import type { Dividend, StockTrade } from '@/db/types';
 import { deleteDividend, deleteTrade, restoreTrade } from '@/db/repo/invest';
-import { MARKET_STATE_LABEL, marketState } from '@/domain/invest/market-hours';
+import { isLegacyUnsupportedMarket, MARKET_STATE_LABEL, marketState } from '@/domain/invest/market-hours';
 import { formatMoney } from '@/domain/money';
 import { usePortfolio, fmtShares } from '@/services/portfolio';
 import { fetchHistory, refreshQuotes, setManualPrice } from '@/services/quotes/registry';
@@ -77,7 +77,7 @@ export default function StockDetailPage() {
   }, [hist, h, range, themeKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!stock) return;
+    if (!stock || isLegacyUnsupportedMarket(stock.market)) return;
     const tick = () => {
       if (document.visibilityState !== 'visible' || !navigator.onLine) return;
       void refreshQuotes([stock]).catch(() => undefined);
@@ -92,9 +92,11 @@ export default function StockDetailPage() {
   useScreenDetail(stock ? `個股頁：${stock.symbol} ${stock.name}（${stock.market}）${h && h.pos.shares.gt(0) ? `，目前持有 ${h.pos.shares.toString()} 股` : '，目前沒有持股'}` : null);
   if (stock === undefined) return <main className="page"><SkeletonRows /></main>;
   if (!stock) return <main className="page"><EmptyState emoji="🤔" title="找不到標的" action={<button className="btn small" onClick={() => navigate('/accounts?tab=invest')}>回投資</button>} /></main>;
+  const unsupported = isLegacyUnsupportedMarket(stock.market);
   const st = marketState(stock.market);
   const chg = price ? Number(price.changeDec) : 0;
   const cur = stock.currency;
+  const marketLabel = MARKET_LABEL[stock.market] ?? ((stock.market as string) === 'HK' ? '港股（已停用）' : stock.market);
 
   return (
     <main className="page">
@@ -104,18 +106,23 @@ export default function StockDetailPage() {
         <span className="icon-btn" aria-hidden="true" />
       </header>
       <section style={{ padding: '0 4px 8px' }}>
-        <div style={{ fontWeight: 600 }}>{stock.name} <span className="muted" style={{ fontSize: '0.8rem' }}>{MARKET_LABEL[stock.market]}{stock.industry ? ` · ${stock.industry}` : ''} · {cur}</span></div>
+        <div style={{ fontWeight: 600 }}>{stock.name} <span className="muted" style={{ fontSize: '0.8rem' }}>{marketLabel}{stock.industry ? ` · ${stock.industry}` : ''} · {cur}</span></div>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
           <span className="hero-num num">{price ? Number(price.priceDec).toLocaleString('zh-TW', { maximumFractionDigits: 4 }) : '—'}</span>
           {price && <span className={`num ${chg >= 0 ? 'pos' : 'neg'}`} style={{ fontWeight: 600 }}>{chg >= 0 ? '▲' : '▼'} {Math.abs(chg).toLocaleString('zh-TW', { maximumFractionDigits: 4 })}（{pct(Number(price.changePctDec))}）</span>}
-          {h && <StaleBadge h={h} />}
+          {h && !unsupported && <StaleBadge h={h} />}
         </div>
         <div className="muted" style={{ fontSize: '0.78rem', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span className="chip" style={{ ['--c' as string]: st === 'open' ? 'var(--success)' : 'var(--text-3)' }}>{MARKET_STATE_LABEL[st]}</span>
+          <span className="chip" style={{ ['--c' as string]: !unsupported && st === 'open' ? 'var(--success)' : 'var(--text-3)' }}>{unsupported ? '已停止支援' : MARKET_STATE_LABEL[st]}</span>
           {price ? `${price.isManual ? '手動輸入' : price.source} · ${new Date(price.marketTime).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}` : '尚無報價'}
           {price?.highDec && <span className="num">高 {price.highDec} / 低 {price.lowDec}</span>}
           <button className="pill" onClick={() => { setMp(price?.priceDec ?? ''); setManual(true); }} style={{ minHeight: 32, padding: '0 10px', fontSize: '0.78rem' }}>手動輸入現價</button>
         </div>
+        {unsupported && (
+          <p className="muted" style={{ fontSize: '0.8rem', margin: '8px 0 0' }}>
+            {(stock.market as string) === 'HK' ? '港股已停止支援報價，保留唯讀檢視' : '此市場已停止支援報價，保留唯讀檢視'}（歷史成本、交易與股利仍可查閱）。
+          </p>
+        )}
       </section>
 
       <section className="card">
@@ -160,9 +167,9 @@ export default function StockDetailPage() {
       )}
 
       <div className="btn-row" style={{ marginBottom: 12 }}>
-        <button className="btn small" style={{ flex: 1 }} onClick={() => setTrade({ type: 'buy' })}>買進</button>
-        <button className="btn small tinted" style={{ flex: 1 }} onClick={() => setTrade({ type: 'sell' })}>賣出</button>
-        <button className="btn small tinted" style={{ flex: 1 }} onClick={() => { setEditDiv(undefined); setDivOpen(true); }}>股利</button>
+        <button className="btn small" style={{ flex: 1 }} disabled={unsupported} onClick={() => setTrade({ type: 'buy' })}>買進</button>
+        <button className="btn small tinted" style={{ flex: 1 }} disabled={unsupported} onClick={() => setTrade({ type: 'sell' })}>賣出</button>
+        <button className="btn small tinted" style={{ flex: 1 }} disabled={unsupported} onClick={() => { setEditDiv(undefined); setDivOpen(true); }}>股利</button>
       </div>
 
       <div className="section-title">交易紀錄</div>

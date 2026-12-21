@@ -1,7 +1,7 @@
 # Aster 記帳 PWA — 設計文件 v1.0（階段 1–5 已實作）
 
-> 實作狀態：全部完成。實作細節差異見下方「v1.0 實作備註」。
-> v0.1 依需求「八-1」提出；v0.2 依使用者回饋調整 Tab Bar、中央按鈕與記帳月曆頁，HTTPS／反向代理由使用者自行處理。
+> 實作狀態：歷史 v1.0 設計架構紀錄（部分早期規劃功能已移除，現行模組與邊界以 `README.md`、`KNOWN_LIMITS.md` 與 `SYNC.md` 為準）。
+> v0.1 依需求「八-1」提出；v0.2 依使用者回饋調整 Tab Bar、中央按鈕與記帳月曆頁，HTTPS／反向代理由部署環境處理。
 > 專案名稱 **Aster**（原名 Clure，1.3.1 更名），App 顯示名稱「Aster 記帳」。
 
 ---
@@ -18,7 +18,7 @@
 | A6 | 「本期應繳」以結帳日切分帳單週期自動計算，不串接銀行。 |
 | A7 | 分帳的「人」只存名稱（聯絡人表 `people`），不串通訊錄。 |
 | A8 | PIN 以 PBKDF2(SHA-256, 210k 次)+salt 雜湊存放；**資料本身不加密**（IndexedDB 加密會大幅犧牲效能與搜尋，列為已知限制，可於階段 5 評估加密備份檔）。 |
-| A9 | NAS Docker 版本：一個 `web`（nginx 靜態站，對外 **9122**）+ 一個選用的 `quote-proxy`（Node，取代 Cloudflare Worker，同一份程式碼）。Cloudflare Worker 版本也會提供。 |
+| A9 | Docker 部署版本：一個 `web`（nginx 靜態站，內部 **9122**）+ 一個選用的 `quote-proxy`（Node，取代 Cloudflare Worker，同一份程式碼）。Cloudflare Worker 版本亦保留。 |
 | A10 | 開發本機預覽也固定使用 **http://localhost:9122**（Vite dev / preview 皆設 9122）。 |
 
 ---
@@ -41,7 +41,7 @@
 | 匯入匯出 | 自寫 CSV／XLSX 解析與匯出 | |
 | 圖片壓縮 | `browser-image-compression`（WebWorker，長邊 1600px、WebP/JPEG 0.75） | |
 | 測試 | **Vitest**（單元：平均成本/FIFO/損益/XIRR/費稅/預算/週期規則）+ 零依賴 E2E 冒煙測試 | |
-| 代理 | Cloudflare Worker（`proxy/worker.ts`）＋同邏輯 Node 版（`proxy/node-server.ts`，給 NAS Docker） | |
+| 代理 | Cloudflare Worker（`proxy/worker.ts`）＋同邏輯 Node 版（`proxy/node-server.ts`，供 Docker 部署） | |
 | 程式碼品質 | ESLint + Prettier + TS strict | |
 
 ---
@@ -53,7 +53,6 @@ Aster/
 ├─ docs/                     DESIGN.md、DEPLOY.md、QA.md、KNOWN_LIMITS.md
 ├─ public/
 │  ├─ icons/                 icon-192/512/maskable/apple-touch-180、splash/*.png
-│  └─ fonts/                 PDF 用中文字型子集
 ├─ scripts/
 │  ├─ gen-icons.mjs          SVG → 各尺寸 PNG + iOS splash（sharp）
 │  └─ make-shortcuts.py      產生 iPhone 自動記帳捷徑檔
@@ -94,8 +93,8 @@ Aster/
 │  │  │                      registry（優先序 + fallback）、throttle、retry、cache
 │  │  ├─ fx-rates/           open.er-api.com → exchangerate.host fallback
 │  │  ├─ notifications/      權限引導、本地排程（開啟時檢查）、Web Push（選用）
-│  │  ├─ backup/             JSON 完整備份、匯入、Moze 匯入精靈
-│  │  ├─ export/             CSV / XLSX / PDF
+│  │  ├─ backup/             JSON 完整備份、匯入精靈
+│  │  ├─ export/             CSV / XLSX
 │  │  ├─ lock/               PIN、WebAuthn、背景模糊
 │  │  ├─ snapshots/          每日資產快照補齊
 │  │  └─ health/             資料健康檢查與修復
@@ -104,7 +103,7 @@ Aster/
 ├─ proxy/
 │  ├─ src/core.ts            共用：白名單轉發、快取、速率限制、CORS
 │  ├─ worker.ts              Cloudflare Workers 入口 + wrangler.toml
-│  └─ node-server.ts         Node 入口（NAS Docker 用）
+│  └─ node-server.ts         Node 入口（Docker 部署用）
 ├─ docker-compose.yml       web:9122、quote-proxy:9123（階段 4）
 ├─ docker/
 │  ├─ Dockerfile.web         多階段：node build＋測試 → nginx:alpine
@@ -156,7 +155,7 @@ db.version(1).stores({
   price_cache:         'stockId, updatedAt',
   price_history:       '[stockId+date], stockId',
   portfolio_snapshots: 'date',
-  watchlist:           'id, &stockId, sort',
+  watchlist:           'id, &stockId, sort', // 已移除功能，僅保留空表以供遷移相容
   reminders:           'id, kind, dueAt, refId, done',
   settings:            'key',
   meta:                'key'   // schemaVersion、lastSnapshotDate、lastBackupAt…
@@ -266,7 +265,7 @@ db.version(1).stores({
 **portfolio_snapshots** — 每日一筆，PK `date`
 `netWorthMinor`、`assetsMinor`、`liabilitiesMinor`、`investMarketValueMinor`、`investCostMinor`、`unrealizedPnlMinor`、`realizedPnlCumMinor`、`dividendCumMinor`、`byAccount: Record<id, minor>`、`byStock: Record<id,{ sharesDec, priceDec, mvMinor }>`、`filled: 'live'|'backfill'`（補齊日使用最近可得價格，並標示）。
 
-**watchlist** — `stockId`、`sort`、`alerts: { op:'>='|'<=', priceDec, enabled, lastTriggeredAt? }[]`。
+**watchlist**（已移除，僅保留遷移相容空表） — 舊版結構為 `stockId`、`sort`、`alerts: { op:'>='|'<=', priceDec, enabled, lastTriggeredAt? }[]`。
 
 **reminders** — `kind: 'daily_log'|'card_due'|'budget'|'subscription'|'price_alert'|'backup'`、`refId`、`dueAt`、`done`、`notifiedAt`。
 
@@ -314,7 +313,6 @@ budgets 1─* budget_periods ; goals *─* accounts(linked)
 | `/accounts?tab=invest` | 投資總覽 | 總市值/成本/未實現/已實現/今日損益/報酬率/XIRR、市場狀態、最後更新、持股列表、配置圖、損益排行、免責聲明 |
 | `/invest/stock/:id` | 個股 | 走勢 1D…ALL、持倉計算、若今日賣出淨損益、交易紀錄、股利、殖利率 |
 | `/invest/trade`（Sheet） | 新增交易 | 搜尋標的、買/賣/配股/配息、費稅自動計算 |
-| `/invest/watchlist` | 觀察清單 | 即時價、到價提醒 |
 | `/invest/dividends` | 股利 | 年度累計、行事曆 |
 | `/reports` | 報表 | 分類環形圖(下鑽)、趨勢、淨資產曲線、指標卡、比較；全頁篩選 |
 | `/reports/review/:year` | 年度回顧 | Wrapped 式全螢幕滑頁 |
@@ -356,7 +354,7 @@ interface QuoteProvider {
 
 ---
 
-## 6. NAS Docker 交付內容（第十點）
+## 6. Docker 容器化結構（歷史 v1.0 紀錄）
 
 ```
 docker/
@@ -366,10 +364,10 @@ docker/
 │                        /proxy/ 反向代理到 quote-proxy（同源，免 CORS）
 ├─ docker-compose.yml    services: web(9122:9122)、quote-proxy(內部)、restart: unless-stopped、healthcheck
 ├─ .env.example          PROXY_ACCESS_TOKEN、TZ=Asia/Taipei
-└─ docs/OPERATIONS.md    部署步驟、HTTPS 反向代理與維運設定
+└─ docs/OPERATIONS.md    部署與維運內部紀錄
 ```
 
-> ⚠️ **重要平台限制（誠實說明）**：Service Worker 與「加入主畫面」完整 PWA 功能**只在 HTTPS 或 localhost 生效**。用 `http://NAS-IP:9122` 在 iPhone 開啟時：可以使用與加入主畫面，但**沒有離線、沒有更新提示、沒有推播、WebAuthn 也無法使用**。正式使用請在 NAS 上套 HTTPS（Synology 反向代理 + Let's Encrypt、或 Tailscale HTTPS / Cloudflare Tunnel），README 會附三種做法。
+> ⚠️ **重要平台限制（誠實說明）**：Service Worker 與「加入主畫面」完整 PWA 功能**只在 HTTPS 或 localhost 生效**。用非 HTTPS 網址開啟時，沒有離線、更新提示、推播與 WebAuthn。正式環境一律透過 HTTPS（Cloudflare Tunnel 或反向代理）提供服務。
 
 ---
 
@@ -380,8 +378,8 @@ docker/
 | 1 | PWA 骨架、圖標、主題/深淺色、i18n、Dexie schema、帳戶、分類、記帳面板（計算機鍵盤、轉帳、調整、附件、範本、語音）、帳目列表（虛擬捲動、滑動、批次）、Onboarding、Undo、Docker 檔 | localhost:9122 可記帳、離線可用、可加入主畫面 |
 | 2 | 預算（結轉/週/自訂）、專案、標籤與篩選、週期/訂閱、分期、分帳、存錢目標、多幣別匯率 | |
 | 3 | 報表（ECharts 全部圖表、下鑽、比較）、日曆、年度回顧、首頁小工具 | |
-| 4 | 股票：資料源、代理（Worker + Node）、持倉/FIFO/損益/XIRR/費稅/匯差、股利、快照、觀察清單、圖表 + 單元測試 | |
-| 5 | 通知、App 鎖、匯入匯出（CSV/XLSX/JSON/PDF、Moze 精靈）、備份、捷徑、健康檢查、效能與無障礙、QA 清單、已知限制 | |
+| 4 | 股票：資料源、代理（Worker + Node）、持倉/FIFO/損益/XIRR/費稅/匯差、股利、快照、圖表 + 單元測試 | |
+| 5 | 通知、App 鎖、匯入匯出（CSV/XLSX/JSON、匯入精靈）、備份、捷徑、健康檢查、效能與無障礙、QA 清單、已知限制 | |
 
 每階段附：檔案結構、`npm run dev`（→ http://localhost:9122）、`npm test`、`docker compose up -d`、部署 Cloudflare Pages 步驟、iPhone 加入主畫面步驟。
 
@@ -395,7 +393,6 @@ docker/
 - 應收／應付帳款（記帳面板的「應收」「應付」）：沿用 `debts` 表；借出／借入時建立系統分類 `sys-debt-out`／`sys-debt-in` 的帳目（excludeFromStats＋excludeFromBudget），並記在 `debts.loanTxId`；結清時同樣不計入收支。不選帳戶則只記欠款。
 - 「其他」子分類：`ensureOtherSubcategories()` 於啟動時補齊（id `{主分類}-other`、排最後、被封存會恢復），新增主分類時一併建立。
 - 抽屜堆疊：`Sheet` 以模組層級堆疊計算 z-index，巢狀開啟時背景蓋住下層抽屜，點空白處／Esc 只關最上層。
-- PDF 報表改用「可列印頁面＋瀏覽器儲存 PDF」，中文字型完整、無需內嵌字型檔。
 - Excel 匯出使用自寫精簡 XLSX 產生器（fflate 壓縮），避免引入有安全疑慮的大型套件。
-- 報價代理核心 `proxy/src/core.ts` 同時用於 NAS Docker（Node）、Cloudflare Workers 與 Vite 開發／預覽伺服器。
+- 報價代理核心 `proxy/src/core.ts` 同時用於 Docker（Node）、Cloudflare Workers 與 Vite 開發／預覽伺服器。
 - WebAuthn 解鎖在本機以 WebCrypto 驗證簽章（challenge、origin、UV 旗標），不需伺服器。

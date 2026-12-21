@@ -8,7 +8,7 @@ import Decimal from 'decimal.js';
 import type { Market } from '@/db/types';
 import { useSettings } from '@/stores/settings';
 import { getJson } from './http';
-import { TW_HOLIDAYS } from '@/domain/invest/market-hours';
+import { isSupportedMarket, TW_HOLIDAYS } from '@/domain/invest/market-hours';
 
 export interface StockRef { market: Market; symbol: string }
 export interface Quote {
@@ -236,6 +236,7 @@ const finmind: QuoteProvider = {
     return out;
   },
   async history(r, range) {
+    if (!isTW(r.market)) return [];
     const days = { '1d': 5, '1w': 10, '1m': 35, '3m': 100, '1y': 370, all: 3650 }[range];
     const token = keys().finmind ? `&token=${encodeURIComponent(keys().finmind)}` : '';
     const j = await getJson(`https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=${r.symbol}&start_date=${ymd(new Date(Date.now() - days * 86400000))}${token}`);
@@ -253,7 +254,7 @@ const yahoo: QuoteProvider = {
   id: 'yahoo', label: 'Yahoo Finance', group: 'ALL',
   async quote(refs) {
     const out: Quote[] = [];
-    for (const r of refs) {
+    for (const r of refs.filter((x) => isSupportedMarket(x.market))) {
       const j = await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(r))}?range=5d&interval=1d`);
       const meta = j.chart?.result?.[0]?.meta;
       if (!meta?.regularMarketPrice) continue;
@@ -270,6 +271,7 @@ const yahoo: QuoteProvider = {
     return out;
   },
   async history(r, range) {
+    if (!isSupportedMarket(r.market)) return [];
     const [rg, iv] = YAHOO_RANGE[range];
     const j = await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(r))}?range=${rg}&interval=${iv}`);
     const res = j.chart?.result?.[0];

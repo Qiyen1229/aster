@@ -1,5 +1,12 @@
 # 變更紀錄
 
+## 0.1.351（2026-12-21）— 補齊 MIT 授權、文件與守門對齊、港股舊資料降級保護、核心模組拆分與設定搜尋動效
+- **授權與使用入口**：新增根目錄 MIT `LICENSE`（保留 `LICENSE-LUCIDE.md`）；`README.md` 補上一般使用者「開始使用」入口（`https://aster.qiyen.me`＋iOS／Android PWA 加入主畫面步驟），移除已刪除的「稅務彙總／財務自由試算」欄位，並更新收據照片為支援 base64 跨裝置同步（768KB 上限、E2EE 開啟時加密）。
+- **文件防漂移與強化守門**：同步清理 `docs/ARCHITECTURE.md`、`docs/KNOWN_LIMITS.md`、`docs/SYNC.md`、`docs/DESIGN.md`、`docs/QA.md`、`docs/AI.md`、`docs/INBOX.md`、`index.html`、`vite.config.ts`、`src/stores/screenContext.ts`、`src/db/repo/settings.ts` 及零星過時註解中的已移除功能／`自架`／`NAS` 殘留；`scripts/check-docs.mjs` 擴大至 13 檔，新增 `LICENSE` 存在性與已移除功能宣稱守門規則。
+- **港股（`HK`）舊資料降級保護**：`marketGroup('HK')` 改回傳 `'UNSUPPORTED'`（不再誤判為台股），報價更新與歷史行情自動跳過不支援市場，新增／修改舊港股交易會攔截並提示中文訊息（維持唯讀檢視歷史成本、交易、股利與刪除），介面顯示「港股已停止支援報價，保留唯讀檢視」提示；補上 `hk-legacy-compat.test.ts`。
+- **四大核心模組無損拆分（0 循環依賴）**：`src/services/inbox.ts`（2,553 → 164 行，+7 子模組）、`src/domain/agent/plan.ts`（1,574 → 132 行，+7 子模組）、`src/features/add/AddSheet.tsx`（1,474 → 595 行，+5 子模組）、`src/features/inbox/InboxPage.tsx`（1,335 → 451 行，+7 子模組）。
+- **設定頁搜尋動效**：以純 CSS composite 轉場（`transform`／`opacity`、`--ease-out`、120–200ms、hover gating 與 `prefers-reduced-motion: reduce`）優化搜尋框聚焦、清除按鈕、瀏覽／搜尋模式切換與結果列進場／按壓回饋。
+
 ## 0.1.350（2026-12-21）— 第一批深度缺陷修復（安全、附件同步、富卡片、帳務與 UI）
 - **附件同步損壞（FC-1／FC-4）**：`sync.ts` 改以 base64 `{ __blob, mime, b64 }` 編解碼收據附件（相容 E2EE 與舊 `{}` 防護），伺服器與前端僅對 `attachments` 放寬單筆上限（768KB／700KB），並於 `health.ts` 孤兒附件自動清理加入 24 小時寬限期。
 - **認證與安全硬化（BS-1／BS-4／BS-7／BS-16）**：`setup_profile` 限制僅限初次設定且遞增 `token_version` 撤銷舊 session 並換發新 token（前端 `BEARER_TOKEN_PATHS` 同步補齊 `'/auth/setup-profile'`）；Google OAuth `state` 綁定 `HttpOnly; SameSite=Lax` cookie 並拒收未信任 host；限縮 `anon` CSRF 至登入前路由；強化 `scripts/pack-nas.sh` 排除與壓縮後檢核正則。

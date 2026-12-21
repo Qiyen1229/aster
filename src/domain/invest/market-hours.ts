@@ -99,12 +99,27 @@ const SESSIONS: Record<'TW' | 'US', { tz: string; pre: number; open: number; clo
 };
 const EMERGING_CLOSE = 15 * 60; // 興櫃交易時間至 15:00
 
-export function marketGroup(m: Market): 'TW' | 'US' {
-  return m === 'US' ? 'US' : 'TW';
+export type MarketGroup = 'TW' | 'US' | 'UNSUPPORTED';
+
+const SUPPORTED_MARKETS: ReadonlySet<string> = new Set<Market>(['TWSE', 'TPEX', 'EMERGING', 'US']);
+
+export function isSupportedMarket(m: string): m is Market {
+  return SUPPORTED_MARKETS.has(m);
 }
 
-export function marketState(m: Market, now = new Date()): MarketState {
+export function isLegacyUnsupportedMarket(m: string): boolean {
+  return !isSupportedMarket(m);
+}
+
+export function marketGroup(m: string): MarketGroup {
+  if (m === 'US') return 'US';
+  if (m === 'TWSE' || m === 'TPEX' || m === 'EMERGING') return 'TW';
+  return 'UNSUPPORTED';
+}
+
+export function marketState(m: string, now = new Date()): MarketState {
   const g = marketGroup(m);
+  if (g === 'UNSUPPORTED') return 'closed';
   const s = SESSIONS[g];
   const p = zonedParts(now, s.tz);
   if (p.weekday === 0 || p.weekday === 6) return 'holiday';
@@ -134,6 +149,8 @@ export function marketState(m: Market, now = new Date()): MarketState {
 }
 
 /** 交易所當地日期（用於每日快照與「今日」判斷） */
-export function exchangeDate(m: Market, now = new Date()): string {
-  return zonedParts(now, SESSIONS[marketGroup(m)].tz).date;
+export function exchangeDate(m: string, now = new Date()): string {
+  const g = marketGroup(m);
+  if (g === 'UNSUPPORTED') return zonedParts(now, m === 'HK' ? 'Asia/Hong_Kong' : 'Asia/Taipei').date;
+  return zonedParts(now, SESSIONS[g].tz).date;
 }

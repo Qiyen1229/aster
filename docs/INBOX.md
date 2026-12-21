@@ -37,7 +37,7 @@ Aster 的自動記帳捷徑已直接內嵌自動化觸發器，使用者**不需
    - 打開「捷徑」App ➔「自動化」➔「＋」➔ 選「**App 通知**」➔「App」勾選你的銀行 App、LINE Pay、街口等 ➔ 勾選「**立即執行**」➔ 下一步搜尋「執行捷徑」選「**Aster 自動記帳**」。
 
 > 捷徑檔放在 `public/shortcuts/aster-*.shortcut`（由 `python3 scripts/make-shortcuts.py` 產生並經 Apple 簽署）。檔案裡沒有任何網址或權杖，每位使用者共用。
-> NAS 外層有登入保護（Cloudflare Access 等）時，需放行 `/shortcuts/` 與 `/api/hook/`。
+> 伺服器外層有登入保護（Cloudflare Access 等）時，需放行 `/shortcuts/` 與 `/api/hook/`。
 
 ## 2. 進階：自己動手建立捷徑
 
@@ -100,7 +100,7 @@ Aster 的自動記帳捷徑已直接內嵌自動化觸發器，使用者**不需
 
 ## 5. 常見問題
 
-- **外出時捷徑失敗**：網址要用 NAS 的外部 HTTPS 網址；外層有 Cloudflare Access 等登入保護時，需放行 `/api/hook/`
+- **外出時捷徑失敗**：網址要用伺服器的外部 HTTPS 網址；外層有 Cloudflare Access 等登入保護時，需放行 `/api/hook/`
 - **Apple Pay 沒觸發**：iOS 17 以上才有 Apple Pay 自動化（iOS 26 叫「錢包」、iOS 17～18 叫「交易」）；部分卡片、交通卡不會觸發
 - **送來空白或被拒絕的交易**：預設先放收件匣等你確認，可以按「略過」；確定都正確後再開「看得懂的直接記帳」
 - **非消費通知會不會記進來**：Aster 後端會自動過濾 OTP 動態密碼、登入通知、行銷抽獎廣告與一般聊天訊息，只有真正的消費與扣款才會送入收件匣。

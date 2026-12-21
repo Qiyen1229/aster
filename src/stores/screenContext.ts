@@ -41,8 +41,6 @@ const ROUTES: [RegExp, string][] = [
   [/^\/invest/, '投資'],
   [/^\/plan\/projects\//, '專案詳情'],
   [/^\/plan/, '專案與預算'],
-  [/^\/reports\/fire/, '財務自由試算'],
-  [/^\/reports\/tax/, '投資稅務彙總'],
   [/^\/reports\/cashflow/, '現金流預測'],
   [/^\/reports/, '報表'],
   [/^\/settings/, '設定'],

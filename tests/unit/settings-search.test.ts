@@ -88,4 +88,20 @@ describe('階段二：設定搜尋索引與覆蓋檢查', () => {
       expect(hits.some((h) => h.id === id)).toBe(true);
     }
   });
+
+  it('設定搜尋動態樣式遵守 composite-only、無 scale(0)、有 hover/pointer 與 reduced-motion 防護', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/theme/app.css'), 'utf8');
+    expect(css).toContain('--ease-out: cubic-bezier(0.23, 1, 0.32, 1);');
+
+    const start = css.indexOf('/* 設定搜尋列與跳頁定位高亮 */');
+    expect(start).toBeGreaterThan(-1);
+    const block = css.slice(start);
+
+    expect(block).not.toMatch(/transition:\s*all\b/);
+    expect(block).not.toMatch(/scale\(0\)/);
+    expect(block).not.toMatch(/ease-in\b/);
+    expect(block).toContain('@media (hover: hover) and (pointer: fine)');
+    expect(block).toContain('@media (prefers-reduced-motion: reduce)');
+    expect(block).toContain('animation: fade-in 150ms var(--ease-out) backwards;');
+  });
 });

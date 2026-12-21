@@ -14,7 +14,7 @@ import Dexie, { type DBCore, type DBCoreMutateRequest, type DBCoreTable, type Mi
 
 export const OUTBOX = 'sync_outbox';
 
-/** 需跨裝置同步的資料表（含壓縮後的收據照片 attachments；單筆超過 250KB 會由同步引擎安全略過） */
+/** 需跨裝置同步的資料表（含壓縮後的收據照片 attachments；一般資料單筆上限 250KB，attachments 單筆上限 700KB／伺服器 768KB） */
 export const SYNCED_TABLES = [
   'accounts', 'categories', 'transactions', 'transfers', 'templates', 'budgets', 'projects', 'tags',
   'saved_filters', 'recurring_rules', 'installments', 'people', 'debts', 'goals', 'exchange_rates', 'stocks',

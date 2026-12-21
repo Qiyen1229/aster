@@ -21,7 +21,7 @@ export function normalizeThemePalette(value: unknown): ThemePalette {
 export type FontSizePref = 'system' | number;
 export type AccentKey = 'cyan' | 'blue' | 'indigo' | 'purple' | 'pink' | 'orange' | 'green' | 'gold';
 
-export type WidgetKey = 'today' | 'budget' | 'networth' | 'invest' | 'bills' | 'debts' | 'goals' | 'wishlist';
+export type WidgetKey = 'today' | 'budget' | 'networth' | 'invest' | 'bills' | 'debts' | 'goals';
 export const ALL_WIDGETS: { key: WidgetKey; label: string }[] = [
   { key: 'today', label: '今日／本月花費' },
   { key: 'budget', label: '今日可用（預算）' },
@@ -30,11 +30,10 @@ export const ALL_WIDGETS: { key: WidgetKey; label: string }[] = [
   { key: 'bills', label: '近期帳單與訂閱' },
   { key: 'debts', label: '分帳債務' },
   { key: 'goals', label: '存錢目標' },
-  { key: 'wishlist', label: '心願清單（冷靜期）' },
 ];
 
 export interface QuoteSettings {
-  /** 代理網址：NAS Docker 預設同源 /proxy；Cloudflare Worker 則填 https://xxx.workers.dev */
+  /** 代理網址：預設同源 /proxy；若使用獨立 Cloudflare Worker 則填 https://xxx.workers.dev */
   proxyUrl: string;
   proxyToken: string;
   refreshSec: number;
@@ -82,7 +81,7 @@ export interface NotifySettings {
   weekly: boolean;
   /** 每月摘要（每月 1 日早上：上個月的收支、分類變化） */
   monthly: boolean;
-  /** 背景推播（Web Push，經自架伺服器；App 關閉時也會提醒） */
+  /** 背景推播（Web Push，經後端伺服器；App 關閉時也會提醒） */
   push: boolean;
   /** 應收帳款超過指定天數未收回時發送催收提醒 */
   debtRemind?: boolean;
@@ -116,8 +115,8 @@ export interface Settings {
   calendarCollapsed: boolean;
   /** 對外通知（Discord／Telegram／LINE／Webhook）是否包含金額與名稱；啟用端對端加密時預設關閉才會隱藏 */
   outgoingDetail: boolean;
-  /** 資金流向圖裡算「必要支出」的主分類 id；null＝用預設 */
-  sankeyEssential: string[] | null;
+  /** @deprecated 資金流向圖已移除；保留選用欄位以相容既有備份與同步資料 */
+  sankeyEssential?: string[] | null;
   ledgerUnit: 'day' | 'week' | 'month' | 'year';
   homeWidgets: WidgetKey[];
   /** 首頁的對話框（記帳、查帳、問 AI 共用一個輸入框） */
@@ -128,10 +127,10 @@ export interface Settings {
   notify: NotifySettings;
   /** CSV／對帳單匯入的欄位對應格式 */
   importProfiles: ImportProfile[];
-  /** 財務自由試算的假設 */
-  fire: FireSettings;
-  /** 稅務彙總：綜合所得淨額（不含股利，元）等 */
-  tax: { netIncome: number };
+  /** @deprecated 相關試算功能已移除；保留選用欄位以相容既有備份與同步資料 */
+  fire?: FireSettings;
+  /** @deprecated 相關試算功能已移除；保留選用欄位以相容既有備份與同步資料 */
+  tax?: { netIncome: number };
   /** 電子發票：手機條碼載具與記帳方式 */
   einvoice: EinvoiceSettings;
   /** 自動記帳收件匣（iPhone 捷徑：Apple Pay、簡訊、Siri） */
@@ -187,7 +186,7 @@ export interface EinvoiceSettings {
   verifyCode: string;
   /** 無法依規則或過去記帳判斷帳戶時，記到這個帳戶 */
   defaultAccountId: string;
-  /** 開啟 App 時自動抓取新發票並記帳（伺服器需設定財政部 AppID） */
+  /** 舊版相容欄位：目前發票匯入以掃描紙本 QR Code 與匯入財政部載具消費明細 CSV 為主 */
   autoSync: boolean;
   /** 領獎期間內，零稅差的小獎自動記入中獎收入（預設開啟） */
   autoClaimPrize?: boolean;
@@ -197,6 +196,7 @@ export interface EinvoiceSettings {
   prizeAutoDeposit?: boolean;
 }
 
+/** @deprecated 相關試算功能已移除；保留型別以相容既有備份與同步資料 */
 export interface FireSettings {
   birthYear: number;
   retireAge: number;
@@ -232,7 +232,6 @@ export const DEFAULT_SETTINGS: Settings = {
   continuousAdd: false,
   lastAccountId: '',
   outgoingDetail: true,
-  sankeyEssential: null,
   calendarCollapsed: true, // 首頁預設只顯示本週（可展開整月）；已經選過的人維持自己的選擇
   ledgerUnit: 'month',
   homeWidgets: ['today', 'budget', 'networth'], // 4.1.1 起首頁的快覽（今日可用、預算、淨資產）預設回來；設定 → 首頁快覽可增減、排序
@@ -255,8 +254,6 @@ export const DEFAULT_SETTINGS: Settings = {
     priceAlert: true, backup: true, backupDays: 7, weekly: true, monthly: true, push: false,
   },
   importProfiles: [],
-  fire: { birthYear: 1995, retireAge: 55, endAge: 90, returnPct: 6, volPct: 15, inflationPct: 2, swrPct: 4, annualExpense: 0, annualSaving: 0, startAssets: 0 },
-  tax: { netIncome: 0 },
   einvoice: { cardNo: '', verifyCode: '', defaultAccountId: '', autoSync: true, autoClaimPrize: true, prizeAccountId: '', prizeAutoDeposit: false },
   inbox: { autoBook: false, aiAutoParse: false, defaultAccountId: '', cardMap: {}, forecast: true, whitelist: [], blacklist: [] },
   ai: { enabled: false, allowData: false, auto: false },
