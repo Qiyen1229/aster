@@ -5,6 +5,7 @@ import { LabelHint } from './Hint';
 import { iconEmoji } from './Icon';
 import { useId, type ReactNode } from 'react';
 import type { Account, Category, CategoryKind } from '@/db/types';
+import { ACCOUNT_TYPES } from '@/db/repo/accounts';
 import { buildTree } from '@/db/repo/categories';
 import { CURRENCIES, currencyInfo } from '@/domain/money';
 import { Switch } from './controls';
@@ -75,9 +76,15 @@ export function AccountField({ label = '帳戶', value, onChange, accounts, allo
 }) {
   const id = useId();
   const list = accounts.filter((a) => !a.archived && (!filter || filter(a)));
+  const groupedAccounts = ACCOUNT_TYPES.flatMap((t) => {
+    const items = list.filter((a) => a.type === t.type);
+    if (!items.length) return [];
+    const grp = `${t.icon} ${t.label}`;
+    return items.map((a) => ({ value: a.id, label: `${iconEmoji(a.icon)} ${a.name}（${a.currency}）`, group: grp }));
+  });
   const opts: SelectOption<string>[] = [
     ...(allowEmpty ? [{ value: '', label: emptyLabel }] : []),
-    ...list.map((a) => ({ value: a.id, label: `${iconEmoji(a.icon)} ${a.name}（${a.currency}）` })),
+    ...groupedAccounts,
   ];
   return (
     <div className="field">
@@ -105,7 +112,7 @@ export function CategoryField({ label = '分類', value, onChange, categories, k
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <CustomSelect id={id} title={label} value={value} onChange={onChange} options={opts} />
+      <CustomSelect id={id} title={label} value={value} onChange={onChange} options={opts} collapsibleGroups />
     </div>
   );
 }

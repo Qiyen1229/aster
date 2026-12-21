@@ -2851,6 +2851,19 @@ html.voice-holding .sheet, html.voice-holding .sheet-backdrop { pointer-events: 
 .field .custom-select-btn .custom-select-label {
   flex: 0 1 auto;
 }
+.custom-select-group-toggle {
+  font-weight: 600;
+}
+.custom-select-group-chev {
+  transition: transform 0.18s ease;
+}
+.custom-select-group-chev.open {
+  transform: rotate(90deg);
+}
+.custom-select-group + .custom-select-group,
+.custom-select-group .row {
+  border-top: 0.5px solid var(--sep);
+}
 
 /* Google OAuth 分隔線與按鈕 */
 .auth-divider {

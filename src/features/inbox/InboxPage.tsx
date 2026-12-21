@@ -443,6 +443,57 @@ export default function InboxPage() {
   const visibleAttentionEntries = attentionEntries.filter((e) => !foldedChildIds.has(e.item.id) && (!pairedIds.has(e.item.id) || pairs.has(e.item.id)));
   const ready = entries?.filter((e) => !isAttentionEntry(e)) ?? [];
 
+  // 需注意項目中的「安全可批次」群組：同商家、同類型、同分類、同帳戶且 ≥2 筆，嚴格排除重複/不明/配對/退款/欠款/行銷提示
+  type AttentionBatchGroup = {
+    key: string;
+    merchantLabel: string;
+    categoryLabel: string;
+    accountLabel: string;
+    needsAccountConfirm: boolean;
+    entries: InboxEntry[];
+  };
+  const attentionBatchGroups: AttentionBatchGroup[] = (() => {
+    const map = new Map<string, AttentionBatchGroup>();
+    for (const e of visibleAttentionEntries) {
+      if (e.ambiguous || e.dup || e.drafts.length !== 1) continue;
+      if (e.matchedDebts?.length || e.matchedRefunds?.length) continue;
+      if (pairedIds.has(e.item.id) || e.item.merge_with_id || separateIds.has(e.item.id)) continue;
+      if (bookedIds.has(e.item.id) || foldedChildIds.has(e.item.id) || foldedByHost.has(e.item.id)) continue;
+      if (e.noticeVerdict?.trust === 'drop') continue;
+      if (e.unifiedOpinion?.verdict === 'skip_promo' || e.unifiedOpinion?.verdict === 'duplicate_hint') continue;
+      const d = e.drafts[0];
+      if (!d || d.kind === 'transfer' || !d.categoryId || !d.accountId || !accMap.has(d.accountId)) continue;
+      const merchantLabel = (e.merchantAlias || e.item.merchant || d.note || '').trim();
+      const merchantKey = merchantLabel.toLowerCase().replace(/\s+/g, ' ');
+      if (!merchantKey) continue;
+      const key = `${merchantKey}\0${d.kind}\0${d.categoryId}\0${d.accountId}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.entries.push(e);
+        if (!existing.needsAccountConfirm && needsInboxAccountConfirmation(e.drafts, defaultAccountId)) {
+          existing.needsAccountConfirm = true;
+        }
+      } else {
+        map.set(key, {
+          key,
+          merchantLabel,
+          categoryLabel: catMap.get(d.categoryId)?.name ?? '未分類',
+          accountLabel: accMap.get(d.accountId)?.name ?? '',
+          needsAccountConfirm: needsInboxAccountConfirmation(e.drafts, defaultAccountId),
+          entries: [e],
+        });
+      }
+    }
+    return [...map.values()].filter((g) => g.entries.length >= 2);
+  })();
+
+  const confirmBatchGroup = async (g: AttentionBatchGroup) => {
+    if (g.needsAccountConfirm) {
+      if (!await ask(`要將這 ${g.entries.length} 筆「${g.merchantLabel}」使用「${g.accountLabel}」一次入帳嗎？`)) return;
+    }
+    await book(g.entries);
+  };
+
   const book = async (list: InboxEntry[]) => {
     if (!beginBatch()) return;
     try {
@@ -1144,6 +1195,26 @@ export default function InboxPage() {
               {visibleAttentionEntries.length > 0 && (
                 <>
                   <div className="inbox-group-header attention">需注意（{visibleAttentionEntries.length}）</div>
+                  {attentionBatchGroups.length > 0 && (
+                    <div className="inbox-batch-groups" aria-label="同商家批次確認">
+                      {attentionBatchGroups.map((g) => (
+                        <div key={g.key} className="inbox-batch-group-row">
+                          <span className="inbox-batch-group-text">
+                            <b>{g.merchantLabel}</b> → {g.categoryLabel}（{g.entries.length} 筆）
+                            {g.needsAccountConfirm && g.accountLabel ? ` · ${g.accountLabel}` : ''}
+                          </span>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            disabled={batchBusy}
+                            onClick={() => void confirmBatchGroup(g)}
+                          >
+                            一次確認
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <div className="list">{visibleAttentionEntries.map(renderEntryRow)}</div>
                 </>
               )}
