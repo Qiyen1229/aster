@@ -138,7 +138,17 @@ export async function checkNewTransactions(ids: string[], today = todayKey()): P
     if (!f) continue;
     const cur = await loadAi();
     await saveAi({ ...cur, findings: [...cur.findings.filter((x) => x.id !== f!.id), f] });
-    if (!(await db.reminders.get(f.id))) await notify(`🔎 ${f.title}`, f.tip, '/ai', 'insight', f.id);
+    if (!(await db.reminders.get(f.id))) {
+      const fmt0 = (m: number) => formatMoney(m, st.baseCurrency, { decimals: 0 });
+      await notify(`🔎 ${f.title}`, f.tip, '/ai', 'insight', f.id, {
+        outgoing: {
+          event: 'anomaly',
+          level: 'warn',
+          subtitle: f.date,
+          fields: [['金額', fmt0(f.amountMinor)]],
+        },
+      });
+    }
     added++;
   }
   if (added) await runInsights({ force: true });
@@ -157,19 +167,40 @@ export async function runInsights(opts: { notifyNew?: boolean; force?: boolean }
 }
 
 async function notifyNew(snap: InsightsSnapshot) {
+  const base = useSettings.getState().baseCurrency;
+  const fmt0 = (m: number) => formatMoney(m, base, { decimals: 0 });
   let sent = 0;
   for (const w of snap.warnings) {
     if (sent >= 3) return;
     // 已超支、或已用 80% 以上：既有的「預算警示」提醒已經會通知，這裡只負責「還沒到門檻但照目前花法會超支」的提早提醒
     if (w.level === 'over' || (w.limit > 0 && (w.spent / w.limit) * 100 >= 80)) continue;
     if (await db.reminders.get(w.id)) continue;
-    await notify(`🔔 ${w.title}`, w.tip, '/plan?tab=budget', 'budget', w.id);
+    const spentPct = w.limit > 0 ? Math.min(100, Math.round((w.spent / w.limit) * 100)) : 0;
+    const projPct = w.limit > 0 ? Math.min(100, Math.round((w.projected / w.limit) * 100)) : 0;
+    await notify(`🔔 ${w.title}`, w.tip, '/plan?tab=budget', 'budget', w.id, {
+      outgoing: {
+        event: 'budget',
+        level: w.level === 'critical' ? 'alert' : 'warn',
+        fields: [['已花', fmt0(w.spent)], ['預估期末', fmt0(w.projected)], ['預算上限', fmt0(w.limit)]],
+        bars: [
+          { label: '目前進度', value: fmt0(w.spent), pct: spentPct, color: '#0A84FF' },
+          { label: '預估期末', value: fmt0(w.projected), pct: projPct, color: w.projected > w.limit ? '#FF453A' : '#FF9F0A' },
+        ],
+      },
+    });
     sent++;
   }
   for (const f of snap.findings.filter((x) => x.severity === 'warn')) {
     if (sent >= 3) return;
     if (await db.reminders.get(f.id)) continue;
-    await notify(`🔎 ${f.title}`, f.tip, '/ai', 'insight', f.id);
+    await notify(`🔎 ${f.title}`, f.tip, '/ai', 'insight', f.id, {
+      outgoing: {
+        event: 'anomaly',
+        level: 'warn',
+        subtitle: f.date,
+        fields: [['金額', fmt0(f.amountMinor)]],
+      },
+    });
     sent++;
   }
 }

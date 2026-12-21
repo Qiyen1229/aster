@@ -31,7 +31,7 @@ from app.core.config import get_settings
 log = logging.getLogger("aster.notify")
 
 KINDS = ("discord", "telegram", "line", "webhook")
-# 通知類型：anomaly 異常大額／訂閱漲價、budget 預算、weekly 週報、monthly 月報、reminder 提醒（信用卡、訂閱、心願、備份）、
+# 通知類型：anomaly 異常大額／訂閱漲價、budget 預算、weekly 週報、monthly 月報、reminder 提醒（信用卡、訂閱、備份）、
 # daily 每日記帳提醒、prize 發票中獎、test 測試
 EVENTS = ("anomaly", "budget", "weekly", "monthly", "reminder", "daily", "prize")
 DEFAULT_EVENTS = ("anomaly", "budget", "weekly", "monthly", "prize")
@@ -39,6 +39,15 @@ DEFAULT_EVENTS = ("anomaly", "budget", "weekly", "monthly", "prize")
 TIMEOUT = 8
 LEVEL_COLOR = {"info": 0x0A84FF, "success": 0x30D158, "warn": 0xFF9F0A, "alert": 0xFF453A}
 LEVEL_EMOJI = {"info": "ℹ️", "success": "✅", "warn": "⚠️", "alert": "🚨"}
+_HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+@dataclass
+class BarItem:
+    label: str
+    value: str
+    pct: float
+    color: str = ""
 
 
 @dataclass
@@ -50,6 +59,20 @@ class Notice:
     # 打開 App 的連結（完整網址）；沒設定 CLURE_PUBLIC_URL 就沒有
     url: str = ""
     fields: list[tuple[str, str]] = field(default_factory=list)
+    subtitle: str = ""
+    bars: list[BarItem] = field(default_factory=list)
+
+
+def _mini_bar_text(pct: float, width: int = 8) -> str:
+    clamped = max(0.0, min(100.0, float(pct)))
+    filled = int(round((clamped / 100.0) * width))
+    if clamped > 0 and filled == 0:
+        filled = 1
+    return "█" * filled + "░" * (width - filled)
+
+
+def _safe_bar_color(color: str, fallback: str) -> str:
+    return color if color and _HEX_COLOR_RE.match(color) else fallback
 
 
 @dataclass
@@ -201,7 +224,11 @@ def _post_pinned(url: str, ip: str, body: dict, headers: dict[str, str] | None =
 
 
 def _discord(cfg: dict, n: Notice) -> tuple[str, dict, dict]:
-    embed: dict = {"title": n.title[:250], "description": n.body[:3500], "color": LEVEL_COLOR.get(n.level, LEVEL_COLOR["info"]), "footer": {"text": "Aster 記帳"}}
+    desc_parts = [p for p in (n.subtitle[:120] if n.subtitle else "", n.body[:3000] if n.body else "") if p]
+    if n.bars:
+        bar_lines = [f"{b.label[:12]} `{_mini_bar_text(b.pct)}` {round(max(0.0, min(100.0, b.pct)))}% {b.value[:20]}" for b in n.bars[:6]]
+        desc_parts.append("\n".join(bar_lines))
+    embed: dict = {"title": n.title[:250], "description": "\n\n".join(desc_parts)[:3500], "color": LEVEL_COLOR.get(n.level, LEVEL_COLOR["info"]), "footer": {"text": "Aster 記帳"}}
     if n.url:
         embed["url"] = n.url
     if n.fields:
@@ -211,30 +238,90 @@ def _discord(cfg: dict, n: Notice) -> tuple[str, dict, dict]:
 
 def _telegram(cfg: dict, n: Notice) -> tuple[str, dict, dict]:
     lines = [f"{LEVEL_EMOJI.get(n.level, '')} <b>{escape(n.title)}</b>"]
+    if n.subtitle:
+        lines.append(f"<i>{escape(n.subtitle[:120])}</i>")
     if n.body:
         lines.append(escape(n.body))
     for k, v in n.fields[:10]:
         lines.append(f"<b>{escape(k)}</b>：{escape(v)}")
+    if n.bars:
+        lines.append("")
+        for b in n.bars[:6]:
+            pct = max(0.0, min(100.0, b.pct))
+            lines.append(f"{escape(b.label[:14])} <code>{_mini_bar_text(pct)}</code> {round(pct)}% {escape(b.value[:24])}")
     if n.url:
         lines.append(f'<a href="{escape(n.url, quote=True)}">在 Aster 開啟</a>')
     body = {"chat_id": cfg["chat_id"], "text": "\n".join(lines)[:4000], "parse_mode": "HTML", "disable_web_page_preview": True}
     return f"https://api.telegram.org/bot{cfg['token']}/sendMessage", body, {}
 
 
+def _line_kpi_grid(fields: list[tuple[str, str]]) -> dict:
+    rows: list[dict] = []
+    pair_list = fields[:10]
+    for i in range(0, len(pair_list), 2):
+        chunk = pair_list[i:i + 2]
+        cells: list[dict] = []
+        for k, v in chunk:
+            cells.append({
+                "type": "box", "layout": "vertical", "flex": 1, "spacing": "xs",
+                "contents": [
+                    {"type": "text", "text": k[:24], "size": "xxs", "color": "#8E8E93"},
+                    {"type": "text", "text": (v or "—")[:40], "size": "sm", "weight": "bold", "color": "#1C1C1E", "wrap": True},
+                ],
+            })
+        if len(cells) == 1:
+            cells.append({"type": "box", "layout": "vertical", "flex": 1, "contents": []})
+        rows.append({"type": "box", "layout": "horizontal", "spacing": "md", "margin": "sm" if i else "none", "contents": cells})
+    return {"type": "box", "layout": "vertical", "margin": "md", "paddingAll": "10px", "backgroundColor": "#F7F7F9", "cornerRadius": "8px", "contents": rows}
+
+
+def _line_bar_chart(bars: list[BarItem], accent: str) -> dict:
+    rows: list[dict] = []
+    for i, b in enumerate(bars[:6]):
+        pct = max(0.0, min(100.0, float(b.pct)))
+        fill = max(2, min(100, int(round(pct)))) if pct > 0 else 0
+        rest = max(0, 100 - fill)
+        bar_color = _safe_bar_color(b.color, accent)
+        track_contents: list[dict] = []
+        if fill > 0:
+            track_contents.append({"type": "box", "layout": "vertical", "flex": fill, "height": "8px", "backgroundColor": bar_color, "cornerRadius": "4px", "contents": []})
+        if rest > 0:
+            track_contents.append({"type": "box", "layout": "vertical", "flex": rest, "height": "8px", "contents": []})
+        rows.append({
+            "type": "box", "layout": "vertical", "margin": "sm" if i else "none", "spacing": "xs",
+            "contents": [
+                {
+                    "type": "box", "layout": "horizontal",
+                    "contents": [
+                        {"type": "text", "text": b.label[:18], "size": "xs", "color": "#3A3A3C", "flex": 3, "wrap": False},
+                        {"type": "text", "text": f"{b.value[:24]} ({round(pct)}%)" if b.value else f"{round(pct)}%", "size": "xs", "color": "#1C1C1E", "weight": "bold", "align": "end", "flex": 3},
+                    ],
+                },
+                {
+                    "type": "box", "layout": "horizontal", "height": "8px", "backgroundColor": "#E5E5EA", "cornerRadius": "4px",
+                    "contents": track_contents or [{"type": "box", "layout": "vertical", "flex": 1, "height": "8px", "contents": []}],
+                },
+            ],
+        })
+    return {"type": "box", "layout": "vertical", "margin": "md", "spacing": "xs", "contents": rows}
+
+
 def _line(cfg: dict, n: Notice) -> tuple[str, dict, dict]:
     color = "#%06X" % LEVEL_COLOR.get(n.level, LEVEL_COLOR["info"])
+    header_contents: list[dict] = [{"type": "text", "text": n.title[:100], "weight": "bold", "color": "#FFFFFF", "wrap": True}]
+    if n.subtitle:
+        header_contents.append({"type": "text", "text": n.subtitle[:120], "size": "xs", "color": "#FFFFFFCC", "margin": "xs", "wrap": True})
     contents: list[dict] = []
+    if n.fields:
+        contents.append(_line_kpi_grid(n.fields))
+    if n.bars:
+        contents.append(_line_bar_chart(n.bars, color))
     if n.body:
-        contents.append({"type": "text", "text": n.body[:1000], "wrap": True, "size": "sm", "color": "#555555"})
-    for k, v in n.fields[:10]:
-        contents.append({"type": "box", "layout": "baseline", "spacing": "sm", "margin": "sm", "contents": [
-            {"type": "text", "text": k[:30], "size": "xs", "color": "#8E8E93", "flex": 2},
-            {"type": "text", "text": (v or "—")[:100], "size": "sm", "wrap": True, "flex": 5}]})
+        contents.append({"type": "text", "text": n.body[:1000], "wrap": True, "size": "sm", "color": "#555555", "margin": "md" if contents else "none"})
     bubble: dict = {
         "type": "bubble", "size": "kilo",
-        "header": {"type": "box", "layout": "vertical", "backgroundColor": color, "paddingAll": "14px", "contents": [
-            {"type": "text", "text": n.title[:100], "weight": "bold", "color": "#FFFFFF", "wrap": True}]},
-        "body": {"type": "box", "layout": "vertical", "spacing": "sm", "contents": contents or [{"type": "text", "text": " ", "size": "xs"}]},
+        "header": {"type": "box", "layout": "vertical", "backgroundColor": color, "paddingAll": "14px", "contents": header_contents},
+        "body": {"type": "box", "layout": "vertical", "spacing": "xs", "contents": contents or [{"type": "text", "text": " ", "size": "xs"}]},
     }
     if n.url:
         bubble["footer"] = {"type": "box", "layout": "vertical", "contents": [{"type": "button", "style": "link", "height": "sm", "action": {"type": "uri", "label": "在 Aster 開啟", "uri": n.url}}]}
@@ -243,7 +330,9 @@ def _line(cfg: dict, n: Notice) -> tuple[str, dict, dict]:
 
 
 def _webhook(cfg: dict, n: Notice) -> tuple[str, dict, dict]:
-    body = {"app": "aster", "event": n.event, "level": n.level, "title": n.title, "body": n.body, "url": n.url, "fields": [{"name": k, "value": v} for k, v in n.fields]}
+    body: dict = {"app": "aster", "event": n.event, "level": n.level, "title": n.title, "subtitle": n.subtitle, "body": n.body, "url": n.url,
+                  "fields": [{"name": k, "value": v} for k, v in n.fields],
+                  "bars": [{"label": b.label, "value": b.value, "pct": b.pct, "color": b.color} for b in n.bars]}
     headers: dict[str, str] = {}
     if cfg.get("secret"):
         sig = hmac.new(cfg["secret"].encode(), json.dumps(body, ensure_ascii=False).encode(), hashlib.sha256).hexdigest()

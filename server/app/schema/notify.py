@@ -59,16 +59,25 @@ class TestResult(BaseModel):
     detail: str
 
 
+class BarItem(BaseModel):
+    label: str = Field(..., min_length=1, max_length=30)
+    value: str = Field("", max_length=40)
+    pct: float = Field(..., ge=0, le=100)
+    color: str = Field("", max_length=7, pattern=r"^(#[0-9A-Fa-f]{6})?$")
+
+
 class EventRequest(BaseModel):
-    """App 偵測到的事件（異常大額、預算超支…），由伺服器轉送到使用者開啟的通道。"""
+    """App 偵測到的事件（異常大額、預算超支、週報／月報…），由伺服器轉送到使用者開啟的通道。"""
 
     event: str
     title: str = Field(..., min_length=1, max_length=120)
+    subtitle: str = Field("", max_length=120)
     body: str = Field("", max_length=1000)
     level: str = "info"
     # App 內的路徑（例如 /ai）；伺服器有設定 CLURE_PUBLIC_URL 時會變成可點的完整連結
     path: str = Field("", max_length=200)
     fields: list[tuple[str, str]] = Field(default_factory=list, max_length=10)
+    bars: list[BarItem] = Field(default_factory=list, max_length=6)
     # 去重用：同一個 key 24 小時內只轉送一次（兩台裝置各自偵測到同一件事時不會重複通知）
     key: str = Field("", max_length=120)
 

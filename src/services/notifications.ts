@@ -14,6 +14,7 @@ import { creditCardStatement } from '@/db/repo/accounts';
 import { creditAvailability } from '@/domain/creditcard';
 import { addDays, todayKey, weekRange } from '@/domain/period';
 import { formatMoney } from '@/domain/money';
+import type { OutgoingMeta } from './outgoing';
 
 export type NotifyKind = Reminder['kind'];
 
@@ -75,15 +76,18 @@ export async function requestPermission(): Promise<PermissionState> {
 
 /**
  * 顯示通知（系統通知 + 寫入提醒中心）；同一個 id 只會通知一次。
- * system=false：只寫入提醒中心（背景推播已經送過系統通知時，避免重複跳出）
+ * system=false：只寫入提醒中心（背景推播已經送過系統通知時，避免重複跳出）；
+ * 若 outgoing.always 為 true，仍會將完整摘要卡送往對外通道（LINE／Discord／Telegram）。
  */
-export async function notify(title: string, body: string, url = '/', kind: NotifyKind = 'daily_log', dedupeId?: string, opts: { system?: boolean } = {}) {
+export async function notify(title: string, body: string, url = '/', kind: NotifyKind = 'daily_log', dedupeId?: string, opts: { system?: boolean; outgoing?: OutgoingMeta } = {}) {
   const id = dedupeId ?? `${kind}:${title}:${todayKey()}`;
   if (await db.reminders.get(id)) return;
   const row: Reminder = { id, kind, refId: url, dueAt: Date.now(), done: 0, notifiedAt: Date.now(), title, body };
   await db.reminders.put(row);
-  // 同時轉送到對外通道（Discord／Telegram／LINE／Webhook）；靜音的（system:false）不轉送
-  if (opts.system !== false) void import('./outgoing').then((m) => m.emitFromReminder(kind, title, body, url, id));
+  // 同時轉送到對外通道（Discord／Telegram／LINE／Webhook）
+  if (opts.system !== false || opts.outgoing?.always) {
+    void import('./outgoing').then((m) => m.emitFromReminder(kind, title, body, url, id, opts.outgoing));
+  }
   const { notify: cfg } = useSettings.getState();
   if (opts.system === false || !cfg.enabled) return;
   const perm = Capacitor.isNativePlatform() ? await checkNotificationSupport() : notificationSupport();
@@ -164,8 +168,26 @@ export async function runReminderChecks(now = new Date()) {
   for (const v of await computeBudgets(today)) {
     if (v.status.level === 'ok') continue;
     const over = v.status.level === 'over';
-    await notify(over ? `⚠️ 「${v.budget.name}」已超支` : `「${v.budget.name}」已用 ${Math.round(v.status.pct)}%`,
-      `本期剩餘 ${formatMoney(v.status.remaining, v.budget.currency)}`, '/plan?tab=budget', 'budget', `budget:${v.budget.id}:${v.period.start}:${v.status.level}`);
+    const pct = Math.max(0, Math.round(v.status.pct));
+    const spentFmt = formatMoney(v.status.spent, v.budget.currency, { decimals: 0 });
+    const limitFmt = formatMoney(v.status.limit, v.budget.currency, { decimals: 0 });
+    const remFmt = formatMoney(v.status.remaining, v.budget.currency, { decimals: 0 });
+    await notify(
+      over ? `⚠️ 「${v.budget.name}」已超支` : `「${v.budget.name}」已用 ${pct}%`,
+      `本期剩餘 ${formatMoney(v.status.remaining, v.budget.currency)}`,
+      '/plan?tab=budget',
+      'budget',
+      `budget:${v.budget.id}:${v.period.start}:${v.status.level}`,
+      {
+        outgoing: {
+          event: 'budget',
+          level: over ? 'alert' : 'warn',
+          subtitle: `${v.period.start} ～ ${v.period.end}`,
+          fields: [['已花', spentFmt], ['預算上限', limitFmt], ['剩餘', remFmt]],
+          bars: [{ label: v.budget.name, value: spentFmt, pct: Math.min(100, pct), color: over ? '#FF453A' : '#FF9F0A' }],
+        },
+      },
+    );
   }
 
   // 單次排程（對話框「下週二 15:30 記一筆午餐 200」）：到那天、那個時間主動通知；在收件匣按一下才入帳
@@ -192,10 +214,11 @@ export async function runReminderChecks(now = new Date()) {
     }
   }
 
-  // 週報／月報：新的一週（月）開始那天 9 點後，摘要上一週（月）；有開背景推播時系統通知已由伺服器送出
+  // 週報／月報：新的一週（月）開始那天 9 點後，摘要上一週（月）；
+  // 有開背景推播時系統通知不再重複跳出，但仍以 weekly/monthly 事件把完整金額與分類小圖表送往 LINE／Discord／Telegram。
   for (const unit of ['week', 'month'] as const) {
     if (!(unit === 'week' ? cfg.weekly : cfg.monthly)) continue;
-    const { summaryRange, loadSummary } = await import('./summary');
+    const { summaryRange, summaryTitle, loadSummary } = await import('./summary');
     const curStart = summaryRange(unit, today).range.start;
     if (now.getTime() < new Date(`${curStart}T09:00:00`).getTime()) continue;
     const id = `${unit === 'week' ? 'weekly' : 'monthly'}:${curStart}`;
@@ -203,8 +226,54 @@ export async function runReminderChecks(now = new Date()) {
     const sum = await loadSummary(unit, addDays(curStart, -1));
     if (!sum.count) continue;
     const label = unit === 'week' ? '上週' : `${Number(sum.range.start.slice(5, 7))} 月`;
-    await notify(`${unit === 'week' ? '📊' : '📅'} ${label}花了 ${formatMoney(sum.expense, s.baseCurrency, { decimals: 0 })}`,
-      sum.insights.slice(0, 2).join(' '), `/reports/summary?unit=${unit}&date=${sum.range.start}`, 'insight', id, { system: !cfg.push });
+    const fmt0 = (m: number) => formatMoney(m, s.baseCurrency, { decimals: 0 });
+    const cats = await db.categories.toArray();
+    const catMap = new Map(cats.map((c) => [c.id, c]));
+    const net = sum.income - sum.expense;
+    const diffText = sum.changePct === null
+      ? '—'
+      : Math.abs(sum.changePct) < 1
+        ? '持平'
+        : `${sum.changePct > 0 ? '▲' : '▼'} ${Math.abs(Math.round(sum.changePct))}%`;
+    const bars = sum.expense > 0
+      ? sum.categories
+          .filter((c) => c.amount > 0)
+          .slice(0, 5)
+          .map((c) => {
+            const cat = catMap.get(c.id);
+            return {
+              label: cat?.name ?? '其他',
+              value: fmt0(c.amount),
+              pct: Math.round((c.amount / sum.expense) * 100),
+              color: cat?.color,
+            };
+          })
+      : [];
+    const subtitle = `${summaryTitle(unit, sum.range)}・共 ${sum.count} 筆`;
+    const fields: [string, string][] = [
+      ['支出', fmt0(sum.expense)],
+      ['收入', fmt0(sum.income)],
+      ['結餘', `${net >= 0 ? '+' : ''}${fmt0(net)}`],
+      ['較上期支出', diffText],
+    ];
+    await notify(
+      `${unit === 'week' ? '📊' : '📅'} ${label}花了 ${fmt0(sum.expense)}`,
+      sum.insights.slice(0, 2).join(' '),
+      `/reports/summary?unit=${unit}&date=${sum.range.start}`,
+      'insight',
+      id,
+      {
+        system: !cfg.push,
+        outgoing: {
+          event: unit === 'week' ? 'weekly' : 'monthly',
+          always: true,
+          level: 'info',
+          subtitle,
+          fields,
+          bars,
+        },
+      },
+    );
   }
 
   // 備份提醒（固定開啟，預設每 14 天檢查一次）：同一週最多通知一次

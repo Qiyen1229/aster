@@ -157,9 +157,11 @@ class PushService:
             self.db.commit()
             if not claimed or now - item.at > STALE_MS:
                 continue
-            # 同一則提醒也轉送到使用者開啟的對外通知通道（Discord／Telegram／LINE／Webhook）；重試時不重複送
+            # 同一則提醒也轉送到使用者開啟的對外通知通道（Discord／Telegram／LINE／Webhook）；重試時不重複送。
+            # weekly/monthly 預排內容只有「點開看看」佔位文字，真實金額與圖表改由 App 算出後以完整卡片發送。
             chan = None
-            if _attempts.get(item.id, 0) == 0:
+            is_summary_placeholder = item.item_id.startswith(("weekly:", "monthly:"))
+            if _attempts.get(item.id, 0) == 0 and not is_summary_placeholder:
                 try:
                     from app.service.notify_service import NotifyService, schedule_notice
                     chan = NotifyService(self.db).fan_out(item.user_id, schedule_notice(item.item_id, item.title, item.body, item.url))

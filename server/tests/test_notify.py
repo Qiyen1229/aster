@@ -183,6 +183,67 @@ def test_line_flex_payload(monkeypatch: pytest.MonkeyPatch) -> None:
     assert msg["contents"]["footer"]["contents"][0]["action"]["uri"] == "https://aster.test/plan"
 
 
+def test_line_discord_telegram_rich_bars_and_subtitle(monkeypatch: pytest.MonkeyPatch) -> None:
+    n = Notice(
+        event="weekly",
+        title="📊 上週花了 $5,200",
+        subtitle="12/14～12/20・共 9 筆",
+        body="比前一週少花 12%。",
+        level="info",
+        url="https://aster.test/reports/summary?unit=week",
+        fields=[("支出", "$5,200"), ("收入", "$12,000"), ("結餘", "+$6,800"), ("較上期支出", "▼ 12%")],
+        bars=[
+            outgoing.BarItem(label="餐飲", value="$3,000", pct=58, color="#FF9F0A"),
+            outgoing.BarItem(label="交通", value="$1,200", pct=23, color="#0A84FF"),
+        ],
+    )
+    s = Sent(monkeypatch)
+    assert outgoing.send("line", LINE, n).ok
+    bubble = s.calls[0][1]["messages"][0]["contents"]
+    # Header contains subtitle
+    assert bubble["header"]["contents"][1]["text"] == "12/14～12/20・共 9 筆"
+    # Body has KPI grid (fields) + native Flex horizontal bar chart + body text
+    body_boxes = bubble["body"]["contents"]
+    assert len(body_boxes) == 3
+    bar_rows = body_boxes[1]["contents"]
+    assert len(bar_rows) == 2
+    assert bar_rows[0]["contents"][0]["contents"][0]["text"] == "餐飲"
+    assert "$3,000 (58%)" == bar_rows[0]["contents"][0]["contents"][1]["text"]
+    assert bar_rows[0]["contents"][1]["contents"][0]["flex"] == 58
+    assert bar_rows[0]["contents"][1]["contents"][0]["backgroundColor"] == "#FF9F0A"
+
+    s2 = Sent(monkeypatch, 204, "")
+    assert outgoing.send("discord", {"url": DISCORD}, n).ok
+    desc = s2.calls[0][1]["embeds"][0]["description"]
+    assert "12/14～12/20・共 9 筆" in desc and "█" in desc and "餐飲" in desc
+
+    s3 = Sent(monkeypatch)
+    assert outgoing.send("telegram", TG, n).ok
+    text = s3.calls[0][1]["text"]
+    assert "<i>12/14～12/20・共 9 筆</i>" in text and "<code>" in text and "餐飲" in text
+
+
+def test_event_api_accepts_bars_and_rejects_bad_color(api) -> None:  # noqa: ANN001
+    api.register("alice")
+    ok_res = api.post("/api/notify/event", {
+        "event": "weekly",
+        "title": "上週花了 $5,200",
+        "subtitle": "12/14～12/20",
+        "body": "ok",
+        "fields": [["支出", "$5,200"]],
+        "bars": [{"label": "餐飲", "value": "$3,000", "pct": 58, "color": "#FF9F0A"}],
+        "key": "weekly:2026-12-21",
+    })
+    assert ok_res.status_code == 200, ok_res.text
+
+    bad_res = api.post("/api/notify/event", {
+        "event": "weekly",
+        "title": "bad",
+        "bars": [{"label": "餐飲", "value": "$1", "pct": 50, "color": "red"}],
+    })
+    assert bad_res.status_code == 422
+
+
 def test_webhook_signature(monkeypatch: pytest.MonkeyPatch) -> None:
     s = Sent(monkeypatch)
     assert outgoing.send("webhook", {"url": "https://hooks.example.com/x", "secret": "s3cret"}, N).ok
@@ -276,7 +337,7 @@ def test_app_link_only_for_in_app_paths() -> None:
 def test_due_push_items_also_go_to_channels(alice: Api, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.service.push_service import PushService
     s = Sent(monkeypatch)
-    _create(alice, "telegram", events=["weekly"])
+    _create(alice, "telegram", events=["weekly", "reminder"])
     for db in dbmod.session_scope():
         from app.model import User
         uid = db.scalar(select(User.id))
@@ -284,7 +345,8 @@ def test_due_push_items_also_go_to_channels(alice: Api, monkeypatch: pytest.Monk
         db.add(PushSchedule(user_id=uid, device_id="dev12345", item_id="card:x:2026-11-05", at=1, title="💳 繳款", body="", url="/accounts"))
     for db in dbmod.session_scope():
         PushService(db).deliver_due(now_ms=2)
-    assert len(s.calls) == 1 and "上週摘要出爐" in s.calls[0][1]["text"]  # card 屬於 reminder，這個通道沒勾，所以只收到週報
+    # weekly 佔位提醒不再轉送到對外通道（改由 App 算出真實金額與圖表後發送），但 card 提醒照常轉送
+    assert len(s.calls) == 1 and "繳款" in s.calls[0][1]["text"]
 
 
 def test_same_key_is_forwarded_only_once(alice: Api, monkeypatch: pytest.MonkeyPatch) -> None:

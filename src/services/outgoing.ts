@@ -14,6 +14,17 @@ import { useSync } from './sync';
 
 export type ChannelKind = 'discord' | 'telegram' | 'line' | 'webhook';
 export type OutEvent = 'anomaly' | 'budget' | 'weekly' | 'monthly' | 'reminder' | 'daily' | 'prize';
+export type OutLevel = 'info' | 'success' | 'warn' | 'alert';
+export interface OutBar { label: string; value: string; pct: number; color?: string }
+export interface OutgoingMeta {
+  event?: OutEvent;
+  level?: OutLevel;
+  subtitle?: string;
+  fields?: [string, string][];
+  bars?: OutBar[];
+  /** true＝即使本機系統通知靜音（例如已由背景推播負責），仍將完整摘要卡送往對外通道 */
+  always?: boolean;
+}
 
 export interface Channel {
   id: number;
@@ -39,7 +50,7 @@ export const EVENT_INFO: Record<OutEvent, { label: string; sub: string }> = {
   weekly: { label: '週報', sub: '每週摘要出爐' },
   monthly: { label: '月報', sub: '每月摘要出爐' },
   prize: { label: '發票中獎', sub: '統一發票對中獎' },
-  reminder: { label: '提醒', sub: '信用卡繳款、訂閱續約、心願、備份、到價' },
+  reminder: { label: '提醒', sub: '信用卡繳款、訂閱續約、備份' },
   daily: { label: '每日記帳', sub: '今天還沒記帳的提醒（較頻繁）' },
 };
 export const DEFAULT_EVENTS: OutEvent[] = ['anomaly', 'budget', 'weekly', 'monthly', 'prize'];
@@ -72,17 +83,35 @@ const KIND_EVENT: Record<Reminder['kind'], OutEvent> = {
 const GENERIC_TITLE: Record<OutEvent, string> = {
   anomaly: '偵測到需要留意的支出', budget: '預算提醒', weekly: '週報出爐', monthly: '月報出爐', reminder: '提醒', daily: '今天還沒記帳', prize: '統一發票中獎了',
 };
-const LEVEL: Partial<Record<OutEvent, 'warn' | 'alert' | 'success'>> = { anomaly: 'warn', budget: 'warn', prize: 'success' };
+const LEVEL: Partial<Record<OutEvent, OutLevel>> = { anomaly: 'warn', budget: 'warn', prize: 'success' };
+const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 
 /** 把一則 App 內通知轉送到對外通道；任何失敗都安靜略過（不能影響記帳與原本的通知） */
-export async function emitFromReminder(kind: Reminder['kind'], title: string, body: string, path: string, key: string): Promise<void> {
+export async function emitFromReminder(kind: Reminder['kind'], title: string, body: string, path: string, key: string, meta?: OutgoingMeta): Promise<void> {
   try {
     if (!(await hasActiveChannels())) return;
-    const event = KIND_EVENT[kind] ?? 'reminder';
+    const event = meta?.event ?? KIND_EVENT[kind] ?? 'reminder';
     const priv = !!useSync.getState().e2ee?.enabled && !useSettings.getState().outgoingDetail;
-    await api('/notify/event', {
-      method: 'POST',
-      body: { event, title: priv ? GENERIC_TITLE[event] : title, body: priv ? '點開 Aster 查看詳情' : body, level: LEVEL[event] ?? 'info', path, key },
-    });
+    const payload: Record<string, unknown> = {
+      event,
+      title: priv ? GENERIC_TITLE[event] : title,
+      body: priv ? '點開 Aster 查看詳情' : body,
+      level: meta?.level ?? LEVEL[event] ?? 'info',
+      path,
+      key,
+    };
+    if (!priv) {
+      if (meta?.subtitle) payload.subtitle = meta.subtitle.slice(0, 120);
+      if (meta?.fields?.length) payload.fields = meta.fields.slice(0, 10).map(([k, v]) => [k.slice(0, 30), v.slice(0, 100)]);
+      if (meta?.bars?.length) {
+        payload.bars = meta.bars.slice(0, 6).map((b) => ({
+          label: b.label.slice(0, 30),
+          value: b.value.slice(0, 40),
+          pct: Math.max(0, Math.min(100, Number.isFinite(b.pct) ? b.pct : 0)),
+          color: b.color && HEX_COLOR_RE.test(b.color) ? b.color : '',
+        }));
+      }
+    }
+    await api('/notify/event', { method: 'POST', body: payload });
   } catch { /* 伺服器暫時連不上或限流：略過 */ }
 }

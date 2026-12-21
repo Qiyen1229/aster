@@ -144,7 +144,9 @@ class NotifyService:
         return EventResult(channels=len(chans), sent=sum(1 for r in results if r.ok), failed=failed)
 
     def event(self, user: User, body: EventRequest) -> EventResult:
-        return self.fan_out(user.id, Notice(event=body.event, title=body.title, body=body.body, level=body.level, url=app_link(body.path), fields=list(body.fields)))
+        bars = [outgoing.BarItem(label=b.label, value=b.value, pct=b.pct, color=b.color) for b in body.bars]
+        return self.fan_out(user.id, Notice(event=body.event, title=body.title, subtitle=body.subtitle, body=body.body, level=body.level,
+                                            url=app_link(body.path), fields=list(body.fields), bars=bars))
 
 
 # 排程提醒（週報、月報、繳款…）的 item_id 前綴 → 通知類型

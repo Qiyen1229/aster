@@ -1,5 +1,10 @@
 # 變更紀錄
 
+## 0.1.348（2026-12-21）— LINE／Discord／Telegram 週報與異常升級為原生圖表卡片（方案 A）
+- 後端 `outgoing.py` 與 `schema/notify.py` 支援 `subtitle` 與 `bars`（最多 6 條百分比長條圖），LINE Flex Message 原生繪製雙欄 KPI 格線與彩色橫向長條圖（免外部圖床、不外洩資料），Discord／Telegram 同步附上 Unicode 條狀圖。
+- 修復 `notifications.ts` 在開啟背景推播時連帶跳過對外通道轉送、且週報／月報誤以 `anomaly` 事件發送的問題；`push_service.py` 略過轉送 `weekly:`／`monthly:` 的佔位文字「點開看看」，避免 LINE 重複收到兩則訊息。
+- 週報／月報直接附上支出、收入、結餘、較上期漲跌與 Top 5 分類佔比圖；預算警示與預測預警附上已花／預估／上限對比條；異常提醒附上金額與日期欄位。E2EE 開啟且關閉明細時仍自動遮罩。
+
 ## 0.1.347（2026-12-21）— 移除本機關鍵字問答引擎與觀察清單重複整理殘留
 - 移除 `src/services/localTalk.ts` 與對應測試（`local-talk.test.ts`、`v4112.test.ts`），精簡對話框分流邏輯。
 - 清除 `src/db/dedupe.ts` 與 `src/services/sync.ts` 內的 `watchlist` 重複資料合併殘留，更新 `sync-engine.test.ts`。
