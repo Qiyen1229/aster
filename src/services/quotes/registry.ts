@@ -58,13 +58,13 @@ async function doRefresh(stocks: Stock[]): Promise<RefreshResult> {
   const { twOrder, usOrder } = useSettings.getState().quote;
   const result: RefreshResult = { updated: 0, failed: [], sources: new Set(), errors: [] };
   if (!navigator.onLine) { result.failed = stocks; result.errors.push('目前離線'); return result; }
-  const groups: Record<'TW' | 'US' | 'HK', Stock[]> = { TW: [], US: [], HK: [] };
+  const groups: Record<'TW' | 'US', Stock[]> = { TW: [], US: [] };
   for (const s of stocks) groups[marketGroup(s.market)].push(s);
 
-  for (const [g, list] of Object.entries(groups) as ['TW' | 'US' | 'HK', Stock[]][]) {
+  for (const [g, list] of Object.entries(groups) as ['TW' | 'US', Stock[]][]) {
     if (!list.length) continue;
     let remaining = [...list];
-    const order = g === 'TW' ? twOrder : g === 'US' ? usOrder : ['yahoo'];
+    const order = g === 'TW' ? twOrder : usOrder;
     for (const pid of order) {
       if (!remaining.length) break;
       const p = providerById(pid);

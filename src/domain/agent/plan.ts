@@ -9,7 +9,7 @@
  * v4.1.12：新增 edit_transaction（改單筆帳目）與 delete_transaction（刪帳目）。刪除是軟刪除、整包可一鍵還原，一次最多 MAX_DELETE 筆；
  * 改金額／帳戶／日期必須明確指到「一筆」（符合多筆就擋下，請使用者說得更具體），不會把一堆帳目改成同一個金額。
  * v4.1.0 起動作圖譜擴大到「記帳、轉帳（含還款）、結清欠款、存入目標、買進股票」，預覽會在帳戶餘額的工作副本上依序模擬
- * （後面的步驟看得到前面步驟的結果），並以 show_view 步驟指定要在對話裡嵌入哪張檢視卡（財務自由、稅務、現金流、花費）。
+ * （後面的步驟看得到前面步驟的結果）。
  * 這幾個會動到帳戶的工具目前只支援主幣別帳戶（外幣需要匯率，請用記帳面板）。
  */
 import type { Account, AppliedRuleIds, Budget, Category, CategoryRule, Dividend, Durable, ExchangeRate, Goal, Installment, Project, RecurringRule, StockTrade, Transaction, Transfer, Wish } from '@/db/types';
@@ -78,13 +78,9 @@ export const MAX_STEPS = 8;
 export const MAX_DELETE = 20;
 
 export type ToolName = 'reclassify' | 'set_budget' | 'add_recurring' | 'prepayment_sim' | 'add_goal' | 'add_rule'
-  | 'add_transaction' | 'transfer' | 'add_debt' | 'settle_debt' | 'goal_deposit' | 'buy_stock' | 'sell_stock' | 'show_view' | 'edit_transaction' | 'delete_transaction'
+  | 'add_transaction' | 'transfer' | 'add_debt' | 'settle_debt' | 'goal_deposit' | 'buy_stock' | 'sell_stock' | 'edit_transaction' | 'delete_transaction'
   | 'add_installment' | 'add_project' | 'set_travel_mode' | 'manage_recurring' | 'manage_inbox' | 'add_category' | 'add_dividend'
   | 'manage_durable' | 'add_watch' | 'delete_transfer' | 'manage_debt' | 'edit_goal' | 'add_account';
-/** 對話裡可以嵌入的檢視卡 */
-export type ViewKind = 'cashflow' | 'spending';
-export const VIEW_KINDS: ViewKind[] = ['cashflow', 'spending'];
-export interface ViewSpec { kind: ViewKind; params: { retire_age?: number; annual_saving?: number; range?: 'this_month' | 'last_month' | 'this_year'; days?: number } }
 export interface RawStep { tool: string; args: Record<string, unknown> }
 
 /** 計畫執行時要真的做的事（services/agent.ts 照這個寫入） */
@@ -145,8 +141,6 @@ export interface StepPreview {
   txCreated?: number;
   debtsSettled?: number;
   debtsCreated?: number;
-  /** 要在對話裡嵌入的檢視卡（只讀、不寫入） */
-  view?: ViewSpec;
 }
 
 /** op＝這一步要做的一件事；ops＝一步要做好幾件事（例如結清同一個人的多筆欠款） */
@@ -736,7 +730,7 @@ function tradeStockTool(side: 'buy' | 'sell', a: Record<string, unknown>, d: Age
   const symbol = str(a.symbol).toUpperCase();
   const stock = (d.stocks ?? []).find((s) => s.symbol.toUpperCase() === symbol);
   if (!stock) return blockedStep(tool, title, buy ? `投資頁裡還沒有「${symbol || '（未說明）'}」這檔標的，請先到「帳戶 → 投資」新增一次交易，之後就能用說的買進` : `投資頁裡沒有「${symbol || '（未說明）'}」這檔標的`);
-  // 台股的 market 是 TWSE（上市）、TPEX（上櫃）、EMERGING（興櫃）；美股、港股需要匯率，請到投資頁記錄
+  // 台股的 market 是 TWSE（上市）、TPEX（上櫃）、EMERGING（興櫃）；美股需要匯率，請到投資頁記錄
   if (!['TWSE', 'TPEX', 'EMERGING'].includes(stock.market) || stock.currency !== d.baseCurrency) return blockedStep(tool, title, `「${stock.symbol}」不是台股／主幣別標的，請到投資頁記錄${buy ? '買進' : '賣出'}（需要匯率與手續費設定）`);
   const shares = num(a.shares);
   if (!(shares > 0)) return blockedStep(tool, title, '股數必須大於 0');
@@ -924,20 +918,6 @@ function deleteTxTool(a: Record<string, unknown>, d: AgentData, work: Transactio
     op: { kind: 'tx_delete', ids: hits.map((x) => x.id) },
     preview: { tool: 'delete_transaction', title: hits.length === 1 ? `刪除帳目：${hits[0].note || hits[0].merchant || catMap.get(hits[0].categoryId)?.name || ''} ${fmt(hits[0].amountMinor, hits[0].currency)}` : `刪除 ${hits.length} 筆帳目`,
       lines, samples: hits.slice(0, 5).map((x) => sampleOf(x, catMap)), warnings: hits.length > 1 ? [`會一次刪 ${hits.length} 筆，請確認清單`] : [], affectedTx: hits.length },
-  };
-}
-
-function showViewTool(a: Record<string, unknown>): ResolvedStep {
-  const kind = VIEW_KINDS.find((k) => k === a.view);
-  if (!kind) return blockedStep('show_view', '顯示檢視', `不支援的檢視「${str(a.view).slice(0, 20)}」`);
-  const params: ViewSpec['params'] = {};
-  const days = num(a.days);
-  if (kind === 'cashflow' && days >= 30 && days <= 180) params.days = Math.round(days);
-  if (kind === 'spending') params.range = a.range === 'last_month' || a.range === 'this_year' ? a.range : 'this_month';
-  const names: Record<ViewKind, string> = { cashflow: '現金流預測', spending: '花費分析' };
-  return {
-    op: null,
-    preview: { tool: 'show_view', title: `顯示「${names[kind]}」`, lines: ['只是檢視，不會寫入任何資料；執行上面的步驟後會依新資料重算'], warnings: [], readonly: true, view: { kind, params } },
   };
 }
 
@@ -1538,7 +1518,6 @@ const TOOL_REGISTRY: Record<ToolName, ToolHandler> = {
   goal_deposit: (a, d, W) => goalDepositTool(a, d, W),
   buy_stock: (a, d, W) => tradeStockTool('buy', a, d, W),
   sell_stock: (a, d, W) => tradeStockTool('sell', a, d, W),
-  show_view: (a) => showViewTool(a),
   edit_transaction: (a, d, W, work) => editTxTool(a, d, work, W),
   delete_transaction: (a, d, W, work) => deleteTxTool(a, d, work, W),
   add_category: (a, d, W) => addCategoryTool(a, d, W),

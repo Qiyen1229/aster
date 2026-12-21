@@ -77,7 +77,7 @@ export default function InvestTab() {
     if (r) useUI.getState().showSnack({ text: r.failed.length ? `已更新 ${r.updated} 檔，${r.failed.length} 檔失敗：${describeQuoteErrors(r.errors)}` : `已更新 ${r.updated} 檔（${[...r.sources].join('、')}）`, duration: r.failed.length ? 7000 : undefined });
   };
 
-  const markets = useMemo(() => [...new Set((pf?.holdings ?? []).map((h) => (h.stock.market === 'US' ? 'US' : h.stock.market === 'HK' ? 'HK' : 'TWSE')))], [pf]);
+  const markets = useMemo(() => [...new Set((pf?.holdings ?? []).map((h) => (h.stock.market === 'US' ? 'US' : 'TWSE')))], [pf]);
 
   const allocOption = useMemo(() => {
     if (!pf?.holdings.length) return null;
@@ -133,7 +133,7 @@ export default function InvestTab() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '12px 0 8px', flexWrap: 'wrap' }}>
         {(markets.length ? markets : ['TWSE']).map((m) => {
           const st = marketState(m as 'TWSE');
-          return <span key={m} className="chip" style={{ ['--c' as string]: st === 'open' ? 'var(--success)' : 'var(--text-3)' }}>{m === 'TWSE' ? '台股' : m === 'US' ? '美股' : '港股'} {MARKET_STATE_LABEL[st]}</span>;
+          return <span key={m} className="chip" style={{ ['--c' as string]: st === 'open' ? 'var(--success)' : 'var(--text-3)' }}>{m === 'TWSE' ? '台股' : '美股'} {MARKET_STATE_LABEL[st]}</span>;
         })}
         <span className="muted" style={{ fontSize: '0.75rem', flex: 1 }}>{pf.lastUpdated ? `更新於 ${new Date(pf.lastUpdated).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}` : '尚未更新'}</span>
       </div>

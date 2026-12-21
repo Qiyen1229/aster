@@ -93,14 +93,13 @@ export function usHolidays(y: number): Set<string> {
   return set;
 }
 
-const SESSIONS: Record<'TW' | 'US' | 'HK', { tz: string; pre: number; open: number; close: number }> = {
+const SESSIONS: Record<'TW' | 'US', { tz: string; pre: number; open: number; close: number }> = {
   TW: { tz: 'Asia/Taipei', pre: 8 * 60 + 30, open: 9 * 60, close: 13 * 60 + 30 },
   US: { tz: 'America/New_York', pre: 4 * 60, open: 9 * 60 + 30, close: 16 * 60 },
-  HK: { tz: 'Asia/Hong_Kong', pre: 9 * 60, open: 9 * 60 + 30, close: 16 * 60 },
 };
 
-export function marketGroup(m: Market): 'TW' | 'US' | 'HK' {
-  return m === 'US' ? 'US' : m === 'HK' ? 'HK' : 'TW';
+export function marketGroup(m: Market): 'TW' | 'US' {
+  return m === 'US' ? 'US' : 'TW';
 }
 
 export function marketState(m: Market, now = new Date()): MarketState {
@@ -110,7 +109,6 @@ export function marketState(m: Market, now = new Date()): MarketState {
   if (p.weekday === 0 || p.weekday === 6) return 'holiday';
   if (g === 'TW' && TW_HOLIDAYS.has(p.date)) return 'holiday';
   if (g === 'US' && usHolidays(Number(p.date.slice(0, 4))).has(p.date)) return 'holiday';
-  if (g === 'HK' && p.minutes >= 12 * 60 && p.minutes < 13 * 60) return 'closed';
   let closeMin = s.close;
   if (g === 'US') {
     const y = Number(p.date.slice(0, 4));

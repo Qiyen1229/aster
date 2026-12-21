@@ -7,7 +7,7 @@ import { parseEntries } from '@/domain/nlp';
 import { extractDate } from '@/domain/nlp-date';
 import { looksLikeOperation } from '@/domain/agent/intent';
 import { forecastBudget } from '@/domain/budgetwarn';
-import { marketState, usHolidays } from '@/domain/invest/market-hours';
+import { usHolidays } from '@/domain/invest/market-hours';
 import { RELEASE_NOTES } from '@/features/whatsnew/releaseNotes';
 
 describe('v4.1.22 功能升級與安全性驗證', () => {
@@ -119,11 +119,6 @@ describe('v4.1.22 功能升級與安全性驗證', () => {
   });
 
   describe('市場開休市時段精確判定', () => {
-    it('港股 12:00～13:00 午休時段標記為 closed', () => {
-      const lunchTime = new Date('2026-11-10T12:30:00+08:00');
-      expect(marketState('HK', lunchTime)).toBe('closed');
-    });
-
     it('次年 1/1 逢週六時，當年 12/31 補休納入美股休市', () => {
       const h2021 = usHolidays(2021);
       expect(h2021.has('2021-12-31')).toBe(true);

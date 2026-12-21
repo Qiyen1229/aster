@@ -13,12 +13,11 @@ import { db } from '@/db/schema';
 import { isQuestion, looksLikeAiQuestion } from '@/domain/nlquery';
 import { isAggregationQuestion } from '@/domain/search';
 import { formatMoney, toMinor } from '@/domain/money';
-import { localDebtPlan, localEditPlan, localView, looksLikeOperation } from '@/domain/agent/intent';
+import { localDebtPlan, localEditPlan, looksLikeOperation } from '@/domain/agent/intent';
 import type { NlQuery } from '@/domain/nlquery';
 import { todayKey } from '@/domain/period';
 import { accountTalk, budgetTalk, debtTalk, durableTalk, goalTalk, projectTalk, recurringTalk } from '@/services/localTalk';
 import { currentScreen, useScreen } from '@/stores/screenContext';
-import { ViewBubble } from '../ai/views/ViewBubble';
 import { aiDataEnabled, aiAsk, aiChatTalk, aiEnabledLocally, aiReceipt, quotaLabel, type ChatTurn } from '@/services/ai';
 import { ask, followUp } from '@/services/nlquery';
 import { resetVoiceAudio } from '@/services/voice';
@@ -56,10 +55,6 @@ export async function respond(text: string, screen?: string, onPartial?: (text: 
   const t = text.trim();
   const asking = isQuestion(t) || looksLikeAiQuestion(t);
   const history = ctx.history ?? [];
-
-  // 對話即介面：「財務自由」「現金流」「如果 55 歲退休」這類短句直接在對話裡出檢視卡（本機運算，不用 AI）
-  const view = localView(t);
-  if (view) return { role: 'ai', kind: 'view', view };
 
   // 修改／刪除「剛剛那筆」或記錄應收／應付（例如「欠爸爸500蝦皮」）：本機就看得懂，不用 AI——直接進操作助手預覽
   const quick = localEditPlan(t) ?? localDebtPlan(t, todayKey());
@@ -295,9 +290,6 @@ export function AgentBubble({ m }: { m: Extract<Msg, { kind: 'agent' }> }) {
       {m.phase === 'done' && <button className="btn small tinted" style={{ marginTop: 10 }} disabled={busy} onClick={() => void undo()}>✅ 已執行・一鍵還原</button>}
       {m.note && <p className="row-sub" style={{ whiteSpace: 'normal' }}>{m.note}</p>}
       {!m.phase && <p className="row-sub" style={{ whiteSpace: 'normal' }}>{m.quota}　本機帳務與還原紀錄一起儲存；伺服器通知清除另行回報結果。7 天內可還原未被後續修改的資料，略過的通知無法還原。</p>}
-      {m.phase !== 'cancelled' && live.filter((s) => s.preview.view && !s.preview.blocked).map((s, i) => (
-        <ViewBubble key={i} view={s.preview.view!} refreshKey={m.phase === 'done' ? m.opId : undefined} />
-      ))}
     </div>
   );
 }
@@ -388,19 +380,16 @@ function EntriesBubble({ m }: { m: Extract<Msg, { kind: 'entries' }> }) {
   );
 }
 
-/** 空白畫面最多顯示 8 個建議膠囊：畫面專屬（最多 3）＋檢視卡（3）＋範例句（補滿到 8，至少 2） */
-const MAX_CHIPS = 8;
+/** 空白畫面最多顯示 6 個建議膠囊：畫面專屬（最多 3）＋範例句 */
+const MAX_CHIPS = 6;
 const CHAT_EXAMPLES = [
   '昨天午餐 150',
   '這個月哪裡花太多？',
   '把上個月 Uber 歸到交通，並設交通每月預算 3000',
-  '我今天領年終 20 萬進台新，拿 5 萬還信貸，再給我看財務自由',
+  '我今天領年終 20 萬進台新，拿 5 萬還信貸',
   '以後只要出現 Uber 就自動歸到交通',
   '我今年股利會被扣二代健保嗎？',
 ];
-
-/** 不用 AI、點了直接在對話裡出檢視卡 */
-const VIEW_CHIPS = ['這個月花費', '財務自由', '現金流', '稅務規劃'];
 
 interface ScreenChip { label: string; text: string; /** true＝只把文字填進輸入框（還要補上金額或對象），不直接送出 */ fill?: boolean }
 /** 依「目前畫面」插在最上面的專屬晶片：讓人知道現在可以直接講「這檔」「這個帳戶」（本機規則產生，不用 AI） */
@@ -414,7 +403,7 @@ function screenChips(screen: string): ScreenChip[] {
   if (screen.startsWith('專案與預算 → 應收應付') || screen.startsWith('專案與預算 → 週期與借貸')) return [{ label: '把欠款結清', text: '把欠 的款項結清', fill: true }];
   if (screen.startsWith('專案與預算 → 目標')) return [{ label: '存 5000 進目標', text: '存 5000 進目標', fill: true }];
   if (screen.startsWith('專案與預算 → 預算')) return [{ label: '哪些預算快超支了？', text: '哪些預算快超支了？' }];
-  if (screen.startsWith('投資：')) return [{ label: '看我的稅務規劃', text: '稅務規劃' }, { label: '買 1000 股…', text: '買 1000 股 ', fill: true }];
+  if (screen.startsWith('投資：')) return [{ label: '買 1000 股…', text: '買 1000 股 ', fill: true }];
   if (screen.startsWith('報表：')) return [{ label: '哪裡花太多？', text: '這個月哪裡花太多？' }];
   if (screen.startsWith('帳目列表')) return [{ label: '這些帳目合計多少？', text: '目前篩選的這些帳目合計多少？' }];
   return [];
@@ -527,12 +516,8 @@ export function ChatPanel({ onLeave, autoFocus }: { onLeave?: () => void; autoFo
               </div>
             )}
             <div className="chat-welcome-group">
-              <div className="chat-welcome-label">分析與週期</div>
-              <div className="ask-examples">{VIEW_CHIPS.slice(0, 3).map((x) => <button key={x} className="pill view-chip" disabled={busy} onClick={() => go(x)}>{x}</button>)}</div>
-            </div>
-            <div className="chat-welcome-group">
               <div className="chat-welcome-label">試試這樣問或記帳</div>
-              <div className="ask-examples">{CHAT_EXAMPLES.slice(0, Math.max(2, MAX_CHIPS - Math.min(chips.length, 3) - 3)).map((x) => <button key={x} className="pill" disabled={busy} onClick={() => go(x)}>{x}</button>)}</div>
+              <div className="ask-examples">{CHAT_EXAMPLES.slice(0, Math.max(2, MAX_CHIPS - Math.min(chips.length, 3))).map((x) => <button key={x} className="pill" disabled={busy} onClick={() => go(x)}>{x}</button>)}</div>
             </div>
           </div>
         )}
@@ -558,7 +543,6 @@ export function ChatPanel({ onLeave, autoFocus }: { onLeave?: () => void; autoFo
             )}
             {m.kind === 'entries' && <EntriesBubble m={m} />}
             {m.kind === 'agent' && <AgentBubble m={m} />}
-            {m.kind === 'view' && <ViewBubble view={m.view} />}
           </div>
         ))}
         <div ref={end} />

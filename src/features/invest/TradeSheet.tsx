@@ -79,7 +79,7 @@ function TradeForm({ stockId, initialStock, trade, initialType, deleting, onDele
   const tradesQ = useLiveQuery(() => (stock ? db.stock_trades.where('stockId').equals(stock.id).toArray() : Promise.resolve([] as StockTrade[])), [stock?.id]);
   const trades = useMemo(() => tradesQ ?? [], [tradesQ]);
 
-  const isTW = stock ? stock.currency === 'TWD' && stock.market !== 'US' && stock.market !== 'HK' : true;
+  const isTW = stock ? stock.currency === 'TWD' && stock.market !== 'US' : true;
   const lot = stock?.lotSize ?? 1000;
   const brokerages = accounts.list.filter((a) => a.type === 'brokerage');
   const [type, setType] = useState<TType>(trade?.type ?? initialType);

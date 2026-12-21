@@ -238,7 +238,7 @@ db.version(1).stores({
 **exchange_rates** — `base`、`quote`、`rateDec`、`source: 'api'|'manual'`、`updatedAt`、`manualOverride?: boolean`。
 
 **stocks** — 標的
-`market: 'TWSE'|'TPEX'|'EMERGING'|'US'|'HK'`、`symbol`（例：`2330`、`AAPL`、`0700`）、`name`、`currency`、`assetType: 'stock'|'etf'|'bond_etf'`、`industry?`、`lotSize`（台股 1000）、`taxRateDec?`（覆寫證交稅）。唯一 `[market+symbol]`。
+`market: 'TWSE'|'TPEX'|'EMERGING'|'US'`、`symbol`（例：`2330`、`AAPL`）、`name`、`currency`、`assetType: 'stock'|'etf'|'bond_etf'`、`industry?`、`lotSize`（台股 1000）、`taxRateDec?`（覆寫證交稅）。唯一 `[market+symbol]`。
 
 **stock_trades** — 交易（含配股）
 | 欄位 | 說明 |

@@ -42,6 +42,10 @@ const num = (v: unknown): string | null => {
   if (!s || s === '-' || s === '--' || isNaN(Number(s))) return null;
   return new Decimal(s).toString();
 };
+const posNum = (v: unknown): string | null => {
+  const n = num(v);
+  return n && Number(n) > 0 ? n : null;
+};
 const isTW = (m: Market) => m === 'TWSE' || m === 'TPEX' || m === 'EMERGING';
 const keys = () => useSettings.getState().quote.keys;
 /** 本地日期（FinMind 查詢起日用） */
@@ -52,11 +56,10 @@ export function exchangeDateOf(unixSec: number, offsetSec: number): string {
   return new Date((unixSec + offsetSec) * 1000).toISOString().slice(0, 10);
 }
 
-/** Yahoo 代號：台股上市 2330.TW、上櫃／興櫃 6488.TWO、港股 0700.HK */
+/** Yahoo 代號：台股上市 2330.TW、上櫃／興櫃 6488.TWO */
 export function yahooSymbol(r: StockRef): string {
   if (r.market === 'TWSE') return `${r.symbol}.TW`;
   if (r.market === 'TPEX' || r.market === 'EMERGING') return `${r.symbol}.TWO`;
-  if (r.market === 'HK') return `${r.symbol.padStart(4, '0')}.HK`;
   return r.symbol.toUpperCase();
 }
 
@@ -98,7 +101,23 @@ const twseMis: QuoteProvider = {
   },
 };
 
-export function parseTwMarketTime(rawDate?: unknown): number {
+function parseTwClock(rawTime?: unknown): string {
+  if (typeof rawTime === 'string') {
+    const digits = rawTime.replace(/\D/g, '');
+    if (digits.length === 6) {
+      const hh = Number(digits.slice(0, 2));
+      const mm = Number(digits.slice(2, 4));
+      const ss = Number(digits.slice(4, 6));
+      if (hh >= 0 && hh < 24 && mm >= 0 && mm < 60 && ss >= 0 && ss < 60) {
+        return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+      }
+    }
+  }
+  return '13:30:00';
+}
+
+export function parseTwMarketTime(rawDate?: unknown, rawTime?: unknown): number {
+  const clock = parseTwClock(rawTime);
   if (typeof rawDate === 'string' && rawDate.trim()) {
     const s = rawDate.trim();
     const m = s.match(/^(\d{2,4})[/-](\d{1,2})[/-](\d{1,2})$/);
@@ -107,7 +126,7 @@ export function parseTwMarketTime(rawDate?: unknown): number {
       if (yr < 1900) yr += 1911;
       const mo = m[2].padStart(2, '0');
       const da = m[3].padStart(2, '0');
-      const ts = Date.parse(`${yr}-${mo}-${da}T13:30:00+08:00`);
+      const ts = Date.parse(`${yr}-${mo}-${da}T${clock}+08:00`);
       if (!Number.isNaN(ts)) return ts;
     }
     const digits = s.replace(/\D/g, '');
@@ -115,13 +134,13 @@ export function parseTwMarketTime(rawDate?: unknown): number {
       const yr = Number(digits.slice(0, 3)) + 1911;
       const mo = digits.slice(3, 5);
       const da = digits.slice(5, 7);
-      const ts = Date.parse(`${yr}-${mo}-${da}T13:30:00+08:00`);
+      const ts = Date.parse(`${yr}-${mo}-${da}T${clock}+08:00`);
       if (!Number.isNaN(ts)) return ts;
     } else if (digits.length === 8) {
       const yr = Number(digits.slice(0, 4));
       const mo = digits.slice(4, 6);
       const da = digits.slice(6, 8);
-      const ts = Date.parse(`${yr}-${mo}-${da}T13:30:00+08:00`);
+      const ts = Date.parse(`${yr}-${mo}-${da}T${clock}+08:00`);
       if (!Number.isNaN(ts)) return ts;
     }
   }
@@ -174,6 +193,20 @@ const twseOpenApi: QuoteProvider = {
           market: 'TPEX', symbol: x.SecuritiesCompanyCode, name: x.CompanyName, priceDec: close,
           prevCloseDec: new Decimal(close).minus(chg).toString(), openDec: num(x.Open) ?? undefined,
           highDec: num(x.High) ?? undefined, lowDec: num(x.Low) ?? undefined, marketTime: parseTwMarketTime(x.Date), source: 'tpex-openapi',
+        });
+      }
+    }
+    if (refs.some((r) => r.market === 'EMERGING')) {
+      const list = await getJson<any[]>('https://www.tpex.org.tw/openapi/v1/tpex_esb_latest_statistics');
+      for (const x of list) {
+        if (!want.has(x.SecuritiesCompanyCode)) continue;
+        const price = posNum(x.LatestPrice) ?? posNum(x.Average) ?? posNum(x.PreviousAveragePrice);
+        if (!price) continue;
+        const prev = posNum(x.PreviousAveragePrice) ?? price;
+        out.push({
+          market: 'EMERGING', symbol: x.SecuritiesCompanyCode, name: x.CompanyName, priceDec: price,
+          prevCloseDec: prev, highDec: posNum(x.Highest) ?? undefined, lowDec: posNum(x.Lowest) ?? undefined,
+          volume: Number(x.TransactionVolume) || undefined, marketTime: parseTwMarketTime(x.Date, x.Time), source: 'tpex-esb-openapi',
         });
       }
     }

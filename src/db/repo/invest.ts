@@ -26,7 +26,7 @@ export async function ensureStock(meta: StockMeta): Promise<Stock> {
   }
   const s: Stock = {
     id: uid(), market: meta.market, symbol: meta.symbol, name: meta.name, currency: meta.currency, assetType: meta.assetType,
-    industry: meta.industry, lotSize: meta.market === 'US' || meta.market === 'HK' ? 1 : 1000, createdAt: now(), updatedAt: now(),
+    industry: meta.industry, lotSize: meta.market === 'US' ? 1 : 1000, createdAt: now(), updatedAt: now(),
   };
   await db.stocks.add(s);
   return s;

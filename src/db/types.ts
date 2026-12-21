@@ -316,7 +316,7 @@ export interface ExchangeRate {
   updatedAt: number;
 }
 
-export type Market = 'TWSE' | 'TPEX' | 'EMERGING' | 'US' | 'HK';
+export type Market = 'TWSE' | 'TPEX' | 'EMERGING' | 'US';
 
 export interface Stock extends BaseRow {
   market: Market;

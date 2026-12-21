@@ -50,36 +50,16 @@ const PATTERNS: RegExp[] = [
 // 「改」需要搭配分類或歸類的語意，單純的「改成」（例如備註）不算
 const NEEDS_CATEGORY_WORD = /分類|歸類|歸到|歸入|改歸|類別|都改/;
 
-// 記一筆／操作之後「順便給我看」某張檢視：句子有多個子句、有金額，又要求看財務自由、現金流、稅、花費…
-// （純看圖的短句已經在 localView 先被攔截；單純的問句「幫我看今年稅怎麼算」沒有多個子句與金額，不會走到這裡）
-const VIEW_ASK = /(給我看|幫我看|顯示|看看|模擬|試算).{0,12}(財務自由|退休|FIRE|現金流|稅|花費|支出)/i;
-const MULTI_CLAUSE = /[，,、；;]|順便|然後|再給|再幫|並且/;
-const HAS_AMOUNT = /\d|[一二兩三四五六七八九十百千萬]/;
+// 記一筆／操作之後「順便給我看」……不再支援內嵌檢視卡
 
 export function looksLikeOperation(text: string): boolean {
   const s = text.trim();
   if (s.length < 6) return false;
   if (/^(?:不要|別|不用|請勿|暫不|先別)/.test(s) || /(?:不要|別|不用|請勿|暫不|先別)\s*(?:刪除|刪掉|改|動|調整|設定|建立|新增|買進|結清|還清|記帳|操作|暫停|恢復|確認|略過|追蹤|觀察)/.test(s)) return false;
-  if (VIEW_ASK.test(s) && MULTI_CLAUSE.test(s) && HAS_AMOUNT.test(s)) return true;
   if (PATTERNS[0].test(s) && NEEDS_CATEGORY_WORD.test(s)) return true;
   return PATTERNS.slice(1).some((p) => p.test(s));
 }
 
-
-// ───────────── 對話即介面：說一個詞就直接出檢視卡（本機判斷，不用 AI、不扣額度） ─────────────
-
-import type { ViewSpec } from './plan';
-
-/** 「現金流」「這個月花費」這類短句：直接顯示對應的檢視卡。保守：只認短句，其他交給對話分流 */
-export function localView(text: string): ViewSpec | null {
-  const s = text.trim().replace(/[？?。！!]/g, '');
-  if (s.length < 2 || s.length > 18) return null;
-  const lead = '(?:給我|幫我)?(?:看|顯示|打開|開|查)?(?:一下)?(?:我的)?';
-  if (new RegExp(`^${lead}(?:現金流|錢夠不夠用)(?:預測)?$`).test(s)) return { kind: 'cashflow', params: {} };
-  const m = new RegExp(`^${lead}(這個月|本月|上個月|上月|今年)(?:的)?(?:花費|支出|開銷)(?:分析|狀況)?$`).exec(s);
-  if (m) return { kind: 'spending', params: { range: m[1] === '今年' ? 'this_year' : m[1] === '上個月' || m[1] === '上月' ? 'last_month' : 'this_month' } };
-  return null;
-}
 
 import type { RawStep } from './plan';
 import { findAmounts, parseCnNumber, toHalfWidth } from '../nlp-amount';

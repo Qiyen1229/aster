@@ -365,6 +365,69 @@ describe('v4.1.23 Phase 2 測試', () => {
       vi.restoreAllMocks();
     });
 
+    it('parseTwMarketTime 支援興櫃 6 碼成交時間，並可正確取回 TPEx 興櫃報價', async () => {
+      expect(parseTwMarketTime('1151221', '163004')).toBe(Date.parse('2026-12-21T16:30:04+08:00'));
+
+      const p = providerById('twse-openapi')!;
+      const mockEsb = [
+        {
+          Date: '1151221',
+          Time: '163004',
+          SecuritiesCompanyCode: '1260',
+          CompanyName: '富味鄉',
+          PreviousAveragePrice: '29.7',
+          Highest: '30.75',
+          Lowest: '29.35',
+          Average: '29.85',
+          LatestPrice: '29.35',
+          TransactionVolume: '2006',
+        },
+        {
+          Date: '1151221',
+          Time: '150000',
+          SecuritiesCompanyCode: '9998',
+          CompanyName: '測試未成交',
+          PreviousAveragePrice: '10.5',
+          Highest: '0',
+          Lowest: '0',
+          Average: '10.8',
+          LatestPrice: '0',
+          TransactionVolume: '0',
+        },
+      ];
+
+      vi.stubGlobal('fetch', vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        text: async () => JSON.stringify(mockEsb),
+        json: async () => mockEsb,
+      })));
+
+      const quotes = await p.quote([
+        { market: 'EMERGING', symbol: '1260' },
+        { market: 'EMERGING', symbol: '9998' },
+      ]);
+      expect(quotes).toHaveLength(2);
+      expect(quotes[0]).toMatchObject({
+        market: 'EMERGING',
+        symbol: '1260',
+        name: '富味鄉',
+        priceDec: '29.35',
+        prevCloseDec: '29.7',
+        highDec: '30.75',
+        lowDec: '29.35',
+        volume: 2006,
+        source: 'tpex-esb-openapi',
+        marketTime: Date.parse('2026-12-21T16:30:04+08:00'),
+      });
+      // LatestPrice 為 0 時退回均價 Average
+      expect(quotes[1].priceDec).toBe('10.8');
+      expect(quotes[1].prevCloseDec).toBe('10.5');
+
+      vi.restoreAllMocks();
+    });
+
     it('parseTwMarketTime 未提供日期時，fallback 避開週末與國定假日', () => {
       // 模擬 2026-01-02（五）盤中，前一日為 2026-01-01（國定假日）
       const mockDate = new Date('2026-01-02T10:00:00+08:00');

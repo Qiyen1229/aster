@@ -153,8 +153,6 @@ AGENT_PLAN = f"""你是記帳 App 的操作助手。使用者用一句話描述�
    args：{{"symbol":"代號","shares":股數,"price":成交價或null,"account":"扣款帳戶名稱或null"}}
 12. sell_stock：賣出持有的標的（symbol 要在可選標的代號清單內；1 張＝1000 股；沒說價格就填 null；account 是賣出款項要入帳的帳戶）。
    args：{{"symbol":"代號","shares":股數,"price":成交價或null,"account":"入帳帳戶名稱或null"}}
-13. show_view：在對話裡直接顯示一張檢視卡（只讀，不會改任何資料）。使用者說「給我看…」「這樣…會變怎樣」時，放在所有寫入步驟之後。
-   args：{{"view":"fire（財務自由／退休模擬）|tax（稅務規劃）|cashflow（現金流預測）|spending（花費分析）","retire_age":想試算的退休年齡或null,"annual_saving":每年可存金額或null,"days":現金流天數(30到180)或null,"range":"this_month|last_month|this_year|null"}}
 14. edit_transaction：修改一筆已經記下的帳目（金額、分類、帳戶、備註、日期、專案、標籤、不計入預算／統計）。要指到「一筆」才能改金額、帳戶、日期；只改分類或備註可以符合多筆。tags 給了就整組取代（不存在的名稱會自動建立）；project 需要是「可選專案」裡的名稱。
    args：{{"match":{{"keywords":["備註或商家關鍵字，最多 4 個"],"category":"原分類名稱或null","account":"帳戶名稱或null","type":"expense|income|null","date_start":"YYYY-MM-DD或null","date_end":"YYYY-MM-DD或null","amount":原本的金額或null,"latest":是否是「剛剛／剛才／上一筆／最後一筆」那筆(true或false)}},"set":{{"amount":新金額或null,"category":"新分類名稱或null","account":"新帳戶名稱或null","note":"新備註或null","date":"YYYY-MM-DD或null","project":"專案名稱或null","tags":["標籤名稱"]或null,"exclude_budget":true或false或null,"exclude_stats":true或false或null}}}}
 15. delete_transaction：刪除已經記下的帳目（軟刪除，使用者可以還原）。match 的格式和 edit_transaction 相同，一定要有明確條件。
@@ -345,7 +343,7 @@ def v_search_plan(data: object, categories: list[str], accounts: list[str], tags
 
 
 AGENT_TOOLS = ("reclassify", "set_budget", "add_recurring", "prepayment_sim", "add_goal", "add_rule",
-               "add_transaction", "transfer", "settle_debt", "goal_deposit", "buy_stock", "sell_stock", "show_view", "edit_transaction", "delete_transaction",
+               "add_transaction", "transfer", "settle_debt", "goal_deposit", "buy_stock", "sell_stock", "edit_transaction", "delete_transaction",
                "add_installment", "add_project", "set_travel_mode", "manage_recurring", "manage_inbox", "add_category", "add_dividend",
                "add_wish", "decide_wish", "manage_durable", "add_watch", "delete_transfer", "manage_debt", "edit_goal", "add_account")
 AGENT_MAX_STEPS = 8
@@ -489,17 +487,6 @@ def v_agent_plan(data: object, categories: list[str], accounts: list[str], today
             price = money(a.get("price")) if a.get("price") not in (None, "") else None
             if sym and shares is not None and shares <= 1e8:
                 args = {"symbol": sym, "shares": shares, "price": price, "account": accpick(a.get("account"))}
-        elif tool == "show_view":
-            view = a.get("view")
-            if view in ("fire", "tax", "cashflow", "spending"):
-                def opt(v: object, lo: float, hi: float) -> float | None:
-                    try:
-                        n = _num(v)
-                    except (TypeError, ValueError):
-                        return None
-                    return n if lo <= n <= hi else None
-                args = {"view": view, "retire_age": opt(a.get("retire_age"), 30, 80), "annual_saving": opt(a.get("annual_saving"), 0, 1e9),
-                        "days": opt(a.get("days"), 30, 180), "range": a.get("range") if a.get("range") in ("this_month", "last_month", "this_year") else None}
         elif tool in ("edit_transaction", "delete_transaction"):
             m = a.get("match") if isinstance(a.get("match"), dict) else {}
             ds, de = day(m.get("date_start")), day(m.get("date_end"))

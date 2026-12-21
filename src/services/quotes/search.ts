@@ -2,7 +2,7 @@
  * 股票搜尋：
  * - 台股（上市／上櫃／興櫃／ETF）：FinMind TaiwanStockInfo（含產業）→ 證交所／櫃買 OpenAPI 名單；
  *   名單快取於 IndexedDB 7 天，離線時使用內建常用清單。
- * - 美股／港股：Yahoo 搜尋（經代理）。
+ * - 美股：Yahoo 搜尋（經代理）。
  */
 import { db } from '@/db/schema';
 import type { Market, Stock } from '@/db/types';
@@ -57,13 +57,15 @@ async function twList(): Promise<StockMeta[]> {
   } catch { /* 改用 OpenAPI */ }
   if (list.length < 500) {
     try {
-      const [twse, tpex] = await Promise.all([
+      const [twse, tpex, esb] = await Promise.all([
         getJson<any[]>('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL', { retries: 1 }),
         getJson<any[]>('https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes', { retries: 1 }).catch(() => []),
+        getJson<any[]>('https://www.tpex.org.tw/openapi/v1/tpex_esb_latest_statistics', { retries: 1 }).catch(() => []),
       ]);
       list = [
         ...twse.map((x) => ({ market: 'TWSE' as Market, symbol: x.Code, name: x.Name, currency: 'TWD', assetType: twAssetType(x.Code) })),
         ...tpex.map((x) => ({ market: 'TPEX' as Market, symbol: x.SecuritiesCompanyCode, name: x.CompanyName, currency: 'TWD', assetType: twAssetType(x.SecuritiesCompanyCode) })),
+        ...esb.map((x) => ({ market: 'EMERGING' as Market, symbol: x.SecuritiesCompanyCode, name: x.CompanyName, currency: 'TWD', assetType: twAssetType(x.SecuritiesCompanyCode) })),
       ];
     } catch { /* 全部失敗 */ }
   }
@@ -78,8 +80,7 @@ async function yahooSearch(q: string): Promise<StockMeta[]> {
     if (!['EQUITY', 'ETF'].includes(x.quoteType)) continue;
     const sym: string = x.symbol;
     if (sym.endsWith('.TW') || sym.endsWith('.TWO')) continue; // 台股走本地名單
-    if (sym.endsWith('.HK')) out.push({ market: 'HK', symbol: sym.replace('.HK', ''), name: x.shortname ?? x.longname ?? sym, currency: 'HKD', assetType: x.quoteType === 'ETF' ? 'etf' : 'stock', industry: x.industry });
-    else if (!sym.includes('.')) out.push({ market: 'US', symbol: sym, name: x.shortname ?? x.longname ?? sym, currency: 'USD', assetType: x.quoteType === 'ETF' ? 'etf' : 'stock', industry: x.industry ?? x.sector });
+    if (!sym.includes('.')) out.push({ market: 'US', symbol: sym, name: x.shortname ?? x.longname ?? sym, currency: 'USD', assetType: x.quoteType === 'ETF' ? 'etf' : 'stock', industry: x.industry ?? x.sector });
   }
   return out;
 }

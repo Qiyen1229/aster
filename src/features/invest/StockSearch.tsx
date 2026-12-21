@@ -1,5 +1,5 @@
 /**
- * 股票搜尋：輸入代號或名稱（台股上市／上櫃／興櫃／ETF、美股、港股），選取後建立標的。
+ * 股票搜尋：輸入代號或名稱（台股上市／上櫃／興櫃／ETF、美股），選取後建立標的。
  */
 import { useDeferredValue, useEffect, useState } from 'react';
 import type { Stock } from '@/db/types';
@@ -8,7 +8,7 @@ import { searchStocks, type StockMeta } from '@/services/quotes/search';
 import { Icon } from '@/ui/Icon';
 import { CustomSelect } from '@/ui/form';
 
-export const MARKET_LABEL: Record<string, string> = { TWSE: '上市', TPEX: '上櫃', EMERGING: '興櫃', US: '美股', HK: '港股' };
+export const MARKET_LABEL: Record<string, string> = { TWSE: '上市', TPEX: '上櫃', EMERGING: '興櫃', US: '美股' };
 
 const defaultAutoFocus = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? false : true;
 
@@ -61,7 +61,7 @@ export function StockSearch({ onPick, autoFocus = defaultAutoFocus }: { onPick: 
             <CustomSelect
               title="市場"
               value={m.market}
-              onChange={(val) => { const mk = val as StockMeta['market']; setM({ ...m, market: mk, currency: mk === 'US' ? 'USD' : mk === 'HK' ? 'HKD' : 'TWD' }); }}
+              onChange={(val) => { const mk = val as StockMeta['market']; setM({ ...m, market: mk, currency: mk === 'US' ? 'USD' : 'TWD' }); }}
               options={Object.entries(MARKET_LABEL).map(([k, v]) => ({ value: k, label: v }))}
             />
           </div>

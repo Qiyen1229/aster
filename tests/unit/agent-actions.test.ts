@@ -37,20 +37,18 @@ describe('操作助手：跨模組動作（記帳、轉帳、結清、買股、�
     { tool: 'buy_stock', args: { symbol: '0050', shares: 1000, price: null, account: '台新' } },
     { tool: 'settle_debt', args: { person: '小明', direction: 'i_owe_them', amount: 3500, account: '台新' } },
     { tool: 'goal_deposit', args: { goal: '日本旅遊', amount: 50000 } },
-    { tool: 'show_view', args: { view: 'cashflow', days: 90 } },
   ];
 
   it('預覽：依序在帳戶餘額的工作副本上模擬，不寫入任何資料', async () => {
     const before = JSON.stringify([await db.accounts.toArray(), await db.transactions.count()]);
     const steps = await previewPlan(plan);
-    expect(steps.map((s) => s.preview.blocked)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+    expect(steps.map((s) => s.preview.blocked)).toEqual([undefined, undefined, undefined, undefined, undefined]);
     // 台新：10,000 +200,000 −20,000 −買股(18 萬＋手續費) −3,500
     const buy = steps[2].preview.lines.join('\n');
     expect(buy).toContain('手續費');
     expect(steps[0].preview.lines.join('\n')).toContain('$10,000 → $210,000');
     expect(steps[1].preview.lines.join('\n')).toContain('繳卡費');
     expect(steps[4].preview.lines.join('\n')).toContain('只記錄進度');
-    expect(steps[5].preview.view).toEqual({ kind: 'cashflow', params: { days: 90 } });
     expect(summarizePlan(steps)).toMatchObject({ debtsSettled: 1, blocked: 0 });
     expect(JSON.stringify([await db.accounts.toArray(), await db.transactions.count()])).toBe(before);
   });
@@ -99,9 +97,8 @@ describe('操作助手：跨模組動作（記帳、轉帳、結清、買股、�
       { tool: 'settle_debt', args: { person: '路人', amount: null } },
       { tool: 'add_transaction', args: { type: 'income', account: '台新', category: '年終', amount: 100, date: '2999-01-01' } },
       { tool: 'transfer', args: { from_account: '台新', to_account: '台新', amount: 1 } },
-      { tool: 'show_view', args: { view: 'hack' } },
     ]);
-    expect(steps.map((s) => !!s.preview.blocked)).toEqual([true, true, true, true, true, true]);
+    expect(steps.map((s) => !!s.preview.blocked)).toEqual([true, true, true, true, true]);
     expect(steps[1].preview.blocked).toContain('投資頁');
     expect(steps.flatMap(opsOf)).toHaveLength(0);
     await expect(applyPlan(steps, 'x')).rejects.toThrow('沒有可以執行的步驟');

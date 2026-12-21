@@ -828,8 +828,8 @@ def test_agent_plan_v41_tools_validated_against_names(api: Api, monkeypatch) -> 
         {"tool": "add_goal", "args": {"name": "日本旅遊", "target_amount": 100000}},
         {"tool": "goal_deposit", "args": {"goal": "日本旅遊", "amount": 90000}},                                      # 存入同一份計畫剛建立的目標：保留
         {"tool": "goal_deposit", "args": {"goal": "不存在的目標", "amount": 1}},                                      # 丟掉
-        {"tool": "show_view", "args": {"view": "fire", "retire_age": 55, "annual_saving": 600000}},
-        {"tool": "show_view", "args": {"view": "hack"}},                                                              # 不支援的檢視：丟掉
+        {"tool": "show_view", "args": {"view": "fire", "retire_age": 55, "annual_saving": 600000}},                   # 已移除：丟掉
+        {"tool": "show_view", "args": {"view": "hack"}},                                                              # 不支援：丟掉
     ]}
     seen: list[dict] = []
     fake(monkeypatch, lambda n, p: (seen.append(p), ok(plan))[1])
@@ -837,10 +837,9 @@ def test_agent_plan_v41_tools_validated_against_names(api: Api, monkeypatch) -> 
     r = api.post("/api/ai/agent-plan", AGENT_BODY_V41)
     assert r.status_code == 200, r.text
     steps = r.json()["steps"]
-    assert [s["tool"] for s in steps] == ["add_transaction", "transfer", "buy_stock", "settle_debt", "add_goal", "goal_deposit", "show_view"]
+    assert [s["tool"] for s in steps] == ["add_transaction", "transfer", "buy_stock", "settle_debt", "add_goal", "goal_deposit"]
     assert steps[1]["args"]["amount"] == 50000 and steps[2]["args"]["price"] is None
     assert steps[3]["args"] == {"person": "小明", "direction": "i_owe_them", "amount": 3500, "account": "台新"}
-    assert steps[6]["args"]["retire_age"] == 55 and steps[6]["args"]["days"] is None
     sent = json.loads(seen[0]["messages"][1]["content"])
     assert set(sent) == {"今天", "需求", "可選分類", "可選帳戶", "可選對象", "可選標的代號"}  # 只送名稱與一句話；沒有目標清單就不送空清單
 

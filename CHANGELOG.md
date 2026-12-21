@@ -1,5 +1,10 @@
 # 變更紀錄
 
+## 0.1.345（2026-12-21）— 新增興櫃官方免費報價，移除港股市場與對話內嵌檢視卡
+- 興櫃報價：`twseOpenApi` 整合櫃買中心免金鑰官方 API（`tpex_esb_latest_statistics`），支援 6 碼成交時間解析、無成交時退回均價／前日均價，並納入台股名單 OpenAPI 搜尋備援。
+- 移除港股市場（`HK`）：清除 `Market` 型別、`market-hours`、`providers`、`search`、`registry`、`InvestTab`、`StockSearch`、`TradeSheet` 與對應文件與測試。
+- 移除對話內嵌檢視卡：刪除 `src/features/ai/views/`（`ViewBubble`、`CashflowView`、`SpendingView`），同步清除 `show_view`、`localView`、`VIEW_CHIPS`、`AiChat`、`aiChatStore`、後端 `ai_tasks.py`、專屬 CSS 與過期測試；同時清掉 `AiChat` 殘留的財務自由／稅務規劃範例晶片。
+
 ## 0.1.344（2026-12-21）— 移除 7 項非核心功能並清理冗餘程式碼
 - 刪除：心願清單（`wishlist`）、稅務彙總（`TaxPage`／`TaxPlanCards`／`taxplan`）、財務自由模擬（`FirePage`／`fire`）、資金流向桑基圖（`SankeyCard`／`sankey`／ECharts `SankeyChart`）、可列印 PDF 報表（`PrintReport`）、他牌 CSV 搬家特化辨識（`isMoze`）與財政部 AppID 載具查詢路徑（`einvoice_service`／`carrier.ts`）。
 - 保留完整閉環：未來現金流預測（`/reports/cashflow`）、通用 CSV 匯入與格式記憶、股利管理、載具 CSV 匯入與雲端專屬獎對獎。
