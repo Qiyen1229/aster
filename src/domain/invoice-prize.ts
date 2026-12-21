@@ -5,9 +5,12 @@
  *   頭獎 20 萬：8 碼全中任一組頭獎號碼；
  *   二獎 4 萬～六獎 200：與頭獎號碼的末 7～3 碼相同（取最高的一個）；
  *   增開六獎 200：末 3 碼與增開六獎號碼相同（財政部有時才公布）。
- * 雲端發票專屬獎由財政部另外通知載具使用者，這裡不含。
+ * 雲端發票專屬獎（100 萬 / 2,000 / 800 / 500）需比對 2 碼字軌 + 8 碼數字全 10 碼，
+ * 且僅限未印出紙本之載具發票；獎號由自架伺服器背景建立輕量索引供比對。
  */
-export type PrizeLevel = 'special' | 'grand' | 'first' | 'second' | 'third' | 'fourth' | 'fifth' | 'sixth' | 'extraSixth';
+export type PrizeLevel =
+  | 'special' | 'grand' | 'first' | 'second' | 'third' | 'fourth' | 'fifth' | 'sixth' | 'extraSixth'
+  | 'cloudMillion' | 'cloud2000' | 'cloud800' | 'cloud500';
 
 export const PRIZE_INFO: Record<PrizeLevel, { name: string; amount: number }> = {
   special: { name: '特別獎', amount: 10_000_000 },
@@ -19,7 +22,38 @@ export const PRIZE_INFO: Record<PrizeLevel, { name: string; amount: number }> = 
   fifth: { name: '五獎', amount: 1_000 },
   sixth: { name: '六獎', amount: 200 },
   extraSixth: { name: '增開六獎', amount: 200 },
+  cloudMillion: { name: '雲端專屬獎 100 萬', amount: 1_000_000 },
+  cloud2000: { name: '雲端專屬獎 2,000 元', amount: 2_000 },
+  cloud800: { name: '雲端專屬獎 800 元', amount: 800 },
+  cloud500: { name: '雲端專屬獎 500 元', amount: 500 },
 };
+
+export interface PrizeTaxBreakdown {
+  gross: number;
+  /** 三獎（10,000）含以上，含雲端專屬獎百萬元，扣繳 20% 所得稅 */
+  incomeTax: number;
+  /** 五獎（1,000）及雲端專屬獎 500 元含以上，未設定財政部自動匯款需繳 0.4% 印花稅 */
+  stampDuty: number;
+  net: number;
+  /** 零稅差（所得稅 0 且印花稅 0）才允許自動入帳 */
+  canAutoClaim: boolean;
+}
+
+/** 計算中獎金額的法定稅額與實領金額 */
+export function calculatePrizeTax(amount: number, autoDeposit: boolean): PrizeTaxBreakdown {
+  const gross = Math.max(0, Math.round(amount));
+  const incomeTax = gross >= 10_000 ? Math.round(gross * 0.2) : 0;
+  const stampDuty = !autoDeposit && gross >= 500 ? Math.floor(gross * 0.004) : 0;
+  const net = gross - incomeTax - stampDuty;
+  return { gross, incomeTax, stampDuty, net, canAutoClaim: incomeTax === 0 && stampDuty === 0 };
+}
+
+/** 同一張發票同時對中一般獎與雲端專屬獎時，僅能領取金額最高的一個獎項 */
+export function pickHigherPrize(a: PrizeHit | null, b: PrizeHit | null): PrizeHit | null {
+  if (!a) return b;
+  if (!b) return a;
+  return b.amount > a.amount ? b : a;
+}
 
 /** 末 N 碼相同對應的獎項（頭獎號碼的 8 碼全中是頭獎） */
 const BY_SUFFIX: Record<number, PrizeLevel> = { 7: 'second', 6: 'third', 5: 'fourth', 4: 'fifth', 3: 'sixth' };

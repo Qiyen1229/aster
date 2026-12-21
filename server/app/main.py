@@ -166,6 +166,7 @@ async def lifespan(_: FastAPI):
     if get_settings().env != "test":
         from app.service.ai_providers import check_custom_model_available
         from app.service.backup_service import backup_loop
+        from app.service.cloud_prize import cloud_prize_loop
         from app.service.email_inbox import email_inbox_loop
         from app.service.push_service import push_loop
 
@@ -173,6 +174,7 @@ async def lifespan(_: FastAPI):
             asyncio.create_task(push_loop()),
             asyncio.create_task(backup_loop()),
             asyncio.create_task(email_inbox_loop()),
+            asyncio.create_task(cloud_prize_loop()),
             asyncio.create_task(asyncio.to_thread(check_custom_model_available)),
         ]
     yield
@@ -190,7 +192,7 @@ def _hook_payload(request: Request, body: dict) -> dict:
 def create_app() -> FastAPI:
     s = get_settings()
     app = FastAPI(
-        title="Aster API", version="0.1.341", lifespan=lifespan,
+        title="Aster API", version="0.1.342", lifespan=lifespan,
         docs_url="/api/docs" if s.env != "production" else None, redoc_url=None, openapi_url="/api/openapi.json" if s.env != "production" else None,
     )
 

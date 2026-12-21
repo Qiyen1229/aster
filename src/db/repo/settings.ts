@@ -189,6 +189,12 @@ export interface EinvoiceSettings {
   defaultAccountId: string;
   /** 開啟 App 時自動抓取新發票並記帳（伺服器需設定財政部 AppID） */
   autoSync: boolean;
+  /** 領獎期間內，零稅差的小獎自動記入中獎收入（預設開啟） */
+  autoClaimPrize?: boolean;
+  /** 中獎獎金入帳帳戶（留空則跟隨預設帳戶） */
+  prizeAccountId?: string;
+  /** 是否已在財政部設定獎金自動匯款（勾選後免繳 0.4% 印花稅，500～4,000 元也能自動入帳） */
+  prizeAutoDeposit?: boolean;
 }
 
 export interface FireSettings {
@@ -251,7 +257,7 @@ export const DEFAULT_SETTINGS: Settings = {
   importProfiles: [],
   fire: { birthYear: 1995, retireAge: 55, endAge: 90, returnPct: 6, volPct: 15, inflationPct: 2, swrPct: 4, annualExpense: 0, annualSaving: 0, startAssets: 0 },
   tax: { netIncome: 0 },
-  einvoice: { cardNo: '', verifyCode: '', defaultAccountId: '', autoSync: true },
+  einvoice: { cardNo: '', verifyCode: '', defaultAccountId: '', autoSync: true, autoClaimPrize: true, prizeAccountId: '', prizeAutoDeposit: false },
   inbox: { autoBook: false, aiAutoParse: false, defaultAccountId: '', cardMap: {}, forecast: true, whitelist: [], blacklist: [] },
   ai: { enabled: false, allowData: false, auto: false },
   insights: { anomaly: true, budgetWarn: true, dismissed: [], aiPrice: true },

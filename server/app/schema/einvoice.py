@@ -43,3 +43,23 @@ class CarrierInvoice(BaseModel):
 
 class CarrierResult(BaseModel):
     invoices: list[CarrierInvoice]
+
+
+class CloudPrizeCheckRequest(BaseModel):
+    period: str = Field(pattern=r"^\d{4}-(0[13579]|11)$")
+    numbers: list[str] = Field(default_factory=list, max_length=500)
+
+
+class CloudPrizeHit(BaseModel):
+    level: str
+    name: str
+    amount: int
+
+
+class CloudPrizeCheckResult(BaseModel):
+    period: str
+    ready: bool
+    building: bool
+    counts: dict[str, int] = {}
+    hits: dict[str, CloudPrizeHit] = {}
+    message: str = ""

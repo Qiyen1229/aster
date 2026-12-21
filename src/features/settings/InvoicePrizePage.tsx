@@ -5,11 +5,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useAccounts } from '@/app/hooks';
 import { db } from '@/db/schema';
 import type { PrizeDraw } from '@/domain/invoice-prize';
-import { PRIZE_INFO } from '@/domain/invoice-prize';
+import { PRIZE_INFO, calculatePrizeTax } from '@/domain/invoice-prize';
 import { checkNumber, checkPeriod, claimPrize, loadDraws, setExtraSixth, type PeriodResult, type PrizeEntry } from '@/services/invoicePrize';
+import { useSettings } from '@/stores/settings';
 import { useUI } from '@/stores/ui';
+import { AccountField, SwitchField } from '@/ui/form';
+import { Disclosure } from '@/ui/Collapse';
 import { Amount, EmptyState, SkeletonRows } from '@/ui/controls';
 import { Fireworks } from '@/ui/Fireworks';
 import { Icon } from '@/ui/Icon';
@@ -19,6 +23,12 @@ const CLAIM_STATE = { before: '尚未開始領獎', open: '領獎中', over: '�
 export default function InvoicePrizePage() {
   const navigate = useNavigate();
   const snack = (text: string, duration?: number) => useUI.getState().showSnack({ text, duration });
+  const ei = useSettings((s) => s.einvoice);
+  const setSetting = useSettings((s) => s.set);
+  const { list: accounts } = useAccounts();
+  const autoDeposit = Boolean(ei.prizeAutoDeposit);
+  const autoClaim = ei.autoClaimPrize !== false;
+  const updateEinvoice = (patch: Partial<typeof ei>) => setSetting('einvoice', { ...ei, ...patch });
   const [draws, setDraws] = useState<PrizeDraw[] | null>(null);
   const [err, setErr] = useState('');
   const [period, setPeriod] = useState('');
@@ -54,7 +64,11 @@ export default function InvoicePrizePage() {
 
   const claim = async (e: PrizeEntry) => {
     setBusy(true);
-    try { await claimPrize(e); snack(`已記入中獎收入 $${e.hit!.amount.toLocaleString()}`); }
+    try {
+      const tax = calculatePrizeTax(e.hit!.amount, autoDeposit);
+      await claimPrize(e, { autoDeposit });
+      snack(`已記入中獎收入 $${tax.net.toLocaleString()}`);
+    }
     catch (er) { snack((er as Error).message, 6000); }
     finally { setBusy(false); }
   };
@@ -97,24 +111,76 @@ export default function InvoicePrizePage() {
                     {!result.checked && <div className="muted">匯入載具消費明細或記帳時填入發票號碼即可自動對獎</div>}
                   </>
                 )}
-                {result && <div className="muted prize-sub">開獎 {result.schedule.drawDate}・領獎 {result.schedule.claimFrom} ～ {result.schedule.claimTo}（{CLAIM_STATE[result.claimState]}）</div>}
+                {result && (
+                  <>
+                    <div className="muted prize-sub">開獎 {result.schedule.drawDate}・領獎 {result.schedule.claimFrom} ～ {result.schedule.claimTo}（{CLAIM_STATE[result.claimState]}）</div>
+                    {result.cloudState !== 'none' && (
+                      <div className="muted" style={{ fontSize: '0.78rem', marginTop: 4 }}>
+                        {result.cloudState === 'ready'
+                          ? '已納入雲端發票專屬獎（100 萬／2,000／800／500）'
+                          : result.cloudState === 'building'
+                            ? '雲端發票專屬獎獎號建立中，完成後會自動納入對獎'
+                            : (result.cloudMessage || '目前僅對獎一般獎號')}
+                      </div>
+                    )}
+                  </>
+                )}
               </section>
+
+              <Disclosure summary="領獎與自動入帳設定" className="set-details" style={{ marginTop: 10 }}>
+                <div className="list" style={{ marginTop: 8 }}>
+                  <SwitchField
+                    label="自動記入零稅差小獎"
+                    sub="領獎期間內自動將無稅額差異的小獎記成「中獎」收入並事後通知"
+                    checked={autoClaim}
+                    onChange={(v) => updateEinvoice({ autoClaimPrize: v })}
+                  />
+                  <SwitchField
+                    label="已設定財政部獎金自動匯款"
+                    sub="開啟後免繳 0.4% 印花稅，500～4,000 元小獎（含雲端專屬獎）也可自動入帳"
+                    checked={autoDeposit}
+                    onChange={(v) => updateEinvoice({ prizeAutoDeposit: v })}
+                  />
+                  <AccountField
+                    label="獎金入帳帳戶"
+                    value={ei.prizeAccountId ?? ''}
+                    onChange={(v) => updateEinvoice({ prizeAccountId: v })}
+                    accounts={accounts}
+                    allowEmpty
+                    emptyLabel="跟隨電子發票預設帳戶"
+                    filter={(a) => a.type !== 'loan' && a.type !== 'brokerage'}
+                  />
+                </div>
+              </Disclosure>
 
               {result && result.winners.length > 0 && (
                 <>
                   <div className="section-title">中獎的發票</div>
                   <div className="list">
-                    {result.winners.map((w) => (
-                      <div key={w.number} className="row">
-                        <div className="row-main">
-                          <div className="row-title">{w.hit!.name}　<span className="num">${w.hit!.amount.toLocaleString()}</span></div>
-                          <div className="row-sub">{w.number}・{w.date}{w.merchant ? `・${w.merchant}` : ''}</div>
+                    {result.winners.map((w) => {
+                      const tax = calculatePrizeTax(w.hit!.amount, autoDeposit);
+                      const hasTax = tax.incomeTax > 0 || tax.stampDuty > 0;
+                      const taxDesc = [
+                        tax.incomeTax > 0 ? `所得稅 -$${tax.incomeTax.toLocaleString()}` : '',
+                        tax.stampDuty > 0 ? `印花稅 -$${tax.stampDuty.toLocaleString()}` : '',
+                      ].filter(Boolean).join('、');
+                      return (
+                        <div key={w.number} className="row">
+                          <div className="row-main">
+                            <div className="row-title">{w.hit!.name}　<span className="num">${w.hit!.amount.toLocaleString()}</span></div>
+                            <div className="row-sub" style={{ whiteSpace: 'normal' }}>
+                              {w.number}・{w.date}{w.merchant ? `・${w.merchant}` : ''}
+                              {hasTax && ` · 預估實領 $${tax.net.toLocaleString()}（${taxDesc}）`}
+                            </div>
+                          </div>
+                          {w.claimed ? <span className="muted">已記入</span> : (
+                            <button className="btn small" disabled={busy} onClick={() => void claim(w)}>
+                              {hasTax ? `記入實領 $${tax.net.toLocaleString()}` : '記入中獎收入'}
+                            </button>
+                          )}
                         </div>
-                        {w.claimed ? <span className="muted">已記入</span> : (
-                          <button className="btn small" disabled={busy} onClick={() => void claim(w)}>記入中獎收入</button>
-                        )}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </>
               )}
