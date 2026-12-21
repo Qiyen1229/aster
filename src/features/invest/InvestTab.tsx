@@ -45,6 +45,8 @@ export const fmtXirr = (x: number | null): string => {
 export function StaleBadge({ h }: { h: Pick<Holding, 'price' | 'stale'> }) {
   if (!h.price) return <span className="chip" style={{ ['--c' as string]: 'var(--warning)' }}>無報價</span>;
   if (h.price.isManual) return <span className="chip" style={{ ['--c' as string]: 'var(--warning)' }}>手動</span>;
+  if (h.price.source === 'tpex-esb-avg') return <span className="chip" style={{ ['--c' as string]: 'var(--warning)' }}>均價參考</span>;
+  if (h.price.source === 'tpex-esb-prev') return <span className="chip" style={{ ['--c' as string]: 'var(--warning)' }}>前日均價</span>;
   if (h.stale) return <span className="chip" style={{ ['--c' as string]: 'var(--text-3)' }}>非最新</span>;
   return null;
 }

@@ -114,7 +114,7 @@ export default function StockDetailPage() {
         </div>
         <div className="muted" style={{ fontSize: '0.78rem', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <span className="chip" style={{ ['--c' as string]: !unsupported && st === 'open' ? 'var(--success)' : 'var(--text-3)' }}>{unsupported ? '已停止支援' : MARKET_STATE_LABEL[st]}</span>
-          {price ? `${price.isManual ? '手動輸入' : price.source} · ${new Date(price.marketTime).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}` : '尚無報價'}
+          {price ? `${price.isManual ? '手動輸入' : price.source === 'tpex-esb-avg' ? '櫃買興櫃（無成交，均價參考）' : price.source === 'tpex-esb-prev' ? '櫃買興櫃（無成交，前日均價參考）' : price.source === 'tpex-esb-openapi' ? '櫃買興櫃（最新成交統計）' : price.source} · 行情時間 ${new Date(price.marketTime).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}` : '尚無報價'}
           {price?.highDec && <span className="num">高 {price.highDec} / 低 {price.lowDec}</span>}
           <button className="pill" onClick={() => { setMp(price?.priceDec ?? ''); setManual(true); }} style={{ minHeight: 32, padding: '0 10px', fontSize: '0.78rem' }}>手動輸入現價</button>
         </div>

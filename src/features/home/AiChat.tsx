@@ -50,10 +50,48 @@ export function chatHistory(msgs: Msg[]): ChatTurn[] {
 export interface ChatCtx { history?: ChatTurn[]; lastQuery?: NlQuery; lastBooked?: ResolvedDraft[] }
 
 /** 本機規則 → 本機查帳與追問 → 問 AI（看你的收支，扣 1 點）→ 閒聊（一般問題，不扣額度）→ 說明怎麼開啟 */
+const BALANCE_ASK_RE = /有多少錢|剩多少|餘額|還有多少|存款有多少|帳戶多少/;
+
+/** 極輕量的本機離線帳戶餘額查詢（免連網、不扣 Cilo 額度） */
+async function tryLocalAccountBalance(raw: string): Promise<Reply | null> {
+  if (!BALANCE_ASK_RE.test(raw) || /分析|檢討|建議|比較|花多少|消費|支出|收入/.test(raw)) return null;
+  const accs = (await db.accounts.toArray().catch(() => [])).filter((a) => !a.deletedAt && !a.archived);
+  if (!accs.length) return null;
+  const norm = raw.toLowerCase().replace(/\s+/g, '');
+  const matched = accs
+    .filter((a) => a.name.trim() && norm.includes(a.name.trim().toLowerCase().replace(/\s+/g, '')))
+    .sort((a, b) => b.name.length - a.name.length);
+  const { formatMoney } = await import('@/domain/money');
+  if (matched.length === 1) {
+    const a = matched[0];
+    const label = a.isLiability ? (a.balanceMinor < 0 ? `目前應繳 ${formatMoney(-a.balanceMinor, a.currency)}` : `溢繳 ${formatMoney(a.balanceMinor, a.currency)}`) : `餘額 ${formatMoney(a.balanceMinor, a.currency)}`;
+    return {
+      role: 'ai', kind: 'text',
+      text: `${a.name}${label}`,
+      sub: '本機即時查詢，離線可用且不扣額度',
+      link: { label: '查看帳戶明細', to: `/accounts/${a.id}` },
+    };
+  }
+  if (/所有帳戶|全部帳戶|總餘額|帳戶餘額/.test(raw)) {
+    const lines = accs.slice(0, 8).map((a) => `${a.name}：${formatMoney(a.balanceMinor, a.currency)}`);
+    return {
+      role: 'ai', kind: 'text',
+      text: lines.join('\n') + (accs.length > 8 ? `\n…等共 ${accs.length} 個帳戶` : ''),
+      sub: '本機即時查詢，離線可用且不扣額度',
+      link: { label: '前往帳戶頁', to: '/accounts' },
+    };
+  }
+  return null;
+}
+
 export async function respond(text: string, screen?: string, onPartial?: (text: string) => void, ctx: ChatCtx = {}): Promise<Reply> {
   const t = text.trim();
   const asking = isQuestion(t) || looksLikeAiQuestion(t);
   const history = ctx.history ?? [];
+
+  // 查詢特定帳戶或所有帳戶餘額：本機離線即時回答，不依賴 AI 與額度
+  const bal = await tryLocalAccountBalance(t);
+  if (bal) return bal;
 
   // 修改／刪除「剛剛那筆」或記錄應收／應付（例如「欠爸爸500蝦皮」）：本機就看得懂，不用 AI——直接進操作助手預覽
   const quick = localEditPlan(t) ?? localDebtPlan(t, todayKey());

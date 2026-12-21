@@ -424,6 +424,7 @@ describe('v4.1.23 Phase 2 測試', () => {
       // LatestPrice 為 0 時退回均價 Average
       expect(quotes[1].priceDec).toBe('10.8');
       expect(quotes[1].prevCloseDec).toBe('10.5');
+      expect(quotes[1].source).toBe('tpex-esb-avg');
 
       vi.restoreAllMocks();
     });

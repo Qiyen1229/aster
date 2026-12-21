@@ -243,14 +243,21 @@ export async function claimPrize(entry: PrizeEntry, opts: ClaimPrizeOptions = {}
     noteParts.push(`（實領 $${tax.net.toLocaleString()}，扣除${details}）`);
   }
 
+  const txId = `prize-${entry.number}`;
   return db.transaction('rw', [db.transactions, db.accounts, db.attachments, db.settings, db.exchange_rates], async () => {
+    const byId = await db.transactions.get(txId);
+    if (byId && !byId.deletedAt) {
+      entry.claimed = true;
+      throw new Error('這張發票已經記過中獎收入');
+    }
     const existing = await db.transactions.where('invoiceNo').equals(entry.number).toArray();
     if (existing.some((t) => !t.deletedAt && t.type === 'income')) {
       entry.claimed = true;
       throw new Error('這張發票已經記過中獎收入');
     }
+    // 使用確定性主鍵 prize-<發票號碼>，兩台裝置同時領獎時同步會自然收斂為同一筆，避免重複入帳
     const tx = await addTransaction({
-      type: 'income', accountId: acc.id, categoryId, amountMinor: tax.net * 100, currency: 'TWD',
+      id: txId, type: 'income', accountId: acc.id, categoryId, amountMinor: tax.net * 100, currency: 'TWD',
       date: todayKey(), ts: Date.now(), invoiceNo: entry.number,
       note: noteParts.join(''),
     });

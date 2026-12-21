@@ -206,13 +206,17 @@ const twseOpenApi: QuoteProvider = {
         const list = await getJson<any[]>('https://www.tpex.org.tw/openapi/v1/tpex_esb_latest_statistics');
         for (const x of list) {
           if (!want.has(x.SecuritiesCompanyCode)) continue;
-          const price = posNum(x.LatestPrice) ?? posNum(x.Average) ?? posNum(x.PreviousAveragePrice);
+          const latest = posNum(x.LatestPrice);
+          const avg = posNum(x.Average);
+          const prevAvg = posNum(x.PreviousAveragePrice);
+          const price = latest ?? avg ?? prevAvg;
           if (!price) continue;
-          const prev = posNum(x.PreviousAveragePrice) ?? price;
+          const prev = prevAvg ?? price;
+          const source = latest ? 'tpex-esb-openapi' : avg ? 'tpex-esb-avg' : 'tpex-esb-prev';
           out.push({
             market: 'EMERGING', symbol: x.SecuritiesCompanyCode, name: x.CompanyName, priceDec: price,
             prevCloseDec: prev, highDec: posNum(x.Highest) ?? undefined, lowDec: posNum(x.Lowest) ?? undefined,
-            volume: Number(x.TransactionVolume) || undefined, marketTime: parseTwMarketTime(x.Date, x.Time), source: 'tpex-esb-openapi',
+            volume: Number(x.TransactionVolume) || undefined, marketTime: parseTwMarketTime(x.Date, x.Time), source,
           });
         }
       } catch (e) { firstErr ??= e; }

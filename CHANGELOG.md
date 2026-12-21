@@ -1,5 +1,11 @@
 # 變更紀錄
 
+## 0.1.353（2026-12-21）— 恢復離線查帳戶餘額、發票領獎確定性主鍵、興櫃近似價標示與文件微調
+- **離線帳戶餘額查詢**：`AiChat.tsx` 新增輕量 `tryLocalAccountBalance()`，直接自本機 `db.accounts` 回答特定帳戶或所有帳戶餘額（離線可用、免扣 Cilo 額度），同步更新 `tests/unit/aichat-routing.test.ts`。
+- **防跨裝置重複領獎**：`invoicePrize.ts` `claimPrize()` 改採確定性主鍵 `id: prize-<發票號碼>`（並保留既有隨機 ID 收入查重），讓兩台裝置同時自動／手動領獎時同步收斂為單筆。
+- **興櫃報價透明度**：`providers.ts` 區分 `tpex-esb-openapi`（最新成交統計）、`tpex-esb-avg`（無成交均價參考）與 `tpex-esb-prev`（前日均價參考）；`InvestTab` 與 `StockDetailPage` 明確標示近似參考徽章、來源語意與「行情時間」。
+- **文件修正**：修正 `docs/SYNC.md` 將實際保留中的 `durables`（耐用品）移回同步範圍（僅 `watchlist`/`wishes` 列遷移相容）；`README.md` 補上 3 步初次上手指引（建立帳本 → 登入同步 → 開啟自動記帳）。
+
 ## 0.1.352（2026-12-21）— 第二批深度缺陷修復（11 項 P1 與 16 項核心 P2）
 - **後端與安全硬化（BS-5／BS-6／BS-8／BS-9／BS-11–15）**：Refresh token 寬限視窗限單次並保留 `replaced_by` 以防繞過重用偵測；`RateLimiter` 改條件式原子 `UPDATE` 消除 SQLite 競態；本地 ASR 納入停用總開關、全站 RPM 與用量紀錄；`webpush` 失敗紀錄改依使用者隔離避免跨帳號洩漏；`ai_tasks` 防護 `NaN`/`inf`/`OverflowError`；`outgoing.py` 安全截斷 Telegram HTML 並補 Discord 空標題／欄名預設；`schema/notify.py` 與 `schema/ai.py` 補欄位長度與有限浮點驗證；`cloud_prize.py` 限制 PDF 串流解壓與下載大小；`email_inbox.py` 先移除 `<style>/<script>` 並以 `RFC822.SIZE` 跳過超大信件。
 - **前端資料、同步與數學（FC-2／FC-3／FC-5／FC-7／FC-11／FC-17）**：`purge_deleted` 清空懸空 `auto_decisions.txId`／`feedback_signals.txId`／`debts.transactionId`；刪除帳戶／分類檢查 `merchant_aliases`；`backup.ts` `validateRelations` 跳過軟刪除列；`sync.ts` 衝突合併結果異於遠端時重新排入 outbox 避免遺失合併；`computeBudgets` 週期預估支援專案篩選、展開至期末與匯率換算；FinMind 股票名單去重改留最新 `date`；TWSE／TPEx／興櫃 OpenAPI 查詢彼此隔離錯誤並防字面 `"undefined"`；`dailyVariableSpend` 扣除退款抵銷。
