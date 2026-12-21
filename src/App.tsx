@@ -73,7 +73,6 @@ const SearchPage = lazy(() => import('./features/search/SearchPage'));
 const Onboarding = lazy(() => import('./features/onboarding/Onboarding'));
 const ProjectDetailPage = lazy(() => import('./features/plan/projects').then((m) => ({ default: m.ProjectDetailPage })));
 const YearReview = lazy(() => import('./features/reports/YearReview'));
-const PrintReport = lazy(() => import('./features/reports/PrintReport'));
 const StockDetailPage = lazy(() => import('./features/invest/StockDetailPage'));
 const WatchlistPage = lazy(() => import('./features/invest/WatchlistPage'));
 const DividendsPage = lazy(() => import('./features/invest/DividendsPage'));
@@ -91,8 +90,6 @@ const InvoicePrizePage = lazy(() => import('./features/settings/InvoicePrizePage
 const AiSentPage = lazy(() => import('./features/settings/AiSentPage'));
 const AiPage = lazy(() => import('./features/settings/AiPage'));
 const AiAssistant = lazy(() => import('./features/ai/AiAssistant'));
-const FirePage = lazy(() => import('./features/reports/FirePage'));
-const TaxPage = lazy(() => import('./features/reports/TaxPage'));
 const CashflowPage = lazy(() => import('./features/reports/CashflowPage'));
 const WidgetsPage = lazy(() => import('./features/settings/WidgetsPage'));
 const SummaryPage = lazy(() => import('./features/reports/SummaryPage'));
@@ -384,9 +381,6 @@ export default function App() {
             <Route path="/onboarding" element={<Onboarding />} />
             <Route path="/plan/projects/:id" element={<ProjectDetailPage />} />
             <Route path="/reports/review/:year" element={<YearReview />} />
-            <Route path="/reports/print" element={<PrintReport />} />
-            <Route path="/reports/fire" element={<FirePage />} />
-            <Route path="/reports/tax" element={<TaxPage />} />
             <Route path="/reports/cashflow" element={<CashflowPage />} />
             <Route path="/reports/summary" element={<SummaryPage />} />
             <Route path="/invest/stock/:id" element={<StockDetailPage />} />

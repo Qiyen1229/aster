@@ -127,7 +127,8 @@ describe('載具發票倉儲、對帳與合併對獎', () => {
 
     const prizeTx = await claimPrize(res.winners[0]);
     expect(prizeTx.type).toBe('income');
-    expect(prizeTx.amountMinor).toBe(1000000);
+    // 三獎 10,000 元（未設自動匯款）：扣 20% 所得稅（2,000）與 0.4% 印花稅（40）＝實領 7,960 元
+    expect(prizeTx.amountMinor).toBe(796000);
     expect(prizeTx.invoiceNo).toBe('EF11223344');
   });
 

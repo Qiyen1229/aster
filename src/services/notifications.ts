@@ -192,13 +192,6 @@ export async function runReminderChecks(now = new Date()) {
     }
   }
 
-  // 心願清單：冷靜期結束（或明天結束）提醒
-  for (const w of await db.wishes.where('decideAt').belowOrEqual(addDays(today, 1)).toArray()) {
-    if (w.status !== 'waiting') continue;
-    await notify(`🧊 你還想買「${w.name}」嗎？`, `冷靜期${w.decideAt <= today ? '已結束' : '明天結束'}，${formatMoney(w.priceMinor, w.currency)}。決定買或放棄吧！`,
-      '/plan?tab=wish', 'subscription', `wish:${w.id}:${w.decideAt}`);
-  }
-
   // 週報／月報：新的一週（月）開始那天 9 點後，摘要上一週（月）；有開背景推播時系統通知已由伺服器送出
   for (const unit of ['week', 'month'] as const) {
     if (!(unit === 'week' ? cfg.weekly : cfg.monthly)) continue;

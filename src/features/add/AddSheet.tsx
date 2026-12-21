@@ -36,7 +36,7 @@ import { AccountPicker, CurrencyPicker, DatePickerSheet, DurablePicker, ProjectP
 import { computeSplit, SplitSheet, type SplitState } from './SplitSheet';
 import { lifeLabel } from '@/domain/durable';
 import { LifeSpanSheet } from '../plan/LifeSpanSheet';
-import { addDebts, addLoan, decideWish, findOrCreatePerson, removeLoan, settleDebt, unsettleDebt } from '@/db/repo/plan';
+import { addDebts, addLoan, findOrCreatePerson, removeLoan, settleDebt, unsettleDebt } from '@/db/repo/plan';
 import { addDurable, durableOfTx, syncTxDurable } from '@/db/repo/durables';
 import { countRuleHit, learnImplicitMapping, recentNoteSuggestions, suggestAccount, suggestCategory, type CategorySuggestion } from '@/services/autocat';
 import { recordFeedback } from '@/services/decisionLog';
@@ -607,10 +607,8 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
             });
             durableId = d.id;
           }
-          const wishId = mode === 'expense' ? prefill?.wishId : undefined;
-          if (wishId) await decideWish(wishId, 'bought', tx.id);
           notify = () => snackUndo(mode === 'adjust' ? '已調整餘額' : `已記下 ${formatMoney(tx.amountMinor, tx.currency)}${sp ? `（我的份額 ${formatMoney(sp.myShare, tx.currency)}）` : ''}${durableId ? '，已加入耐用品追蹤' : ''}`,
-            () => undoCreatedTransaction(tx.id, { durableId, wishId }));
+            () => undoCreatedTransaction(tx.id, { durableId }));
         }
         if (!editing && autoCat?.ruleId && autoCat.categoryId === catId) await countRuleHit(autoCat.ruleId);
       }

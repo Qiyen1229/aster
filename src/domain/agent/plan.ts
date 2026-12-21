@@ -80,10 +80,10 @@ export const MAX_DELETE = 20;
 export type ToolName = 'reclassify' | 'set_budget' | 'add_recurring' | 'prepayment_sim' | 'add_goal' | 'add_rule'
   | 'add_transaction' | 'transfer' | 'add_debt' | 'settle_debt' | 'goal_deposit' | 'buy_stock' | 'sell_stock' | 'show_view' | 'edit_transaction' | 'delete_transaction'
   | 'add_installment' | 'add_project' | 'set_travel_mode' | 'manage_recurring' | 'manage_inbox' | 'add_category' | 'add_dividend'
-  | 'add_wish' | 'decide_wish' | 'manage_durable' | 'add_watch' | 'delete_transfer' | 'manage_debt' | 'edit_goal' | 'add_account';
+  | 'manage_durable' | 'add_watch' | 'delete_transfer' | 'manage_debt' | 'edit_goal' | 'add_account';
 /** 對話裡可以嵌入的檢視卡 */
-export type ViewKind = 'fire' | 'tax' | 'cashflow' | 'spending';
-export const VIEW_KINDS: ViewKind[] = ['fire', 'tax', 'cashflow', 'spending'];
+export type ViewKind = 'cashflow' | 'spending';
+export const VIEW_KINDS: ViewKind[] = ['cashflow', 'spending'];
 export interface ViewSpec { kind: ViewKind; params: { retire_age?: number; annual_saving?: number; range?: 'this_month' | 'last_month' | 'this_year'; days?: number } }
 export interface RawStep { tool: string; args: Record<string, unknown> }
 
@@ -110,8 +110,6 @@ export type Op =
   | { kind: 'recurring_manage'; ruleId: string; action: 'confirm' | 'skip' | 'pause' | 'resume' | 'delete' | 'edit'; date?: string; amountMinor?: number; day?: number; mode?: 'auto' | 'confirm' }
   | { kind: 'inbox'; action: 'book' | 'skip'; entries: InboxEntryItem[]; travelProjectId?: string }
   | { kind: 'dividend'; input: Omit<Dividend, 'id' | 'createdAt' | 'updatedAt' | 'transactionId' | 'stockTradeId'> & { syncToLedger: boolean } }
-  | { kind: 'wish'; draftId: string; input: { name: string; priceMinor: number; currency: string; coolDays: number; categoryId?: string; note?: string; url?: string } }
-  | { kind: 'wish_decide'; wishId: string; decision: 'bought' | 'abandoned' | 'extend' }
   | { kind: 'durable_add'; draftId: string; input: { name: string; costMinor: number; currency: string; purchaseDate: string; lifeYears?: number } }
   | { kind: 'durable_use'; durableId: string }
   | { kind: 'durable_sell'; durableId: string; endDate: string; saleMinor: number; income?: { accountId: string; categoryId: string } }
@@ -933,14 +931,10 @@ function showViewTool(a: Record<string, unknown>): ResolvedStep {
   const kind = VIEW_KINDS.find((k) => k === a.view);
   if (!kind) return blockedStep('show_view', '顯示檢視', `不支援的檢視「${str(a.view).slice(0, 20)}」`);
   const params: ViewSpec['params'] = {};
-  const ra = num(a.retire_age), sv = num(a.annual_saving), days = num(a.days);
-  if (kind === 'fire') {
-    if (ra >= 30 && ra <= 80) params.retire_age = Math.round(ra);
-    if (sv >= 0 && sv < 1e9 && a.annual_saving !== undefined && a.annual_saving !== null) params.annual_saving = Math.round(sv);
-  }
+  const days = num(a.days);
   if (kind === 'cashflow' && days >= 30 && days <= 180) params.days = Math.round(days);
   if (kind === 'spending') params.range = a.range === 'last_month' || a.range === 'this_year' ? a.range : 'this_month';
-  const names: Record<ViewKind, string> = { fire: '財務自由模擬', tax: '稅務規劃', cashflow: '現金流預測', spending: '花費分析' };
+  const names: Record<ViewKind, string> = { cashflow: '現金流預測', spending: '花費分析' };
   return {
     op: null,
     preview: { tool: 'show_view', title: `顯示「${names[kind]}」`, lines: ['只是檢視，不會寫入任何資料；執行上面的步驟後會依新資料重算'], warnings: [], readonly: true, view: { kind, params } },
@@ -1303,42 +1297,6 @@ function addDividendTool(a: Record<string, unknown>, d: AgentData, W: Work): Res
   };
 }
 
-function addWishTool(a: Record<string, unknown>, d: AgentData, W: Work): ResolvedStep {
-  const tool: ToolName = 'add_wish';
-  const name = str(a.name).slice(0, 30);
-  const price = num(a.price);
-  if (!name || !(price > 0)) return blockedStep(tool, '加入願望清單', '請說明想買什麼、多少錢');
-  const coolRaw = Math.round(num(a.cool_days));
-  const coolDays = coolRaw >= 1 && coolRaw <= 365 ? coolRaw : 30;
-  const cat = str(a.category) ? findCategory(d.categories, str(a.category), 'expense') : undefined;
-  if (str(a.category) && !cat) return blockedStep(tool, '加入願望清單', `找不到支出分類「${str(a.category)}」`);
-  const warnings: string[] = [];
-  if ((d.wishes ?? []).some((w) => w.status === 'waiting' && w.name === name)) warnings.push(`願望清單裡已經有「${name}」了，執行後會有兩筆`);
-  const url = str(a.url);
-  const priceMinor = minorOf(price, d.baseCurrency);
-  // 放進工作副本：同一份計畫後面的 decide_wish 用名稱就找得到（執行時再把草稿 id 換成真的 id）
-  const draftId = `draft-wish-${W.draftSeq++}`;
-  (d.wishes ??= []).push({ id: draftId, name, priceMinor, currency: d.baseCurrency, coolDays, addedOn: d.today, decideAt: addDays(d.today, coolDays), status: 'waiting', createdAt: 0, updatedAt: 0 });
-  return {
-    op: { kind: 'wish', draftId, input: { name, priceMinor, currency: d.baseCurrency, coolDays, categoryId: cat?.id, note: str(a.note).slice(0, 60) || undefined, url: /^https?:\/\//.test(url) ? url.slice(0, 200) : undefined } },
-    preview: { tool, title: `願望清單＋「${name}」${fmt(priceMinor, d.baseCurrency)}`, lines: [`先冷靜 ${coolDays} 天，${addDays(d.today, coolDays)} 再決定買或不買`, '帳戶餘額：不受影響（買了再記帳）'], warnings },
-  };
-}
-
-function decideWishTool(a: Record<string, unknown>, d: AgentData): ResolvedStep {
-  const tool: ToolName = 'decide_wish';
-  const name = str(a.name);
-  const wish = (d.wishes ?? []).find((w) => w.status === 'waiting' && w.name === name);
-  if (!wish) return blockedStep(tool, '決定願望', `願望清單裡找不到等待中的「${name}」`);
-  const decision = a.decision === 'bought' || a.decision === 'abandoned' || a.decision === 'extend' ? a.decision : null;
-  if (!decision) return blockedStep(tool, '決定願望', '請說明是買了、不買了，還是再冷靜一下');
-  wish.status = decision === 'extend' ? 'waiting' : decision;
-  const text = decision === 'bought' ? '標記為已買（不會自動記帳；有花錢請再說「記一筆…」）'
-    : decision === 'abandoned' ? `標記為不買了，${fmt(wish.priceMinor, wish.currency)} 計入「冷靜期幫你省下」`
-      : `冷靜期延長 7 天，${addDays(wish.decideAt > d.today ? wish.decideAt : d.today, 7)} 再決定`;
-  return { op: { kind: 'wish_decide', wishId: wish.id, decision }, preview: { tool, title: `願望「${name}」：${decision === 'bought' ? '買了' : decision === 'abandoned' ? '不買了' : '再冷靜 7 天'}`, lines: [text, '帳戶餘額：不受影響'], warnings: [] } };
-}
-
 function manageDurableTool(a: Record<string, unknown>, d: AgentData, W: Work): ResolvedStep {
   const tool: ToolName = 'manage_durable';
   const title = '管理耐久財';
@@ -1591,8 +1549,6 @@ const TOOL_REGISTRY: Record<ToolName, ToolHandler> = {
   manage_inbox: (a, d, W) => manageInboxTool(a, d, W),
   add_installment: (a, d, W) => addInstallmentTool(a, d, W),
   add_dividend: (a, d, W) => addDividendTool(a, d, W),
-  add_wish: (a, d, W) => addWishTool(a, d, W),
-  decide_wish: (a, d) => decideWishTool(a, d),
   manage_durable: (a, d, W) => manageDurableTool(a, d, W),
   add_watch: (a, d) => addWatchTool(a, d),
   delete_transfer: (a, d, W) => deleteTransferTool(a, d, W),

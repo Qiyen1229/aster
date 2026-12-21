@@ -6,11 +6,9 @@ import { findAmounts } from '@/domain/nlp-amount';
 import { parseEntries } from '@/domain/nlp';
 import { extractDate } from '@/domain/nlp-date';
 import { looksLikeOperation } from '@/domain/agent/intent';
-import { buildSankey, DEFAULT_ESSENTIAL_MAIN_IDS } from '@/domain/sankey';
 import { forecastBudget } from '@/domain/budgetwarn';
 import { marketState, usHolidays } from '@/domain/invest/market-hours';
 import { RELEASE_NOTES } from '@/features/whatsnew/releaseNotes';
-import type { Account, Transaction } from '@/db/types';
 
 describe('v4.1.22 功能升級與安全性驗證', () => {
   describe('金額輸入安全防護', () => {
@@ -100,25 +98,6 @@ describe('v4.1.22 功能升級與安全性驗證', () => {
       expect(looksLikeOperation('請勿修改分類')).toBe(false);
       expect(looksLikeOperation('暫不調整預算')).toBe(false);
       expect(looksLikeOperation('刪除剛剛那筆')).toBe(true);
-    });
-  });
-
-  describe('Sankey 桑基圖流量守恆', () => {
-    it('儲蓄流入帳戶總額必須嚴格等於 saving 總額', () => {
-      const acc1 = { id: 'a1', name: '帳戶1', icon: '', color: '', type: 'bank', currency: 'TWD' } as unknown as Account;
-      const acc2 = { id: 'a2', name: '帳戶2', icon: '', color: '', type: 'bank', currency: 'TWD' } as unknown as Account;
-      const accounts = new Map([['a1', acc1], ['a2', acc2]]);
-      const txs = [
-        { id: 't1', type: 'income', categoryId: 'inc-salary', accountId: 'a1', amountMinor: 70000, baseAmountMinor: 70000, currency: 'TWD', date: '2026-11-10', ts: 1, tagIds: [] },
-        { id: 't2', type: 'income', categoryId: 'inc-salary', accountId: 'a2', amountMinor: 30000, baseAmountMinor: 30000, currency: 'TWD', date: '2026-11-10', ts: 2, tagIds: [] },
-        { id: 't3', type: 'expense', categoryId: 'exp-food', accountId: 'a1', amountMinor: 40000, baseAmountMinor: 40000, currency: 'TWD', date: '2026-11-10', ts: 3, tagIds: [] },
-      ] as unknown as Transaction[];
-
-      const m = buildSankey(txs, new Map(), accounts, { essentialMainIds: new Set(DEFAULT_ESSENTIAL_MAIN_IDS), depth: 'main' });
-      expect(m.saving).toBe(60000);
-      const toAcc = m.links.filter((l) => l.source === 'g:saving');
-      const sumSavingLinks = toAcc.reduce((sum, l) => sum + l.value, 0);
-      expect(sumSavingLinks).toBe(m.saving);
     });
   });
 

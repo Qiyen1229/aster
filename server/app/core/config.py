@@ -43,10 +43,6 @@ class Settings(BaseSettings):
     # 自架在內網、想通知內網服務時才設為 true（會允許 http 與內網位址，請確認只有信任的人能登入）
     notify_allow_private: bool = False
 
-    # 財政部電子發票應用 API（手機條碼載具自動記帳）：需向財政部申請 AppID；自 112 年起僅受理通過 ISO 27001 等認證的企業組織
-    einvoice_app_id: str = ""
-    einvoice_api_base: str = "https://api.einvoice.nat.gov.tw"
-
     # ── AI 功能（OpenAI 相容的第三方模型；管理員共用一把 Key，每位使用者有日／週／月免費額度）──
     # 供應商依序嘗試（逗號分隔，可用：gemini、openrouter、nvidia、custom）；一家失敗、限流或逾時就換下一家。沒設 Key 的會自動略過。
     ai_providers: str = "nvidia,gemini,openrouter,custom"

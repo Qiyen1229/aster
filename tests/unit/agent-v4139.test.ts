@@ -313,38 +313,6 @@ describe('旅遊模式', () => {
   });
 });
 
-describe('願望清單', () => {
-  it('加入願望 → 延長冷靜期 → 不買了；整包還原後願望消失', async () => {
-    const steps = await previewPlan([
-      step('add_wish', { name: '耳機', price: 8000, cool_days: 30 }),
-      step('decide_wish', { name: '耳機', decision: 'extend' }),
-      step('decide_wish', { name: '耳機', decision: 'abandoned' }),
-    ]);
-    expect(steps.map((s) => s.preview.blocked)).toEqual([undefined, undefined, undefined]);
-    const log = await applyPlan(steps, '耳機');
-    const w = (await db.wishes.toArray())[0];
-    expect(w.status).toBe('abandoned');
-    expect(w.decideAt).toBe(addDays(today, 37));
-    expect((await undoOp(log.id)).skipped).toBe(0);
-    expect(await db.wishes.count()).toBe(0);
-  });
-
-  it('買了：標記已買但不自動記帳；找不到等待中的願望會擋下', async () => {
-    const steps = await previewPlan([
-      step('add_wish', { name: '鍵盤', price: 3000 }),
-      step('decide_wish', { name: '鍵盤', decision: 'bought' }),
-      step('decide_wish', { name: '鍵盤', decision: 'bought' }),
-    ]);
-    expect(steps[1].preview.lines.join('\n')).toContain('不會自動記帳');
-    expect(steps[2].preview.blocked).toContain('找不到等待中的');
-    const log = await applyPlan([steps[0], steps[1]], '鍵盤');
-    expect((await db.wishes.toArray())[0].status).toBe('bought');
-    expect(await db.transactions.count()).toBe(0);
-    await undoOp(log.id);
-    expect(await db.wishes.count()).toBe(0);
-  });
-});
-
 describe('耐久財', () => {
   it('開始追蹤 → 用了一次 → 賣出記二手收入；還原後物品與收入都消失', async () => {
     const steps = await previewPlan([

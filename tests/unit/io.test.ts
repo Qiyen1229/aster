@@ -45,7 +45,7 @@ describe('WebAuthn DER → raw', () => {
   });
 });
 
-const MOZE = `帳戶,幣種,記錄類型,主類別,子類別,金額,手續費,折扣,名稱,商家,日期,時間,專案,描述,標籤,對象
+const SAMPLE_CSV = `帳戶,幣種,記錄類型,主類別,子類別,金額,手續費,折扣,名稱,商家,日期,時間,專案,描述,標籤,對象
 現金,TWD,支出,飲食,午餐,-120,0,0,便當,池上,2026/10/01,12:10,,,#公司,
 玉山卡,TWD,支出,購物,網購,-1590,0,0,耳機,momo,2026/10/02,21:00,,,,
 薪轉,TWD,收入,薪資,本薪,62000,0,0,十月薪資,,2026/10/05,09:00,,,,
@@ -55,16 +55,15 @@ const MOZE = `帳戶,幣種,記錄類型,主類別,子類別,金額,手續費,�
 小明,TWD,應收款項,,,300,0,0,,,2026/10/06,08:00,,,,
 壞資料,TWD,支出,,,abc,0,0,,,2026/13/45x,08:00,,,,`;
 
-describe('Moze 匯入', () => {
+describe('通用 CSV 匯入', () => {
   beforeEach(async () => {
     await db.delete();
     await db.open();
     await db.categories.bulkAdd(buildDefaultCategories());
   });
-  it('自動辨識 Moze 欄位、配對轉帳、建立帳戶並正確計算餘額', async () => {
-    const [header, ...body] = parseCSV(MOZE);
-    const { mapping, isMoze } = autoMap(header);
-    expect(isMoze).toBe(true);
+  it('自動對應欄位、配對轉帳、建立帳戶並正確計算餘額', async () => {
+    const [header, ...body] = parseCSV(SAMPLE_CSV);
+    const { mapping } = autoMap(header);
     expect(mapping.amount).toBe(5);
     const rows = parseRows(body, mapping, { currency: 'TWD', account: '' });
     expect(rows[0]).toMatchObject({ kind: 'expense', date: '2026-10-01', time: '12:10', note: '便當 @池上', tags: ['公司'] });

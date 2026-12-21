@@ -71,10 +71,10 @@ export const CANDIDATES: ShowcaseFeature[] = [
     howto: '在 Cilo 對話框點相機圖示；先到「設定 → Cilo」開啟',
   },
   {
-    id: 'fire', icon: 'trend', title: '財務自由與現金流', since: '0.1.2', power: 4, novelty: 3,
-    pitch: '看見你的錢未來會怎樣',
-    bullets: ['模擬幾歲能退休、每年要存多少', '預測未來 30～180 天的現金流', '直接在對話裡出圖，不用翻頁'],
-    howto: '在 Cilo 對話框說「財務自由」或「現金流」',
+    id: 'cashflow', icon: 'trend', title: '未來現金流預測', since: '0.1.2', power: 4, novelty: 3,
+    pitch: '提前看見帳戶餘額與扣款壓力',
+    bullets: ['預測未來 30～180 天的可動用資金', '標出哪一天可能不夠付卡費或固定支出', '直接在對話裡出圖，不用翻頁'],
+    howto: '在 Cilo 對話框說「現金流」或到報表頁開啟',
   },
   {
     id: 'alerts', icon: 'bell', title: '智慧提醒', since: '0.1.5', power: 3, novelty: 4,

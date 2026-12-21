@@ -64,8 +64,8 @@ def reset_rate_limits() -> None:
         l.reset()
     from app.api.admin import ai_test_limiter, backup_limiter, mail_test_limiter
     from app.api.ai import ai_limiter, price_limiter
-    from app.api.einvoice import carrier_limiter
+    from app.api.einvoice import cloud_prize_limiter
     from app.api.inbox import hook_ip_limiter, hook_limiter
 
-    for l in (carrier_limiter, hook_limiter, hook_ip_limiter, ai_limiter, price_limiter, ai_test_limiter, mail_test_limiter, backup_limiter, RateLimiter(1, name="ai-global")):
+    for l in (cloud_prize_limiter, hook_limiter, hook_ip_limiter, ai_limiter, price_limiter, ai_test_limiter, mail_test_limiter, backup_limiter, RateLimiter(1, name="ai-global")):
         l.reset()

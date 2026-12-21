@@ -35,9 +35,6 @@ export function AttentionCard({ onGo, hideInbox }: { onGo?: () => void; hideInbo
   const navigate = useNavigate();
   const inboxCount = useInboxTotal();
   const snap = useLiveQuery(() => loadSnapshot(), []);
-  // 除息提醒與每週重點都要用到較大的模組：動態載入，不放進首頁的初始檔案
-  const taxRowsRaw = useLiveQuery(async () => (await import('@/services/taxplan')).taxAlertRows(), []);
-  const taxRows = taxRowsRaw ?? [];
   const aiAuto = useSettings((s) => !!s.ai?.enabled && !!s.ai?.allowData && !!s.ai?.auto);
   const [weekly, setWeekly] = useState<Weekly>(null);
   const [weeklyDone, setWeeklyDone] = useState(false);
@@ -56,11 +53,10 @@ export function AttentionCard({ onGo, hideInbox }: { onGo?: () => void; hideInbo
   if (!hideInbox && inboxCount > 0) rows.push({ key: 'inbox', amount: inboxCount, icon: '📥', text: `收件匣有 ${inboxCount} 筆待確認`, to: '/inbox' });
   const warnN = (snap?.findings ?? []).filter((f) => f.severity === 'warn').length;
   if (warnN > 0) rows.push({ key: 'anomaly', amount: warnN, icon: '🔎', text: `${warnN} 項消費異常或疑似重複`, });
-  for (const t of taxRows) rows.push({ key: t.key, amount: 1, icon: '📅', text: t.text, tone: 'warn', to: '/reports/tax' });
   const weeklyKey = weekly ? `weekly:${weekly.label}` : '';
 
   // 隱藏紀錄只保留「現在還存在」的項目：它們消失之後又出現，就算新的。資料都載入完才整理（避免載入中誤刪）
-  const ready = snap !== undefined && taxRowsRaw !== undefined && weeklyDone;
+  const ready = snap !== undefined && weeklyDone;
   const aliveSig = [...rows.map((r) => r.key), weeklyKey].join('|');
   useEffect(() => {
     if (!ready) return;

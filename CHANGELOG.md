@@ -1,5 +1,10 @@
 # 變更紀錄
 
+## 0.1.344（2026-12-21）— 移除 7 項非核心功能並清理冗餘程式碼
+- 刪除：心願清單（`wishlist`）、稅務彙總（`TaxPage`／`TaxPlanCards`／`taxplan`）、財務自由模擬（`FirePage`／`fire`）、資金流向桑基圖（`SankeyCard`／`sankey`／ECharts `SankeyChart`）、可列印 PDF 報表（`PrintReport`）、他牌 CSV 搬家特化辨識（`isMoze`）與財政部 AppID 載具查詢路徑（`einvoice_service`／`carrier.ts`）。
+- 保留完整閉環：未來現金流預測（`/reports/cashflow`）、通用 CSV 匯入與格式記憶、股利管理、載具 CSV 匯入與雲端專屬獎對獎。
+- 同步清理 `App.tsx`、`ReportsPage`、`PlanPage`、`Widgets`、`AttentionCard`、`AddSheet`、`ViewBubble`、`agent`、`startup`、`notifications` 與對應測試。
+
 ## 0.1.343（2026-12-21）— 文件單一真相收斂與定位重整
 - 重寫 `README.md` 與 `docs/OPERATIONS.md`：更新定位為「開源、免費的自動個人資產管理 App」，移除「參考 Moze」與「自架」對外定位及手寫固定測試數，改放 CI badge 與模組資料邊界表。
 - 對齊 `docs/OPERATIONS.md` 的 compose 專案名（`clure`）與維護者部署路徑（PVE VM 106），移除舊 NAS 路徑。

@@ -15,7 +15,6 @@ const RecurringSection = lazy(() => import('./recurring'));
 const InstallmentSection = lazy(() => import('./installments'));
 const DebtSection = lazy(() => import('./debts'));
 const GoalSection = lazy(() => import('./goals'));
-const WishlistSection = lazy(() => import('./wishlist'));
 const DurableSection = lazy(() => import('./durables'));
 
 const TABS = [
@@ -36,7 +35,7 @@ export default function PlanPage() {
     if (raw === 'debt') return 'debt';
     if (raw === 'recurring' || raw === 'installment') return 'recurring';
     if (raw === 'durable') return 'durable';
-    if (raw === 'goal' || raw === 'wish') return 'goal';
+    if (raw === 'goal') return 'goal';
     if (raw === 'project' || raw === 'assets') return 'project';
     return 'budget';
   }, [raw]);
@@ -74,7 +73,7 @@ export default function PlanPage() {
         {tab === 'recurring' && <><RecurringSection /><InstallmentSection /></>}
         {tab === 'debt' && <DebtSection />}
         {tab === 'project' && <ProjectSection />}
-        {tab === 'goal' && <><GoalSection /><WishlistSection /></>}
+        {tab === 'goal' && <GoalSection />}
         {tab === 'durable' && <DurableSection />}
       </Suspense>
     </main>

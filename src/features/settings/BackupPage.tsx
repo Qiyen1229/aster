@@ -10,7 +10,7 @@ import { db } from '@/db/schema';
 import { AUTH_ENABLED } from '@/stores/auth';
 import { BackupPassphraseError, MIN_BACKUP_PASSPHRASE, exportBackup, exportCSV, exportXLSX, isEncryptedBackup, restoreBackup, verifyBackup, type BackupVerifySummary } from '@/services/backup';
 import { loadSettings } from '@/db/repo/settings';
-import { accountingMonth, todayKey } from '@/domain/period';
+import { todayKey } from '@/domain/period';
 import { useSettings } from '@/stores/settings';
 import { useUI, ask } from '@/stores/ui';
 import { Segmented, Switch } from '@/ui/controls';
@@ -20,7 +20,6 @@ import { Disclosure } from '@/ui/Collapse';
 
 export default function BackupPage() {
   const navigate = useNavigate();
-  const msd = useSettings((s) => s.monthStartDay);
   const [photos, setPhotos] = useState(true);
   const [busy, setBusy] = useState('');
   const [mode, setMode] = useState<'replace' | 'merge'>('merge');
@@ -32,7 +31,6 @@ export default function BackupPage() {
   const [restorePass, setRestorePass] = useState('');
   const [restoreErr, setRestoreErr] = useState('');
   const [verified, setVerified] = useState<BackupVerifySummary | null>(null);
-  const m = accountingMonth(todayKey(), msd);
   const [range, setRange] = useState({ start: `${todayKey().slice(0, 4)}-01-01`, end: todayKey() });
   const info = useLiveQuery(async () => ({
     last: (await db.meta.get('lastBackupAt'))?.value as number | undefined,
@@ -169,7 +167,6 @@ export default function BackupPage() {
         <DateField label="結束" value={range.end} min={range.start} onChange={(v) => setRange((r) => ({ ...r, end: v }))} />
         <button className="row accent" disabled={!!busy} onClick={() => void run('csv', () => exportCSV(range, `aster-${range.start}_${range.end}`))}>匯出 CSV</button>
         <button className="row accent" disabled={!!busy} onClick={() => void run('xlsx', () => exportXLSX(range, `aster-${range.start}_${range.end}`))}>匯出 Excel（.xlsx，含帳戶、投資、股利）</button>
-        <button className="row accent" onClick={() => navigate(`/reports/print?start=${m.start}&end=${m.end}`)}>本月 PDF 報表（列印／儲存為 PDF）</button>
       </div>
 
       <div className="section-title"><NewMark since="4.0.0" /> 匯入與對帳</div>

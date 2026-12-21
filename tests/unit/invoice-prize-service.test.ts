@@ -46,7 +46,8 @@ describe('統一發票對獎服務', () => {
     expect(tx.type).toBe('income');
     expect(tx.categoryId).toBe('inc-lottery');
     expect(tx.invoiceNo).toBe('AB44991397');
-    expect((await db.accounts.get(accId))!.balanceMinor).toBe(before + 200_000 * 100);
+    // 頭獎 200,000 元（未設自動匯款）：扣 20% 所得稅（40,000）與 0.4% 印花稅（800）＝實領 159,200 元
+    expect((await db.accounts.get(accId))!.balanceMinor).toBe(before + 159_200 * 100);
     r = await checkPeriod(draw);
     expect(r.winners[0].claimed).toBe(true);
     expect(r.unclaimedMinor).toBe(0);

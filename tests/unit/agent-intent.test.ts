@@ -96,14 +96,8 @@ describe('v4.1.39 全能助手：新動作句型', () => {
 });
 
 describe('對話即介面：短句直接出檢視卡（不用 AI）', () => {
-  it('認得財務自由、現金流、稅務、花費與「幾歲退休」', () => {
-    expect(localView('財務自由')).toEqual({ kind: 'fire', params: {} });
-    expect(localView('給我看退休試算')).toEqual({ kind: 'fire', params: {} });
-    expect(localView('如果 55 歲退休會怎樣')).toEqual({ kind: 'fire', params: { retire_age: 55 } });
-    expect(localView('五十歲退休')).toEqual({ kind: 'fire', params: { retire_age: 50 } });
+  it('認得現金流與花費分析', () => {
     expect(localView('現金流')).toEqual({ kind: 'cashflow', params: {} });
-    expect(localView('看稅務規劃')).toEqual({ kind: 'tax', params: {} });
-    expect(localView('二代健保')).toEqual({ kind: 'tax', params: {} });
     expect(localView('上個月花費')).toEqual({ kind: 'spending', params: { range: 'last_month' } });
     expect(localView('這個月的支出分析')).toEqual({ kind: 'spending', params: { range: 'this_month' } });
   });

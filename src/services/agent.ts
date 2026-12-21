@@ -13,7 +13,7 @@
 import Dexie from 'dexie';
 import { db, uid } from '@/db/schema';
 import { bookDrafts, inboxDraftShape, reserveInboxSource } from './quickentry';
-import { addDebts, addInstallment, addLoan, addWish, confirmPending, decideWish, deleteBudget, deleteInstallment, deleteProject, deleteRecurringRule, extendWish, findOrCreatePerson, removeLoan, saveBudget, saveGoal, saveProject, saveRecurring, settleDebt, skipPending, unsettleDebt } from '@/db/repo/plan';
+import { addDebts, addInstallment, addLoan, confirmPending, deleteBudget, deleteInstallment, deleteProject, deleteRecurringRule, findOrCreatePerson, removeLoan, saveBudget, saveGoal, saveProject, saveRecurring, settleDebt, skipPending, unsettleDebt } from '@/db/repo/plan';
 import { addTransaction, addTransfer, deleteTransactions, deleteTransfers, restoreTransactions, restoreTransfers, updateTransaction, type TxInput } from '@/db/repo/ledger';
 import { addTrade, addWatch, deleteDividend, deleteTrade, saveDividend, updateAlerts } from '@/db/repo/invest';
 import { addDurable, addUse, sellDurable, syncTxDurable } from '@/db/repo/durables';
@@ -205,8 +205,6 @@ function remapOp(op: Op, rid: (id: string) => string): Op {
     case 'trade': return { ...op, input: { ...op.input, accountId: rid(op.input.accountId), cashAccountId: rid(op.input.cashAccountId) } };
     case 'installment': return { ...op, input: { ...op.input, accountId: rid(op.input.accountId), categoryId: rid(op.input.categoryId) } };
     case 'dividend': return { ...op, input: { ...op.input, accountId: rid(op.input.accountId) } };
-    case 'wish': return { ...op, input: { ...op.input, categoryId: opt(op.input.categoryId) } };
-    case 'wish_decide': return { ...op, wishId: rid(op.wishId) };
     case 'durable_use': return { ...op, durableId: rid(op.durableId) };
     case 'durable_sell': return { ...op, durableId: rid(op.durableId), ...(op.income ? { income: { accountId: rid(op.income.accountId), categoryId: rid(op.income.categoryId) } } : {}) };
     case 'travel': return { ...op, projectId: op.projectId === null ? null : rid(op.projectId) };
@@ -495,16 +493,6 @@ async function executePlan(steps: ResolvedStep[], summary: string, idempotencyKe
       } else if (o.kind === 'dividend') {
         const id = await saveDividend(o.input);
         log.changes.push({ table: 'dividends', id, stamp: 0, undo: 'dividend' });
-      } else if (o.kind === 'wish') {
-        const id = await addWish(o.input);
-        remap.set(o.draftId, id);
-        log.changes.push({ table: 'wishes', id, stamp: 0 });
-      } else if (o.kind === 'wish_decide') {
-        const before = await db.wishes.get(o.wishId);
-        if (!before) throw new Error('這個願望已不存在');
-        log.changes.push({ table: 'wishes', id: before.id, before: { ...before }, stamp: 0 });
-        if (o.decision === 'extend') await extendWish(before.id, 7);
-        else await decideWish(before.id, o.decision);
       } else if (o.kind === 'durable_add') {
         const row = await addDurable({ ...o.input, icon: '📦' });
         remap.set(o.draftId, row.id);

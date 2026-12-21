@@ -168,10 +168,7 @@ const cleanHistory = (h: ChatTurn[]): ChatTurn[] => h.slice(-8).map((x) => ({ ro
 
 export async function aiAsk(question: string, screen?: string, onPartial?: (text: string) => void, history: ChatTurn[] = []): Promise<Cached<AskValue>> {
   const { loadFinanceSummary } = await import('./aisummary');
-  const { summary: base } = await loadFinanceSummary();
-  // 持股、除息與稅務的去識別化統計（整數元合計＋股票代號），讓「我今年股利會被扣二代健保嗎？」這類問題有資料可答；失敗就不附
-  const investAndTax = await import('./taxplan').then((m) => m.investTaxSummary()).catch(() => null);
-  const summary = investAndTax ? { ...base, investAndTax } : base;
+  const { summary } = await loadFinanceSummary();
   const q = `${screen ? `【目前畫面】${screen.slice(0, 160)}\n` : ''}${question.trim().slice(0, 300)}`;
   const hist = cleanHistory(history);
   const body = { question: sanitizeForAi(q), summary, history: hist };

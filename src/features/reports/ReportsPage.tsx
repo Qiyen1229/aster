@@ -28,16 +28,14 @@ import { Sheet } from '@/ui/Sheet';
 import { LedgerRow } from '../ledger/LedgerRow';
 import { cleanDisplayNote } from '@/domain/displayNote';
 import { chartTheme, useChartTheme } from './chart-theme';
-import { SankeyCard } from './SankeyCard';
 
 import EChart from './LazyEChart';
 
 interface RFilter { accountIds: string[]; projectIds: string[]; tagIds: string[]; currencies: string[] }
-type ReportCardKey = 'category' | 'trend' | 'sankey' | 'compare' | 'networth' | 'topNotes';
+type ReportCardKey = 'category' | 'trend' | 'compare' | 'networth' | 'topNotes';
 const CARD_TITLES: Record<ReportCardKey, string> = {
   category: '分類佔比',
   trend: '收支趨勢',
-  sankey: '資金流向',
   compare: '同期比較',
   networth: '淨資產成長',
   topNotes: '花最多項目',
@@ -341,15 +339,6 @@ export default function ReportsPage() {
         <h1 className="large-title" style={{ margin: '4px 4px 8px' }}>報表</h1>
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="icon-btn" aria-label={`篩選${fcount ? `（${fcount}）` : ''}`} onClick={() => setFilterOpen(true)} style={fcount ? { background: 'var(--accent)', color: 'var(--on-accent)' } : undefined}><Icon name="filter" /></button>
-          <button className="icon-btn" aria-label="列印或儲存 PDF" onClick={() => {
-            // 列印沿用目前篩選的帳戶／專案／標籤／幣別（可在列印頁再調整）
-            const q = new URLSearchParams({ start: range.start, end: range.end });
-            if (filter.accountIds.length) q.set('accounts', filter.accountIds.join(','));
-            if (filter.projectIds.length) q.set('projects', filter.projectIds.join(','));
-            if (filter.tagIds.length) q.set('tags', filter.tagIds.join(','));
-            if (filter.currencies.length) q.set('currencies', filter.currencies.join(','));
-            navigate(`/reports/print?${q}`);
-          }}><Icon name="download" /></button>
         </div>
       </div>
       {allTravelProjects.length > 0 && (
@@ -466,20 +455,6 @@ export default function ReportsPage() {
                   </button>
                 )}
 
-                {!hideAmounts && (
-                  <button type="button" className="report-hub-card" onClick={() => setActiveCard('sankey')}>
-                    <div className="report-hub-head">
-                      <Icon name="repeat" size={15} />
-                      <span className="report-hub-title">資金流向</span>
-                      <Icon name="chevronR" size={14} className="muted" />
-                    </div>
-                    <div className="report-hub-val num">
-                      {a.net >= 0 ? `結餘 ${fmt(a.net)}` : `動用存款 ${fmt(-a.net)}`}
-                    </div>
-                    <div className="report-hub-sub">收入與支出流向圖</div>
-                  </button>
-                )}
-
                 {hasCompare && (
                   <button type="button" className="report-hub-card" onClick={() => setActiveCard('compare')}>
                     <div className="report-hub-head">
@@ -541,16 +516,6 @@ export default function ReportsPage() {
             <button className="row" onClick={() => navigate('/reports/cashflow')}>
               <span className="set-tile" aria-hidden="true"><Icon name="chart" size={18} /></span>
               <span className="row-main"><span className="row-title">現金流預測</span><span className="row-sub" style={{ display: 'block' }}>未來 30～180 天的錢夠不夠用、哪天哪個帳戶會不夠付卡費</span></span>
-              <Icon name="chevronR" className="row-chev" />
-            </button>
-            <button className="row" onClick={() => navigate('/reports/fire')}>
-              <span className="set-tile" aria-hidden="true"><Icon name="compass" size={18} /></span>
-              <span className="row-main"><span className="row-title">財務自由試算</span><span className="row-sub" style={{ display: 'block' }}>依目前淨資產與儲蓄，模擬幾歲可以不用工作</span></span>
-              <Icon name="chevronR" className="row-chev" />
-            </button>
-            <button className="row" onClick={() => navigate('/reports/tax')}>
-              <span className="set-tile" aria-hidden="true"><Icon name="receipt" size={18} /></span>
-              <span className="row-main"><span className="row-title">投資稅務彙總</span><span className="row-sub" style={{ display: 'block' }}>股利合併／分開計稅比較、海外所得與最低稅負</span></span>
               <Icon name="chevronR" className="row-chev" />
             </button>
           </div>
@@ -650,10 +615,6 @@ export default function ReportsPage() {
               </section>
             )}
           </>
-        )}
-
-        {activeCard === 'sankey' && data && !hideAmounts && (
-          <SankeyCard txs={data.cur} cats={cats.map} accounts={accounts.map} base={base} onOpenCategory={openCategory} />
         )}
 
         {activeCard === 'compare' && a && ((ap && ap.count > 0) || (aly && aly.count > 0)) && (

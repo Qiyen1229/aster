@@ -68,11 +68,6 @@ export function Widgets() {
       for (const m of netByPerson(await db.debts.toArray()).values()) { const v = m.get(base) ?? 0; if (v > 0) owed += v; else owe -= v; }
       out.debts = { owed, owe };
     }
-    if (keys.includes('wishlist')) {
-      const all = await db.wishes.toArray();
-      const w = all.filter((x) => x.status === 'waiting');
-      out.wish = { waiting: w.length, due: w.filter((x) => x.decideAt <= today).length, saved: all.filter((x) => x.status === 'abandoned' && x.currency === base).reduce((a, x) => a + x.priceMinor, 0) };
-    }
     if (keys.includes('goals')) {
       const g = (await db.goals.where('status').equals('active').toArray())[0];
       if (g) out.goal = { g, saved: await goalSaved(g) };
@@ -133,14 +128,6 @@ export function Widgets() {
         return <Card key={k} title="分帳" onClick={() => navigate('/plan?tab=debt')}>
           <div className="widget-sub">別人欠我 <Amount minor={d?.owed ?? 0} currency={base} tone="cf-in" /></div>
           <div className="widget-sub">我欠別人 <Amount minor={d?.owe ?? 0} currency={base} tone="cf-out" /></div>
-        </Card>;
-      }
-      case 'wishlist': {
-        const w = data.wish as { waiting: number; due: number; saved: number } | undefined;
-        return <Card key={k} title="心願清單" onClick={() => navigate('/plan?tab=wish')}>
-          <div className="widget-sub">冷靜中 {w?.waiting ?? 0} 件{w?.due ? `・${w.due} 件待決定` : ''}</div>
-          <div className="widget-value num" style={{ color: 'var(--success)' }}><Amount minor={w?.saved ?? 0} currency={base} tone="none" /></div>
-          <div className="widget-sub">冷靜期幫你省下</div>
         </Card>;
       }
       case 'goals': {

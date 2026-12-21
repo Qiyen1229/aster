@@ -48,7 +48,6 @@ export default function ImportPage() {
   const [fileName, setFileName] = useState('');
   const [rows, setRows] = useState<string[][]>([]);
   const [mapping, setMapping] = useState<Mapping>({});
-  const [isMoze, setIsMoze] = useState(false);
   // 從帳戶頁的「帳單對帳」進來：?mode=reconcile&account=帳戶名稱——只顯示對帳，並預選該帳戶
   const [qp] = useSearchParams();
   const reconOnly = qp.get('mode') === 'reconcile';
@@ -104,7 +103,7 @@ export default function ImportPage() {
     setFileName(f.name);
     const m = autoMap(r[0]);
     const saved = useSettings.getState().importProfiles.find((p) => p.header === headerSignature(r[0]));
-    if (saved && !m.isMoze) {
+    if (saved) {
       setMapping(saved.mapping);
       setDefAccount(saved.defAccount);
       setPositiveIsExpense(saved.positiveIsExpense);
@@ -138,7 +137,6 @@ export default function ImportPage() {
       }
     }
     setIncludedDupLines(new Set());
-    setIsMoze(m.isMoze);
     setStep(1);
   };
 
@@ -235,7 +233,7 @@ export default function ImportPage() {
         <>
           <div className="card glass">
             <div><b>{fileName}</b></div>
-            <div className="muted" style={{ fontSize: '0.85rem' }}>{body.length} 列資料{isMoze ? '・已辨識為 Moze 匯出格式 ✓' : ''}</div>
+            <div className="muted" style={{ fontSize: '0.85rem' }}>{body.length} 列資料</div>
           </div>
           <div className="section-title">欄位對應</div>
           <div className="list">
@@ -259,7 +257,7 @@ export default function ImportPage() {
           </div>
           <AccountNames />
           <p className="muted" style={{ fontSize: '0.8rem', margin: '0 8px 12px' }}>沒有「類型」欄位時，系統會在預覽頁依金額正負分布自動判斷支出／收入方向。帳戶名稱和現有帳戶相同就記入，否則建立新帳戶。</p>
-          {!isMoze && <button className="btn tinted" style={{ marginBottom: 8 }} onClick={saveProfile}>{profileName ? `更新格式「${profileName}」` : '把這個欄位對應存成格式'}</button>}
+          <button className="btn tinted" style={{ marginBottom: 8 }} onClick={saveProfile}>{profileName ? `更新格式「${profileName}」` : '把這個欄位對應存成格式'}</button>
           <button className="btn" disabled={busy} onClick={() => void preview()}>{busy ? '檢查中…' : '下一步：預覽'}</button>
         </>
       )}

@@ -52,7 +52,7 @@ describe('TabBar 子分頁點擊導航列返回主頁', () => {
     { initial: '/accounts/acc-1', tabTo: '/accounts', expected: '/accounts' },
     { initial: '/accounts?tab=invest', tabTo: '/accounts', expected: '/accounts' },
     { initial: '/plan/projects/p-1', tabTo: '/plan', expected: '/plan' },
-    { initial: '/reports/fire', tabTo: '/reports', expected: '/reports' },
+    { initial: '/reports/cashflow', tabTo: '/reports', expected: '/reports' },
   ])('在 $initial 點按 $tabTo 應返回 $expected', async ({ initial, tabTo, expected }) => {
     await act(async () => {
       root!.render(

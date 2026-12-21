@@ -5,7 +5,7 @@
  */
 import { db, uid } from '../schema';
 import type {
-  Budget, Debt, Goal, Installment, Person, Project, RecurringRule, SavedFilter, Transaction, TxFilter, Wish,
+  Budget, Debt, Goal, Installment, Person, Project, RecurringRule, SavedFilter, Transaction, TxFilter,
 } from '../types';
 import { addTransaction, deleteTransactions, resolveAmounts, restoreTransactions, type TxInput } from './ledger';
 import {
@@ -647,30 +647,6 @@ export function matchFilter(t: Transaction, f: TxFilter, catChildren?: Map<strin
 }
 
 export { categoryChildren };
-
-// ───────────── 心願清單（冷靜期） ─────────────
-
-export type WishInput = Pick<Wish, 'name' | 'priceMinor' | 'currency' | 'coolDays' | 'note' | 'url' | 'categoryId'>;
-
-export async function addWish(input: WishInput): Promise<string> {
-  const today = todayKey();
-  const row: Wish = { ...input, id: uid(), status: 'waiting', addedOn: today, decideAt: addDaysSafe(today, Math.max(1, input.coolDays)), createdAt: now(), updatedAt: now() };
-  await db.wishes.add(row);
-  return row.id;
-}
-
-/** 決定：買了（可連結帳目）或放棄（計入「冷靜期幫你省下」） */
-export async function decideWish(id: string, decision: 'bought' | 'abandoned', transactionId?: string) {
-  await db.wishes.update(id, { status: decision, decidedAt: now(), transactionId, updatedAt: now() });
-}
-
-/** 再冷靜一段時間 */
-export async function extendWish(id: string, days: number) {
-  const w = await db.wishes.get(id);
-  if (!w) return;
-  const base = w.decideAt > todayKey() ? w.decideAt : todayKey();
-  await db.wishes.update(id, { decideAt: addDaysSafe(base, days), updatedAt: now() });
-}
 
 
 // ───────────── 預算建議 ─────────────

@@ -1,12 +1,7 @@
 /**
- * CSV 匯入精靈的核心：欄位自動對應（含 Moze 匯出格式）、資料列轉換、轉帳配對、建立缺少的帳戶與分類、批次寫入。
+ * CSV 匯入精靈的核心：欄位自動對應、資料列轉換、轉帳配對、建立缺少的帳戶與分類、批次寫入。
  *
- * Moze 匯出 CSV 欄位（Moze 3／4）：
- *   帳戶, 幣種, 記錄類型, 主類別, 子類別, 金額, 手續費, 折扣, 名稱, 商家, 日期, 時間, 專案, 描述, 標籤, 對象
- * 記錄類型：支出／收入／轉出／轉入／餘額調整／應收款項／應付款項…；支出金額為負數。
- * 轉帳在 Moze 中以「轉出」「轉入」兩列表示，本工具會依日期、時間、金額配對成一筆轉帳。
- *
- * 銀行／信用卡對帳單：
+ * 銀行／信用卡對帳單與一般 CSV：
  * - 支出、存入分成兩欄（提款／存入、支出金額／收入金額）時對應到「支出金額」「存入金額」
  * - 民國年日期（113/10/01、1131001）與 20241001 自動轉換
  * - 信用卡帳單金額為正數代表消費時，勾選「正數代表支出」
@@ -52,15 +47,14 @@ const ALIASES: Record<FieldKey, string[]> = {
 
 export type Mapping = Partial<Record<FieldKey, number>>;
 
-export function autoMap(header: string[]): { mapping: Mapping; isMoze: boolean } {
+export function autoMap(header: string[]): { mapping: Mapping } {
   const norm = header.map((h) => h.trim().toLowerCase());
   const mapping: Mapping = {};
   (Object.keys(ALIASES) as FieldKey[]).forEach((k) => {
     const i = norm.findIndex((h) => ALIASES[k].some((a) => h === a.toLowerCase()));
     if (i >= 0) mapping[k] = i;
   });
-  const isMoze = ['帳戶', '幣種', '記錄類型', '主類別', '子類別', '金額'].every((h) => header.includes(h));
-  return { mapping, isMoze };
+  return { mapping };
 }
 
 export interface ParsedRow {

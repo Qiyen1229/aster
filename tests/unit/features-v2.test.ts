@@ -15,7 +15,7 @@ describe('信用卡可用額度', () => {
   });
 });
 
-describe('動態每日可用（Moze 式）', () => {
+describe('動態每日可用', () => {
   it('今天開始前剩 6,000、剩 30 天 → 今日額度 200；今天花 80 → 還可花 120', () => {
     expect(todayAllowance(600000, 8000, 30)).toEqual({ todayBudget: 20000, todayLeft: 12000, spentToday: 8000 });
   });

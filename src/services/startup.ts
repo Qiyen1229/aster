@@ -84,26 +84,18 @@ export async function runStartupTasks() {
   })();
   await Promise.all([network, step('reminders', () => runReminderChecks())]);
 
-  // Stage 3：再錯開 1 秒後處理推播排程與電子發票載具
+  // Stage 3：再錯開 1 秒後處理推播排程
   await pause(1000);
   await Promise.all([
     (async () => {
       await step('outgoing', () => import('./outgoing').then((m) => m.refreshOutgoingActive()));
       if (useSettings.getState().notify.push || (await import('./outgoing').then((m) => m.hasActiveChannels()))) await step('push', () => import('./push').then((m) => m.schedulePush()));
     })(),
-    step('carrier', async () => {
-      const r = await (await import('./carrier')).syncCarrier();
-      if (r && (r.created || r.matched)) {
-        notifyUser({ text: `電子發票：新記 ${r.created} 筆${r.matched ? `、對到 ${r.matched} 筆手動記帳` : ''}${r.usedDefault ? `（${r.usedDefault} 筆記到預設帳戶）` : ''}` });
-      }
-    }),
   ]);
 
-  // Stage 4：較重的本機掃描（發票對獎 → 除息提醒 → 異常偵測）依序執行並讓出主執行緒，避免與網路任務撞車
+  // Stage 4：較重的本機掃描（發票對獎 → 異常偵測）依序執行並讓出主執行緒，避免與網路任務撞車
   await pause(1500);
   await step('invoicePrize', () => import('./invoicePrize').then((m) => m.checkPrizesOnStartup()));
-  await pause(120);
-  await step('taxplan', () => import('./taxplan').then((m) => m.notifyUpcomingDividends()));
   await pause(120);
   await step('insights', () => import('./insights').then((m) => m.runInsights({ notifyNew: true })));
   await pause(120);

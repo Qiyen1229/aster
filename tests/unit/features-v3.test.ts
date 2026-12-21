@@ -141,49 +141,6 @@ describe('電子發票', () => {
   });
 });
 
-describe('財務自由試算', () => {
-  it('可重現、機率遞增、存越多越早達成', async () => {
-    const { simulateFire } = await import('@/domain/fire');
-    const base = { currentAge: 30, retireAge: 50, endAge: 90, netWorth: 1_000_000, annualExpense: 600_000, annualSaving: 400_000, expectedReturn: 0.06, volatility: 0.15, inflation: 0.02, withdrawalRate: 0.04, runs: 500, seed: 7 };
-    const a = simulateFire(base);
-    expect(simulateFire(base)).toEqual(a);
-    for (let i = 1; i < a.fiProbability.length; i++) expect(a.fiProbability[i]).toBeGreaterThanOrEqual(a.fiProbability[i - 1]);
-    expect(a.target[0]).toBe(15_000_000);
-    expect(a.medianFiAge).not.toBeNull();
-    const more = simulateFire({ ...base, annualSaving: 800_000 });
-    expect(more.medianFiAge!).toBeLessThan(a.medianFiAge!);
-    expect(more.retireSuccess).toBeGreaterThanOrEqual(a.retireSuccess);
-    // 沒有波動時，模擬中位數＝確定性試算
-    const flat = simulateFire({ ...base, volatility: 0 });
-    expect(flat.medianFiAge).toBe(flat.deterministicFiAge);
-  });
-});
-
-describe('稅務彙總', () => {
-  it('累進稅額與股利課稅方式比較', async () => {
-    const { progressiveTax, summarizeTax, DEFAULT_TAX_PARAMS } = await import('@/domain/tax');
-    expect(progressiveTax(590_000, DEFAULT_TAX_PARAMS.brackets)).toBe(29_500);
-    expect(progressiveTax(1_000_000, DEFAULT_TAX_PARAMS.brackets)).toBe(29_500 + 49_200);
-    const inc = { domesticDividend: 200_000, nhi: 0, foreignDividend: 0, foreignWithholding: 0, foreignRealized: 0, domesticRealized: 0 };
-    // 低所得：合併計稅（5% − 8.5% 抵減 → 退稅）較划算
-    const low = summarizeTax(inc, { ...DEFAULT_TAX_PARAMS, netIncome: 300_000 });
-    expect(low.better).toBe('combined');
-    expect(low.combined.net).toBe(10_000 - 17_000);
-    // 高所得（40%）：分開 28% 較划算
-    const high = summarizeTax({ ...inc, domesticDividend: 3_000_000 }, { ...DEFAULT_TAX_PARAMS, netIncome: 6_000_000 });
-    expect(high.better).toBe('separate');
-  });
-  it('海外所得未達 100 萬不計入；超過且基本所得額高時需補繳', async () => {
-    const { summarizeTax, DEFAULT_TAX_PARAMS } = await import('@/domain/tax');
-    const z = { domesticDividend: 0, nhi: 0, foreignWithholding: 0, domesticRealized: 0 };
-    expect(summarizeTax({ ...z, foreignDividend: 300_000, foreignRealized: 600_000 }, { ...DEFAULT_TAX_PARAMS, netIncome: 9_000_000 }).overseasIncluded).toBe(false);
-    const big = summarizeTax({ ...z, foreignDividend: 1_000_000, foreignRealized: 9_000_000 }, { ...DEFAULT_TAX_PARAMS, netIncome: 2_000_000 });
-    expect(big.overseasIncluded).toBe(true);
-    expect(big.basicTax).toBe(Math.round((12_000_000 - 7_500_000) * 0.2));
-    expect(big.amtDue).toBeGreaterThan(0);
-  });
-});
-
 describe('貸款攤還', () => {
   it('應剩本金、提前還款、利息拆分', async () => {
     const { loanStatus, splitPayment } = await import('@/domain/loan');

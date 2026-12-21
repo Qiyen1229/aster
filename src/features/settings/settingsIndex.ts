@@ -324,7 +324,7 @@ export const SETTINGS_INDEX: SettingIndexItem[] = [
     label: 'CSV 匯入',
     page: '設定 › 資料備份',
     route: '/settings/import',
-    keywords: ['匯入', 'CSV', 'Moze', '記帳軟體搬家'],
+    keywords: ['匯入', 'CSV', '對帳單'],
   },
   {
     id: 'data.health',

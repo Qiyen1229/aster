@@ -37,7 +37,7 @@ describe('操作助手：跨模組動作（記帳、轉帳、結清、買股、�
     { tool: 'buy_stock', args: { symbol: '0050', shares: 1000, price: null, account: '台新' } },
     { tool: 'settle_debt', args: { person: '小明', direction: 'i_owe_them', amount: 3500, account: '台新' } },
     { tool: 'goal_deposit', args: { goal: '日本旅遊', amount: 50000 } },
-    { tool: 'show_view', args: { view: 'fire', retire_age: 55 } },
+    { tool: 'show_view', args: { view: 'cashflow', days: 90 } },
   ];
 
   it('預覽：依序在帳戶餘額的工作副本上模擬，不寫入任何資料', async () => {
@@ -50,7 +50,7 @@ describe('操作助手：跨模組動作（記帳、轉帳、結清、買股、�
     expect(steps[0].preview.lines.join('\n')).toContain('$10,000 → $210,000');
     expect(steps[1].preview.lines.join('\n')).toContain('繳卡費');
     expect(steps[4].preview.lines.join('\n')).toContain('只記錄進度');
-    expect(steps[5].preview.view).toEqual({ kind: 'fire', params: { retire_age: 55 } });
+    expect(steps[5].preview.view).toEqual({ kind: 'cashflow', params: { days: 90 } });
     expect(summarizePlan(steps)).toMatchObject({ debtsSettled: 1, blocked: 0 });
     expect(JSON.stringify([await db.accounts.toArray(), await db.transactions.count()])).toBe(before);
   });
