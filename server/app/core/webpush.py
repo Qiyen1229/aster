@@ -87,17 +87,32 @@ class SendResult:
     retry: bool = False  # 暫時性失敗（連不上、429、5xx），可稍後再送
 
 
-# 最近一次失敗的原因（記憶體內，重啟歸零）；給「傳送測試推播」與狀態頁顯示
-last_failure: dict[str, object] = {}
+# 依使用者隔離的最近一次失敗紀錄（記憶體內，重啟歸零），避免跨使用者洩漏推播端點錯誤訊息
+_MAX_FAIL_USERS = 500
+_last_failures: dict[int, dict[str, object]] = {}
 
 
 def _host(endpoint: str) -> str:
     return urlparse(endpoint).netloc
 
 
+def record_user_failure(user_id: int, endpoint: str, status: int, detail: str) -> None:
+    if len(_last_failures) >= _MAX_FAIL_USERS and user_id not in _last_failures:
+        _last_failures.pop(next(iter(_last_failures)), None)
+    _last_failures[user_id] = {"host": _host(endpoint), "status": status, "detail": detail[:200], "at": int(time.time())}
+
+
+def clear_user_failure(user_id: int) -> None:
+    _last_failures.pop(user_id, None)
+
+
+def get_user_failure(user_id: int) -> dict[str, object]:
+    return dict(_last_failures.get(user_id) or {})
+
+
 def _record_failure(endpoint: str, status: int, detail: str) -> None:
-    last_failure.clear()
-    last_failure.update({"host": _host(endpoint), "status": status, "detail": detail[:200], "at": int(time.time())})
+    # 保留函式簽名相容；不再寫入全域共享 dict 以免跨使用者洩漏
+    _ = (endpoint, status, detail)
 
 
 def default_subject() -> str:
@@ -114,7 +129,6 @@ def send(endpoint: str, p256dh: str, auth: str, message: dict, subject: str | No
         }
         req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
         with urllib.request.urlopen(req, timeout=10) as r:  # noqa: S310 — endpoint 來自瀏覽器的 Push 服務
-            last_failure.clear()
             return SendResult(True, r.status, False)
     except urllib.error.HTTPError as e:
         try:

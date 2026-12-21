@@ -98,12 +98,16 @@ export function forecast(input: {
   return { series, start, end: series[series.length - 1].total, lowest, shortfalls, knownIn, knownOut, estimatedSpend: spent };
 }
 
-/** 估算每天的日常花費：期間內「不是週期、分期、投資」的支出總和 ÷ 天數 */
-export function dailyVariableSpend(txs: { type: string; baseAmountMinor: number; amountMinor?: number; split?: Transaction['split']; recurringRuleId?: string; installmentId?: string; stockTradeId?: string; transferId?: string; excludeFromStats?: boolean; deletedAt?: number | null }[], days: number): number {
+/** 估算每天的日常花費：期間內「不是週期、分期、投資」的淨支出總和（扣除退款抵銷） ÷ 天數 */
+export function dailyVariableSpend(txs: { type: string; baseAmountMinor: number; amountMinor?: number; split?: Transaction['split']; recurringRuleId?: string; installmentId?: string; stockTradeId?: string; transferId?: string; refundOfId?: string; excludeFromStats?: boolean; deletedAt?: number | null }[], days: number): number {
   let sum = 0;
   for (const t of txs) {
-    if (t.deletedAt || t.type !== 'expense' || t.recurringRuleId || t.installmentId || t.stockTradeId || t.transferId || t.excludeFromStats) continue;
-    sum += t.amountMinor === undefined ? t.baseAmountMinor : statAmount({ ...t, amountMinor: t.amountMinor });
+    if (t.deletedAt || t.recurringRuleId || t.installmentId || t.stockTradeId || t.transferId || t.excludeFromStats) continue;
+    if (t.type === 'expense') {
+      sum += t.amountMinor === undefined ? t.baseAmountMinor : statAmount({ ...t, amountMinor: t.amountMinor });
+    } else if (t.type === 'income' && t.refundOfId) {
+      sum -= t.amountMinor === undefined ? t.baseAmountMinor : statAmount({ ...t, amountMinor: t.amountMinor });
+    }
   }
-  return days > 0 ? Math.round(sum / days) : 0;
+  return days > 0 ? Math.max(0, Math.round(sum / days)) : 0;
 }

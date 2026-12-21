@@ -216,6 +216,7 @@ export async function applyRemoteChanges(changes: SyncChange[]): Promise<Set<str
     for (let i = 0; i < parsed.length; i++) {
       const { c, key, oid } = parsed[i];
       const pending = pendings[i];
+      let needsRequeue = false;
       // 本機有更新、尚未上傳的版本 → 保留本機，稍後上傳
       if (pending && pending.at > c.updated_at) continue;
       const table = db.table(c.table);
@@ -239,30 +240,44 @@ export async function applyRemoteChanges(changes: SyncChange[]): Promise<Set<str
             };
             const last = Math.max(ls?.lastMatchedAt ?? 0, rs?.lastMatchedAt ?? 0);
             if (last > 0) mergedStats.lastMatchedAt = last;
+            const changedFromRemote = Object.keys(mergedStats).some((fk) => mergedStats[fk] !== rs?.[fk]);
+            if (changedFromRemote) needsRequeue = true;
             nextPayload = { ...c.payload, stats: mergedStats };
           }
         }
         if (pending && c.table === 'transactions') {
           const local = (await table.get(key as string)) as Record<string, unknown> | undefined;
           if (local) {
+            const remoteTags = Array.isArray(c.payload.tagIds) ? (c.payload.tagIds as string[]) : [];
+            const remoteAtts = Array.isArray(c.payload.attachmentIds) ? (c.payload.attachmentIds as string[]) : [];
             const mergedTags = Array.from(
               new Set([
                 ...(Array.isArray(local.tagIds) ? (local.tagIds as string[]) : []),
-                ...(Array.isArray(c.payload.tagIds) ? (c.payload.tagIds as string[]) : []),
+                ...remoteTags,
               ]),
             );
             const mergedAtts = Array.from(
               new Set([
                 ...(Array.isArray(local.attachmentIds) ? (local.attachmentIds as string[]) : []),
-                ...(Array.isArray(c.payload.attachmentIds) ? (c.payload.attachmentIds as string[]) : []),
+                ...remoteAtts,
               ]),
             );
+            const keepLocalNote = !c.payload.note && !!local.note;
+            const keepLocalProject = !c.payload.projectId && !!local.projectId;
+            if (
+              mergedTags.length !== remoteTags.length
+              || mergedAtts.length !== remoteAtts.length
+              || keepLocalNote
+              || keepLocalProject
+            ) {
+              needsRequeue = true;
+            }
             nextPayload = {
               ...c.payload,
               ...(mergedTags.length ? { tagIds: mergedTags } : {}),
               ...(mergedAtts.length ? { attachmentIds: mergedAtts } : {}),
-              ...(!c.payload.note && local.note ? { note: local.note } : {}),
-              ...(!c.payload.projectId && local.projectId ? { projectId: local.projectId } : {}),
+              ...(keepLocalNote ? { note: local.note } : {}),
+              ...(keepLocalProject ? { projectId: local.projectId } : {}),
             };
           }
         }
@@ -274,7 +289,9 @@ export async function applyRemoteChanges(changes: SyncChange[]): Promise<Set<str
         }
         await table.put(nextPayload);
       } else continue;
-      if (pending) {
+      if (needsRequeue) {
+        await db.sync_outbox.put({ id: oid, table: c.table as SyncedTable, key, at: Math.max(Date.now(), c.updated_at + 1) });
+      } else if (pending) {
         await db.sync_outbox.delete(oid);
         overwritten += 1;
       }

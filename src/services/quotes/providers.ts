@@ -168,48 +168,56 @@ const twseOpenApi: QuoteProvider = {
   async quote(refs) {
     const out: Quote[] = [];
     const want = new Set(refs.map((r) => r.symbol));
+    let firstErr: unknown = null;
     if (refs.some((r) => r.market === 'TWSE')) {
-      const list = await getJson<any[]>('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL');
-      for (const x of list) {
-        if (!want.has(x.Code)) continue;
-        const close = num(x.ClosingPrice);
-        const chg = num(x.Change) ?? '0';
-        if (!close) continue;
-        out.push({
-          market: 'TWSE', symbol: x.Code, name: x.Name, priceDec: close, prevCloseDec: new Decimal(close).minus(chg).toString(),
-          openDec: num(x.OpeningPrice) ?? undefined, highDec: num(x.HighestPrice) ?? undefined, lowDec: num(x.LowestPrice) ?? undefined,
-          volume: Number(x.TradeVolume) || undefined, marketTime: parseTwMarketTime(x.Date), source: 'twse-openapi',
-        });
-      }
+      try {
+        const list = await getJson<any[]>('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL');
+        for (const x of list) {
+          if (!want.has(x.Code)) continue;
+          const close = num(x.ClosingPrice);
+          const chg = num(x.Change) ?? '0';
+          if (!close) continue;
+          out.push({
+            market: 'TWSE', symbol: x.Code, name: x.Name, priceDec: close, prevCloseDec: new Decimal(close).minus(chg).toString(),
+            openDec: num(x.OpeningPrice) ?? undefined, highDec: num(x.HighestPrice) ?? undefined, lowDec: num(x.LowestPrice) ?? undefined,
+            volume: Number(x.TradeVolume) || undefined, marketTime: parseTwMarketTime(x.Date), source: 'twse-openapi',
+          });
+        }
+      } catch (e) { firstErr ??= e; }
     }
     if (refs.some((r) => r.market === 'TPEX')) {
-      const list = await getJson<any[]>('https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes');
-      for (const x of list) {
-        if (!want.has(x.SecuritiesCompanyCode)) continue;
-        const close = num(x.Close);
-        const chg = num(x.Change) ?? '0';
-        if (!close) continue;
-        out.push({
-          market: 'TPEX', symbol: x.SecuritiesCompanyCode, name: x.CompanyName, priceDec: close,
-          prevCloseDec: new Decimal(close).minus(chg).toString(), openDec: num(x.Open) ?? undefined,
-          highDec: num(x.High) ?? undefined, lowDec: num(x.Low) ?? undefined, marketTime: parseTwMarketTime(x.Date), source: 'tpex-openapi',
-        });
-      }
+      try {
+        const list = await getJson<any[]>('https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes');
+        for (const x of list) {
+          if (!want.has(x.SecuritiesCompanyCode)) continue;
+          const close = num(x.Close);
+          const chg = num(x.Change) ?? '0';
+          if (!close) continue;
+          out.push({
+            market: 'TPEX', symbol: x.SecuritiesCompanyCode, name: x.CompanyName, priceDec: close,
+            prevCloseDec: new Decimal(close).minus(chg).toString(), openDec: num(x.Open) ?? undefined,
+            highDec: num(x.High) ?? undefined, lowDec: num(x.Low) ?? undefined, marketTime: parseTwMarketTime(x.Date), source: 'tpex-openapi',
+          });
+        }
+      } catch (e) { firstErr ??= e; }
     }
     if (refs.some((r) => r.market === 'EMERGING')) {
-      const list = await getJson<any[]>('https://www.tpex.org.tw/openapi/v1/tpex_esb_latest_statistics');
-      for (const x of list) {
-        if (!want.has(x.SecuritiesCompanyCode)) continue;
-        const price = posNum(x.LatestPrice) ?? posNum(x.Average) ?? posNum(x.PreviousAveragePrice);
-        if (!price) continue;
-        const prev = posNum(x.PreviousAveragePrice) ?? price;
-        out.push({
-          market: 'EMERGING', symbol: x.SecuritiesCompanyCode, name: x.CompanyName, priceDec: price,
-          prevCloseDec: prev, highDec: posNum(x.Highest) ?? undefined, lowDec: posNum(x.Lowest) ?? undefined,
-          volume: Number(x.TransactionVolume) || undefined, marketTime: parseTwMarketTime(x.Date, x.Time), source: 'tpex-esb-openapi',
-        });
-      }
+      try {
+        const list = await getJson<any[]>('https://www.tpex.org.tw/openapi/v1/tpex_esb_latest_statistics');
+        for (const x of list) {
+          if (!want.has(x.SecuritiesCompanyCode)) continue;
+          const price = posNum(x.LatestPrice) ?? posNum(x.Average) ?? posNum(x.PreviousAveragePrice);
+          if (!price) continue;
+          const prev = posNum(x.PreviousAveragePrice) ?? price;
+          out.push({
+            market: 'EMERGING', symbol: x.SecuritiesCompanyCode, name: x.CompanyName, priceDec: price,
+            prevCloseDec: prev, highDec: posNum(x.Highest) ?? undefined, lowDec: posNum(x.Lowest) ?? undefined,
+            volume: Number(x.TransactionVolume) || undefined, marketTime: parseTwMarketTime(x.Date, x.Time), source: 'tpex-esb-openapi',
+          });
+        }
+      } catch (e) { firstErr ??= e; }
     }
+    if (!out.length && firstErr) throw firstErr;
     return out;
   },
 };
@@ -294,8 +302,14 @@ const finnhub: QuoteProvider = {
     const out: Quote[] = [];
     for (const r of refs.filter((x) => x.market === 'US')) {
       const j = await getJson(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(r.symbol)}&token=${encodeURIComponent(k)}`, { direct: true });
-      if (!j.c) continue;
-      out.push({ market: r.market, symbol: r.symbol, priceDec: String(j.c), prevCloseDec: String(j.pc), openDec: String(j.o), highDec: String(j.h), lowDec: String(j.l), marketTime: (j.t || Date.now() / 1000) * 1000, source: 'finnhub' });
+      const price = num(j.c);
+      if (!price) continue;
+      out.push({
+        market: r.market, symbol: r.symbol, priceDec: price,
+        prevCloseDec: num(j.pc) ?? price,
+        openDec: num(j.o) ?? undefined, highDec: num(j.h) ?? undefined, lowDec: num(j.l) ?? undefined,
+        marketTime: (Number(j.t) || Date.now() / 1000) * 1000, source: 'finnhub',
+      });
     }
     return out;
   },
@@ -310,8 +324,14 @@ const twelvedata: QuoteProvider = {
     const out: Quote[] = [];
     for (const r of refs.filter((x) => x.market === 'US')) {
       const j = await getJson(`https://api.twelvedata.com/quote?symbol=${encodeURIComponent(r.symbol)}&apikey=${encodeURIComponent(k)}`, { direct: true });
-      if (!j.close) continue;
-      out.push({ market: r.market, symbol: r.symbol, name: j.name, priceDec: String(j.close), prevCloseDec: j.previous_close != null ? String(j.previous_close) : String(j.close), openDec: j.open, highDec: j.high, lowDec: j.low, volume: Number(j.volume) || undefined, marketTime: (Number(j.timestamp) || Date.now() / 1000) * 1000, source: 'twelvedata' });
+      const close = num(j.close);
+      if (!close) continue;
+      out.push({
+        market: r.market, symbol: r.symbol, name: j.name, priceDec: close,
+        prevCloseDec: num(j.previous_close) ?? close,
+        openDec: num(j.open) ?? undefined, highDec: num(j.high) ?? undefined, lowDec: num(j.low) ?? undefined,
+        volume: Number(j.volume) || undefined, marketTime: (Number(j.timestamp) || Date.now() / 1000) * 1000, source: 'twelvedata',
+      });
     }
     return out;
   },

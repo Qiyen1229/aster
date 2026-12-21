@@ -263,9 +263,18 @@ export default function App() {
   useEffect(() => {
     const NAV_CACHE = 'aster-nav';
     const NAV_KEY = '/__pending_nav';
-    const go = (raw?: string) => {
+    const seenNavIds = new Set<string>();
+    const go = (raw?: string, navId?: string) => {
       if (!raw || typeof raw !== 'string') return;
+      if (navId) {
+        if (seenNavIds.has(navId)) return;
+        seenNavIds.add(navId);
+        if (seenNavIds.size > 32) seenNavIds.delete(seenNavIds.values().next().value!);
+      }
       const path = raw.startsWith('/') ? raw : '/';
+      if (path === '/inbox' || path.startsWith('/inbox?')) {
+        void loadInboxPage?.();
+      }
       navigate(path);
       if (path === '/inbox' || path.startsWith('/inbox?')) {
         window.dispatchEvent(new CustomEvent('aster:inbox-refresh'));
@@ -283,7 +292,7 @@ export default function App() {
         if (!res) return;
         await cache.delete(NAV_KEY);
         const data = (await res.json()) as { url?: string; ts?: number };
-        if (typeof data?.url === 'string' && typeof data?.ts === 'number' && Date.now() - data.ts < 30_000) {
+        if (typeof data?.url === 'string' && typeof data?.ts === 'number' && Date.now() - data.ts < 120_000) {
           go(data.url);
         }
       } catch {
@@ -291,11 +300,15 @@ export default function App() {
       }
     };
     const onSwMsg = (e: MessageEvent) => {
-      const d = e.data as { type?: string; url?: string } | undefined;
+      const d = e.data as { type?: string; url?: string; navId?: string } | undefined;
       if (d?.type === 'aster:navigate') {
         void clearPendingNav();
-        go(d.url);
+        go(d.url, d.navId);
       }
+    };
+    const onGoto = (e: Event) => {
+      const path = (e as CustomEvent<string>).detail;
+      if (typeof path === 'string') go(path);
     };
     const onVisible = () => {
       if (document.visibilityState === 'visible') void consumePendingNav();
@@ -304,6 +317,7 @@ export default function App() {
 
     void consumePendingNav();
     if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', onSwMsg);
+    window.addEventListener('aster:goto', onGoto);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onFocusOrShow);
     window.addEventListener('pageshow', onFocusOrShow);
@@ -327,6 +341,7 @@ export default function App() {
 
     return () => {
       if ('serviceWorker' in navigator) navigator.serviceWorker.removeEventListener('message', onSwMsg);
+      window.removeEventListener('aster:goto', onGoto);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onFocusOrShow);
       window.removeEventListener('pageshow', onFocusOrShow);
@@ -344,9 +359,12 @@ export default function App() {
     if (!onboarded) return;
     let stop: (() => void) | undefined;
     const stopPrefetch = prefetchCoreTabsIdle();
+    const initialPath = typeof window !== 'undefined' ? window.location.pathname : '/';
+    const onInboxEntry = initialPath === '/inbox' || initialPath.startsWith('/inbox?');
+    const delayMs = onInboxEntry ? 0 : 800;
     const t = setTimeout(() => {
-      void import('./services/startup').then((m) => { void m.runStartupTasks(); stop = m.startAutoRefresh(); });
-    }, 800);
+      void import('./services/startup').then((m) => { void m.runStartupTasks({ prioritizeInbox: onInboxEntry }); stop = m.startAutoRefresh(); });
+    }, delayMs);
     return () => { clearTimeout(t); stop?.(); stopPrefetch(); };
   }, [onboarded]);
   useEffect(() => installAutoLock(), []);

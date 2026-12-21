@@ -347,11 +347,14 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
     const t = await lastTransaction();
     if (!t) { useUI.getState().showSnack({ text: '還沒有上一筆' }); return; }
     catTouched.current = true;
-    setMode(t.type === 'transfer_fee' ? 'expense' : t.type);
-    setCatByKind((s) => ({ ...s, [t.type]: t.categoryId }));
+    const nextMode = t.type === 'transfer_fee' ? 'expense' : t.type;
+    setMode(nextMode);
+    if (nextMode === 'expense' || nextMode === 'income') {
+      setCatByKind((s) => ({ ...s, [nextMode]: t.categoryId }));
+      catPickedByKind.current[nextMode] = true;
+    }
     const c = catMap.get(t.categoryId);
     setMainOpen(c?.parentId || t.categoryId);
-    if (t.type === 'expense' || t.type === 'income') catPickedByKind.current[t.type] = true;
     setCatPicking(false); setAccountId(t.accountId); setCurrency(t.currency);
     setExpr(fromMinor(t.amountMinor, t.currency).toString()); setNote(t.note); setTagIds(t.tagIds); setPicker(null);
   };
@@ -484,7 +487,7 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
                 mode={mode} loan={loan} loanViaAccount={loanViaAccount} accountsCount={accounts.length}
                 account={account} toAccount={toAccount} date={date} dateLabel={dateLabel} time={time}
                 fee={fee} showAdvanced={showAdvanced} advCount={advCount}
-                onCreateAccount={() => { onClose(); window.history.pushState({}, '', '/accounts'); window.dispatchEvent(new PopStateEvent('popstate')); }}
+                onCreateAccount={() => { onClose(); window.dispatchEvent(new CustomEvent('aster:goto', { detail: '/accounts' })); }}
                 onOpenPicker={setPicker} onFeeChange={setFee} onToggleMore={() => setMoreOpen((v) => !v)}
               />
 

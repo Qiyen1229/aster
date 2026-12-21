@@ -118,6 +118,8 @@ def test_extract_email_text_and_poll_imap(monkeypatch, api):
             if cmd == "fetch":
                 uid, spec = args[0], args[1]
                 fetch_specs.append(spec)
+                if spec == "(RFC822.SIZE)":
+                    return ("OK", [f"1 (RFC822.SIZE {len(messages[uid])})".encode("ascii")])
                 return ("OK", [(b"1 (BODY[] ...)", messages[uid])])
             if cmd == "store":
                 uid, op, flag = args[0], args[1], args[2]
@@ -143,7 +145,8 @@ def test_extract_email_text_and_poll_imap(monkeypatch, api):
         added = poll_imap_once(db)
     assert added == 2
     assert select_readonly == [False]
-    assert all(spec == "(BODY.PEEK[])" for spec in fetch_specs)
+    assert all(spec in ("(RFC822.SIZE)", "(BODY.PEEK[])") for spec in fetch_specs)
+    assert "(BODY.PEEK[])" in fetch_specs
     # 雜訊信件與空白信件、有效信件都應被標記為 \Seen，避免重複占用前 20 筆配額或卡住輪詢
     assert seen_uids == {b"1", b"2", b"3", b"4"}
     # 推播在 commit 後觸發

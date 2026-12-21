@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import math
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -92,6 +93,24 @@ class EventRequest(BaseModel):
     @classmethod
     def _level(cls, v: str) -> str:
         return v if v in ("info", "success", "warn", "alert") else "info"
+
+    @field_validator("fields")
+    @classmethod
+    def _fields_cap(cls, v: list[tuple[str, str]]) -> list[tuple[str, str]]:
+        out: list[tuple[str, str]] = []
+        for k, val in v:
+            if len(k) > 60 or len(val) > 200:
+                raise ValueError("通知欄位文字過長")
+            out.append((k, val))
+        return out
+
+    @field_validator("bars")
+    @classmethod
+    def _bars_finite(cls, v: list[BarItem]) -> list[BarItem]:
+        for b in v:
+            if not math.isfinite(b.pct):
+                raise ValueError("圖表百分比必須為有限數值")
+        return v
 
 
 class EventResult(BaseModel):

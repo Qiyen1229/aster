@@ -71,9 +71,13 @@ async function aiBgPost<T>(path: string, body: unknown): Promise<T> {
     aiCircuitOpenUntil = 0;
     return res;
   } catch (err) {
-    aiBgFailCount += 1;
-    if (aiBgFailCount >= AI_CB_THRESHOLD) {
-      aiCircuitOpenUntil = Date.now() + AI_CB_COOLDOWN_MS;
+    const status = (err as { status?: number } | null | undefined)?.status;
+    // 4xx（429 除外）屬於請求本身錯誤，不應誤觸全站 AI 斷路器
+    if (!(typeof status === 'number' && status >= 400 && status < 500 && status !== 429)) {
+      aiBgFailCount += 1;
+      if (aiBgFailCount >= AI_CB_THRESHOLD) {
+        aiCircuitOpenUntil = Date.now() + AI_CB_COOLDOWN_MS;
+      }
     }
     throw err;
   } finally {
@@ -100,7 +104,8 @@ export function aiParse(text: string) {
 async function aiParseOnce(text: string): Promise<{ drafts: DraftEntry[]; quota: AiQuota }> {
   const ctx = await parseContext();
   const names = namesForAi({ today: ctx.today, accounts: ctx.accounts, categories: ctx.categories });
-  const res = await aiPost<{ entries: AiEntry[]; quota: AiQuota }>('/ai/parse-entry', { text, ...names, today: ctx.today });
+  const safeText = sanitizeForAi(text);
+  const res = await aiPost<{ entries: AiEntry[]; quota: AiQuota }>('/ai/parse-entry', { text: safeText, ...names, today: ctx.today });
   return { drafts: aiEntriesToDrafts(res.entries, ctx, text), quota: res.quota };
 }
 
@@ -281,14 +286,14 @@ const PRICE_TTL = 30 * 24 * 3600_000;
  * 同類型、同價位的結果快取 30 天，重複的消費不會再問。呼叫失敗或沒開 AI 時回傳 null（不影響記帳）。
  */
 export async function aiPriceCheck(input: PriceCheckInput): Promise<PriceVerdict | null> {
-  if (!aiEnabledLocally() || !useSettings.getState().insights?.aiPrice) return null;
+  if (!aiEnabledLocally() || !useSettings.getState().insights?.aiPrice || isAiCircuitOpen()) return null;
   const note = sanitizeForAi(input.note).slice(0, 80);
   // 價位分桶（約每 1.4 倍一桶）：差不多價位的同類消費共用結果
-  const key = `pc:${hashJson({ c: input.category, n: note.toLowerCase().replace(/[\d\s]+/g, ''), b: Math.round(Math.log2(input.amount) * 2), cur: input.currency })}`;
+  const key = `pc:${hashJson({ c: input.category, n: note.toLowerCase().replace(/[\d\s]+/g, ''), b: Math.round(Math.log2(Math.max(1e-6, input.amount)) * 2), cur: input.currency })}`;
   const hit = (await db.meta.get(key).catch(() => undefined))?.value as { at: number; v: PriceVerdict } | undefined;
   if (hit && Date.now() - hit.at < PRICE_TTL) return hit.v;
   try {
-    const v = await aiPost<PriceVerdict>('/ai/price-check', { category: input.category, note, amount: input.amount, currency: input.currency, date: input.date, usual: input.usual });
+    const v = await aiBgPost<PriceVerdict>('/ai/price-check', { category: input.category, note, amount: input.amount, currency: input.currency, date: input.date, usual: input.usual });
     await db.meta.put({ key, value: { at: Date.now(), v } }).catch(() => undefined);
     return v;
   } catch {
@@ -313,7 +318,7 @@ export async function aiAgentPlan(text: string, screen?: string, onPartial?: (su
   const owing = new Set(debts.filter((d) => !d.deletedAt && !d.settled).map((d) => d.personId));
   // 使用者主動附上「目前畫面」時，把摘要放在需求前面（只有名稱與統計數字，內容會出現在「查看送出過什麼」）
   const body = {
-    text: `${screen ? `【目前畫面】${screen.slice(0, 160)}\n` : ''}${text.trim().slice(0, 300)}`, today: ctx.today,
+    text: `${screen ? `【目前畫面】${sanitizeForAi(screen).slice(0, 160)}\n` : ''}${sanitizeForAi(text).trim().slice(0, 300)}`, today: ctx.today,
     categories: uniq(cats.filter((c) => !c.archived && !c.deletedAt && !c.system).map((c) => c.name)).slice(0, 120),
     accounts: uniq(accs.filter((a) => !a.archived && !a.deletedAt).map((a) => a.name)).slice(0, 40),
     people: uniq(people.filter((p) => !p.deletedAt && owing.has(p.id)).map((p) => p.name)).slice(0, 60),
@@ -324,7 +329,7 @@ export async function aiAgentPlan(text: string, screen?: string, onPartial?: (su
     tags: uniq(tags.map((t) => t.name)).slice(0, 60),
     durables: uniq(durables.filter((x) => !x.deletedAt && x.status === 'active').map((x) => x.name)).slice(0, 60),
     // 提到收件匣才送待確認項目的標籤（只送商家／備註，不送金額）
-    inbox: /收件[匣夾]/.test(text) ? (await loadInboxReadOnly().catch(() => [])).slice(0, 30).map((e) => (e.item.merchant || e.drafts[0]?.note || e.item.text.slice(0, 20)).slice(0, 30)) : [],
+    inbox: /收件[匣夾]/.test(text) ? (await loadInboxReadOnly().catch(() => [])).slice(0, 30).map((e) => sanitizeForAi(e.item.merchant || e.drafts[0]?.note || e.item.text.slice(0, 20)).slice(0, 30)) : [],
   };
   if (onPartial) {
     // 串流版：規劃摘要（「我打算做什麼」）一邊生成一邊回報；步驟要等完整驗證後才在最後一次送出

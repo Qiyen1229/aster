@@ -259,6 +259,7 @@ function validateRelations(data: BackupRows, includePhotos = 'attachments' in da
   for (const [name, rows] of Object.entries(data)) {
     if (DEVICE_STATE_TABLES.has(name) || name === 'settings' || name === 'reminders') continue;
     for (const row of rows) {
+      if (row.deletedAt) continue;
       relationFields(row, name);
       if (name === 'categories') ref(row.parentId, 'categories', name);
       for (const field of ['template', 'payload', 'split', 'credit', 'brokerage', 'loan']) if (objectRow(row[field])) relationFields(row[field], name);
@@ -272,7 +273,6 @@ function validateRelations(data: BackupRows, includePhotos = 'attachments' in da
           if (total !== BigInt(row.amountMinor as number)) badBackup(`${name}.分帳金額不一致`);
         }
       }
-      if (row.deletedAt) continue;
       if (name === 'transactions') {
         const id = row.accountId as string;
         const effect = BigInt(row.accountAmountMinor as number) * (row.type === 'expense' || row.type === 'transfer_fee' ? -1n : 1n);

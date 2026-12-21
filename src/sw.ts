@@ -82,12 +82,13 @@ self.addEventListener('notificationclick', (event) => {
     for (const c of list) {
       if ('focus' in c) {
         const wc = c as WindowClient;
-        // 先 focus 喚醒 WebView，再送 postMessage（並於 250ms 後補送一次以防 JS 主執行緒剛解凍）
+        const navId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        // 先 focus 喚醒 WebView，再送帶 navId 的 postMessage（並於 250ms 後補送同一 navId，前端會依 navId 去重）
         await wc.focus().catch(() => undefined);
-        wc.postMessage({ type: 'aster:navigate', url: targetPath });
+        wc.postMessage({ type: 'aster:navigate', url: targetPath, navId });
         await new Promise<void>((resolve) => {
           setTimeout(() => {
-            try { wc.postMessage({ type: 'aster:navigate', url: targetPath }); } catch { /* 忽略 */ }
+            try { wc.postMessage({ type: 'aster:navigate', url: targetPath, navId }); } catch { /* 忽略 */ }
             resolve();
           }, 250);
         });

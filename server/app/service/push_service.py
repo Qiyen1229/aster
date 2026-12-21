@@ -62,7 +62,7 @@ class PushService:
 
     def status(self, user: User, device_id: str | None) -> PushStatus:
         subs = self.db.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all()
-        fail = webpush.last_failure
+        fail = webpush.get_user_failure(user.id)
         q = select(PushSchedule).where(PushSchedule.user_id == user.id, PushSchedule.sent.is_(False))
         if device_id:
             q = q.where(PushSchedule.device_id == device_id)
@@ -133,7 +133,9 @@ class PushService:
             if r.ok:
                 rep.ok += 1
                 sub.last_ok_at = utcnow()
+                webpush.clear_user_failure(user_id)
             else:
+                webpush.record_user_failure(user_id, sub.endpoint, r.status, r.detail)
                 rep.failed.append(f"{urlparse(sub.endpoint).hostname} 回應 {r.status or '連線失敗'}" + (f"（{r.detail[:80]}）" if r.detail else ""))
                 rep.retry = rep.retry or r.retry
                 if r.gone:

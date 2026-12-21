@@ -134,8 +134,15 @@ async function load() {
   // 帳戶記憶：同一個商家通常用哪個帳戶付款（沿用分類記憶的索引結構，categoryId 欄位放帳戶 id）
   const accItems = usable.filter((t) => liveAcc.has(t.accountId))
     .flatMap((t) => texts(t).map((text) => ({ text, categoryId: t.accountId, kind: t.type as CategoryKind, ts: t.ts })));
+  const liveRules = rules
+    .filter((r) => !r.deletedAt)
+    .flatMap((r) => {
+      if (!r.categoryId || live.has(r.categoryId)) return [r];
+      const hasOtherAction = Boolean((r.accountId && liveAcc.has(r.accountId)) || r.tagIds?.length || r.projectId || r.renameNote);
+      return hasOtherAction ? [{ ...r, categoryId: '' }] : [];
+    });
   cache = {
-    dbName: database.name, at: Date.now(), rules: rules.filter((r) => !r.deletedAt && (!r.categoryId || live.has(r.categoryId))),
+    dbName: database.name, at: Date.now(), rules: liveRules,
     memory: buildMemory(items), accounts: buildMemory(accItems),
     cats: cats.filter((c) => !c.archived && !c.deletedAt),
     aliasOverrides: aliases.map((a) => ({ rawKey: a.rawKey, alias: a.alias })),
@@ -377,6 +384,9 @@ export async function learnImplicitMapping(opts: {
     const existing = (await db.rules.toArray()).find(
       (r) =>
         !r.deletedAt &&
+        r.enabled !== false &&
+        r.status !== 'retired' &&
+        r.match === 'contains' &&
         r.kind === kind &&
         r.keyword.trim().toLowerCase() === kw.toLowerCase() &&
         (r.card ?? '') === targetCard &&
@@ -403,6 +413,8 @@ export async function learnImplicitMapping(opts: {
         categoryId: validCat,
         tagIds: [],
         accountId: opts.accountId,
+        ...(targetCard ? { card: targetCard } : {}),
+        ...(targetSource ? { source: targetSource } : {}),
         renameNote,
         enabled: true,
         priority: 50,

@@ -477,8 +477,12 @@ class AiService:
         t0 = time.monotonic()
         asr_url = get_settings().asr_url.strip()
         if asr_url:
+            if not ai_quota.read_limits(self.db).enabled:
+                raise ServiceError(503, "管理員已關閉 Cilo")
+            ai_tasks._global_rpm_guard()
             local_text = _transcribe_local(asr_url, body.audio_b64, body.format)
             if local_text:
+                ai_quota.record_free(self.db, user.id, "transcribe", "local", "asr")
                 ms = int((time.monotonic() - t0) * 1000)
                 log.info("AI transcribe user_id=%s provider=local ms=%d", user.id, ms)
                 return TranscribeResult(text=local_text, quota=self._quota(user))

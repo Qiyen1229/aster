@@ -67,6 +67,7 @@ export async function deleteOrArchiveAccount(id: string): Promise<'deleted' | 'a
     (await db.stock_trades.filter((t) => t.accountId === id || t.cashAccountId === id).count()) +
     (await db.dividends.where('accountId').equals(id).count()) +
     (await db.templates.filter((t) => t.payload.accountId === id).count()) +
+    (await db.merchant_aliases.filter((m) => m.accountId === id).count()) +
     (await db.accounts.filter((a) => a.id !== id && (a.brokerage?.settlementAccountId === id || a.credit?.autoPayAccountId === id || a.loan?.payFromAccountId === id)).count());
   if (used > 0) {
     await db.accounts.update(id, { archived: 1, updatedAt: Date.now() });

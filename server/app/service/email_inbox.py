@@ -23,8 +23,11 @@ from app.schema.inbox import HookItem
 from app.service.inbox_service import MAX_PENDING, InboxService, is_noise_notification
 
 log = logging.getLogger("aster.email_inbox")
+_SCRIPT_STYLE_RE = re.compile(r"<(?:script|style)\b[^>]*>.*?</(?:script|style)>", re.IGNORECASE | re.DOTALL)
 _TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"\s+")
+_SIZE_RE = re.compile(rb"RFC822\.SIZE\s+(\d+)", re.IGNORECASE)
+MAX_EMAIL_BYTES = 512 * 1024
 _FOOTER_NOISE_RE = re.compile(r"(?:Google\s*LLC|1600\s*Amphitheatre\s*Parkway|Mountain\s*View,\s*CA\s*\d{5})", re.IGNORECASE)
 EMAIL_DEDUPE_TTL = timedelta(days=90)
 
@@ -77,7 +80,8 @@ def extract_email_text(msg: Message) -> tuple[str, str, str]:
             else:
                 plain = raw
 
-    body = plain.strip() if plain.strip() else _WS_RE.sub(" ", _TAG_RE.sub(" ", html_fallback)).strip()
+    cleaned_html = _SCRIPT_STYLE_RE.sub(" ", html_fallback)
+    body = plain.strip() if plain.strip() else _WS_RE.sub(" ", _TAG_RE.sub(" ", cleaned_html)).strip()
     body = _FOOTER_NOISE_RE.sub("", body).strip()
     return sender, subject, body[:4000]
 
@@ -155,11 +159,23 @@ def poll_imap_once(db: Session) -> int:
             for uid in uids:
                 if pending >= MAX_PENDING:
                     break
+                styp, sdata = imap.uid("fetch", uid, "(RFC822.SIZE)")
+                if styp == "OK" and sdata:
+                    size_blob = b" ".join(
+                        p[0] if isinstance(p, tuple) else p
+                        for p in sdata
+                        if isinstance(p, (bytes, tuple)) and (not isinstance(p, tuple) or isinstance(p[0], bytes))
+                    )
+                    m_sz = _SIZE_RE.search(size_blob)
+                    if m_sz and int(m_sz.group(1)) > MAX_EMAIL_BYTES:
+                        log.warning("略過過大的通知信件（%s bytes > %d）", m_sz.group(1).decode(), MAX_EMAIL_BYTES)
+                        uids_to_mark_seen.append(uid)
+                        continue
                 ftyp, fdata = imap.uid("fetch", uid, "(BODY.PEEK[])")
                 if ftyp != "OK" or not fdata:
                     continue
                 raw_bytes = next((part[1] for part in fdata if isinstance(part, tuple) and isinstance(part[1], bytes)), None)
-                if not raw_bytes:
+                if not raw_bytes or len(raw_bytes) > MAX_EMAIL_BYTES:
                     continue
                 parsed = email.message_from_bytes(raw_bytes)
                 sender, subject, body = extract_email_text(parsed)

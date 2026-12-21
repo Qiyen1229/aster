@@ -189,12 +189,25 @@ export async function commitManualEntry(sourceId: string | undefined, save: () =
   });
 }
 
+export interface BookDraftsOpts {
+  sourceId?: string;
+  travelProjectId?: string;
+  updateLastAccount?: boolean;
+  mergeWithId?: number;
+  /** 由呼叫端在 Dexie 交易之外先行呼叫 reserveInboxSource 時設為 true，避免交易內發出網路請求。 */
+  skipReserve?: boolean;
+  /** 由呼叫端在 Dexie 交易之外預先解析完成的匯率金額（依 draft index）。 */
+  preResolvedAmounts?: Map<number, Awaited<ReturnType<typeof resolveAmounts>>>;
+  /** 由呼叫端在 Dexie 交易之外預先載入的 addInstallment，避免交易內 dynamic import。 */
+  addInstallmentFn?: (input: { id?: string; name: string; accountId: string; categoryId: string; principalMinor: number; currency: string; periods: number; aprDec: '0'; feeMinor: 0; feeMode: 'first'; firstDate: string }) => Promise<string>;
+}
+
 /** 一次記下多筆；回傳新增的帳目與轉帳 id（給「復原」用） */
-export async function bookDrafts(list: ResolvedDraft[], opts: { sourceId?: string; travelProjectId?: string; updateLastAccount?: boolean; mergeWithId?: number } = {}): Promise<{ txIds: string[]; transferIds: string[] }> {
+export async function bookDrafts(list: ResolvedDraft[], opts: BookDraftsOpts = {}): Promise<{ txIds: string[]; transferIds: string[] }> {
   const txIds: string[] = [], transferIds: string[] = [];
   const receiptKey = opts.sourceId ? `booked:${opts.sourceId}` : undefined;
   if (receiptKey && await db.meta.get(receiptKey)) {
-    if (opts.mergeWithId !== undefined) await reserveInboxSource(opts.sourceId, inboxDraftShape(list), opts.mergeWithId);
+    if (!opts.skipReserve && opts.mergeWithId !== undefined) await reserveInboxSource(opts.sourceId, inboxDraftShape(list), opts.mergeWithId);
     return { txIds, transferIds };
   }
   const accounts = new Map((await db.accounts.toArray()).map((a) => [a.id, a]));
@@ -225,7 +238,9 @@ export async function bookDrafts(list: ResolvedDraft[], opts: { sourceId?: strin
     } else if (d.kind === 'expense' && d.installmentPeriods && d.installmentPeriods >= 2 && d.installmentPeriods <= 60) {
       const { currency } = travelDraftDefaults(d, travel, acc.currency, st.baseCurrency);
       const principalMinor = toMinor(d.amount, currency);
-      await resolveAmounts({ type: 'expense', accountId: acc.id, categoryId: d.categoryId!, amountMinor: principalMinor, currency, date: d.date, ts });
+      if (!opts.preResolvedAmounts?.has(i)) {
+        await resolveAmounts({ type: 'expense', accountId: acc.id, categoryId: d.categoryId!, amountMinor: principalMinor, currency, date: d.date, ts });
+      }
       prepared.push({
         kind: 'installment',
         input: {
@@ -242,15 +257,34 @@ export async function bookDrafts(list: ResolvedDraft[], opts: { sourceId?: strin
         accountSource: d.accountSource, categorySource: d.categorySource,
         decisionId: d.decisionId,
       };
-      prepared.push({ kind: 'tx', input, amounts: await resolveAmounts(input), rules });
+      const amounts = opts.preResolvedAmounts?.get(i) ?? await resolveAmounts(input);
+      prepared.push({ kind: 'tx', input, amounts, rules });
     }
   }
-  if (list.length) await reserveInboxSource(opts.sourceId, inboxDraftShape(list), opts.mergeWithId);
-  const installmentsToAdd: Extract<typeof prepared[number], { kind: 'installment' }>[] = [];
-  await db.transaction('rw', [db.transactions, db.transfers, db.accounts, db.attachments, db.rules, db.meta, db.settings, db.exchange_rates], async () => {
+  if (list.length && !opts.skipReserve) await reserveInboxSource(opts.sourceId, inboxDraftShape(list), opts.mergeWithId);
+  const hasInstallment = prepared.some((p) => p.kind === 'installment');
+  const addInstallmentFn = hasInstallment
+    ? (opts.addInstallmentFn ?? (await import('@/db/repo/plan')).addInstallment)
+    : undefined;
+  const txTablesList = hasInstallment
+    ? [db.transactions, db.transfers, db.accounts, db.attachments, db.rules, db.meta, db.settings, db.exchange_rates, db.installments]
+    : [db.transactions, db.transfers, db.accounts, db.attachments, db.rules, db.meta, db.settings, db.exchange_rates];
+  await db.transaction('rw', txTablesList, async () => {
     if (receiptKey && await db.meta.get(receiptKey)) return;
     for (const p of prepared) {
-      if (p.kind === 'installment') { installmentsToAdd.push(p); continue; }
+      if (p.kind === 'installment') {
+        if (p.input.id) {
+          const exInst = await db.installments.get(p.input.id);
+          if (exInst && !exInst.deletedAt) continue;
+        }
+        const instId = await addInstallmentFn!(p.input);
+        const inst = await db.installments.get(instId);
+        for (const s of inst?.schedule ?? []) {
+          if (s.transactionId) txIds.push(s.transactionId);
+        }
+        for (const ruleId of p.rules) await countRuleHit(ruleId);
+        continue;
+      }
       if (p.input.id) {
         const [exTx, exTr] = await Promise.all([db.transactions.get(p.input.id), db.transfers.get(p.input.id)]);
         if ((exTx && !exTx.deletedAt) || (exTr && !exTr.deletedAt)) continue;
@@ -264,24 +298,8 @@ export async function bookDrafts(list: ResolvedDraft[], opts: { sourceId?: strin
       else transferIds.push((await addTransfer(p.input)).id);
       for (const ruleId of p.rules) await countRuleHit(ruleId);
     }
-    if (receiptKey && list.length && !installmentsToAdd.length) await db.meta.put({ key: receiptKey, value: { txIds, transferIds } });
-  });
-  if (installmentsToAdd.length) {
-    const { addInstallment } = await import('@/db/repo/plan');
-    for (const p of installmentsToAdd) {
-      if (p.input.id) {
-        const exInst = await db.installments.get(p.input.id);
-        if (exInst && !exInst.deletedAt) continue;
-      }
-      const instId = await addInstallment(p.input);
-      const inst = await db.installments.get(instId);
-      for (const s of inst?.schedule ?? []) {
-        if (s.transactionId) txIds.push(s.transactionId);
-      }
-      for (const ruleId of p.rules) await countRuleHit(ruleId);
-    }
     if (receiptKey && list.length) await db.meta.put({ key: receiptKey, value: { txIds, transferIds } });
-  }
+  });
   if (opts.updateLastAccount !== false && (txIds.length || transferIds.length)) useSettings.getState().set('lastAccountId', list[list.length - 1].accountId);
   return { txIds, transferIds };
 }

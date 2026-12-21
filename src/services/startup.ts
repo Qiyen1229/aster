@@ -51,7 +51,7 @@ export async function loadTwHolidays(): Promise<void> {
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 let started = false;
-export async function runStartupTasks() {
+export async function runStartupTasks(opts: { prioritizeInbox?: boolean } = {}) {
   if (started) return;
   started = true;
   const step = async (name: string, fn: () => Promise<unknown>) => {
@@ -59,6 +59,13 @@ export async function runStartupTasks() {
   };
   const base = useSettings.getState().baseCurrency;
   let created = 0, pending = 0;
+  // 若使用者是從推播／連結直接開進收件匣，先抓收件匣與預計扣款，再執行週期／分期補帳
+  if (opts.prioritizeInbox) {
+    await Promise.all([
+      step('inbox', () => import('./inbox').then((m) => m.refreshInbox())),
+      step('forecast', () => import('./forecast').then((m) => m.refreshForecastCount())),
+    ]);
+  }
   // Stage 1：體感最優先（週期／分期補帳、輕量監聽、收件匣與預計扣款）
   await step('recurring', async () => { const r = await processRecurring(); created += r.created; pending += r.pending; });
   await step('installments', async () => { created += await processInstallments(); });
@@ -67,10 +74,12 @@ export async function runStartupTasks() {
   }
   void step('newTxWatcher', () => import('./insights').then((m) => m.installNewTxWatcher()));
   void step('pushRefresh', () => import('./push').then((m) => m.installPushRefresh()));
-  await Promise.all([
-    step('forecast', () => import('./forecast').then((m) => m.refreshForecastCount())),
-    step('inbox', () => import('./inbox').then((m) => m.refreshInbox())),
-  ]);
+  if (!opts.prioritizeInbox) {
+    await Promise.all([
+      step('forecast', () => import('./forecast').then((m) => m.refreshForecastCount())),
+      step('inbox', () => import('./inbox').then((m) => m.refreshInbox())),
+    ]);
+  }
 
   // Stage 2：錯開 1.2 秒後再跑本機提醒與市場網路更新（匯率、休市日 → 股價 → 每日快照）
   await pause(1200);

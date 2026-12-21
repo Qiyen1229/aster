@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from collections.abc import Callable
 from datetime import date, timedelta
 
@@ -375,8 +376,11 @@ def v_agent_plan(data: object, categories: list[str], accounts: list[str], today
 
     def int_in(v: object, lo: int, hi: int) -> int | None:
         try:
-            n = int(_num(v))
-        except (TypeError, ValueError):
+            num = _num(v)
+            if not math.isfinite(num):
+                return None
+            n = int(num)
+        except (TypeError, ValueError, OverflowError):
             return None
         return n if lo <= n <= hi else None
 
@@ -420,8 +424,9 @@ def v_agent_plan(data: object, categories: list[str], accounts: list[str], today
             cat = catpick(a.get("category"))
             if amt is not None and (cat is not None or a.get("category") in (None, "")):
                 try:
-                    pct = int(_num(a.get("alert_percent")))
-                except (TypeError, ValueError):
+                    num = _num(a.get("alert_percent"))
+                    pct = int(num) if math.isfinite(num) else 80
+                except (TypeError, ValueError, OverflowError):
                     pct = 80
                 args = {"category": cat, "amount": amt, "alert_percent": min(100, max(1, pct)) if 1 <= pct <= 100 else 80}
         elif tool == "add_recurring":
@@ -430,8 +435,9 @@ def v_agent_plan(data: object, categories: list[str], accounts: list[str], today
             # 分類可以是 None（使用者沒說）：前端會自動帶「訂閱」或「其他」並在預覽提醒；有給但不在名單內的名稱仍視為壞資料
             if amt is not None and name and freq in ("month", "week", "year") and (cat or a.get("category") in (None, "")):
                 try:
-                    dom = int(_num(a.get("day")))
-                except (TypeError, ValueError):
+                    num = _num(a.get("day"))
+                    dom = int(num) if math.isfinite(num) else 0
+                except (TypeError, ValueError, OverflowError):
                     dom = 0
                 args = {"name": name, "amount": amt, "freq": freq, "day": dom if freq == "month" and 1 <= dom <= 31 else None, "category": cat,
                         "account": accpick(a.get("account")), "kind": a.get("kind") if a.get("kind") in ("expense", "subscription", "income") else "expense",
@@ -744,7 +750,14 @@ def v_invoice_classify(data: object, categories: list[str], total: float) -> dic
                 break
             amt = s.get("amount")
             cat = s.get("category")
-            if not isinstance(amt, (int, float)) or isinstance(amt, bool) or amt <= 0 or not isinstance(cat, str) or cat not in cat_set:
+            if (
+                not isinstance(amt, (int, float))
+                or isinstance(amt, bool)
+                or not math.isfinite(float(amt))
+                or amt <= 0
+                or not isinstance(cat, str)
+                or cat not in cat_set
+            ):
                 ok = False
                 break
             acc += float(amt)

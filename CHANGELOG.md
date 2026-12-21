@@ -1,5 +1,11 @@
 # 變更紀錄
 
+## 0.1.352（2026-12-21）— 第二批深度缺陷修復（11 項 P1 與 16 項核心 P2）
+- **後端與安全硬化（BS-5／BS-6／BS-8／BS-9／BS-11–15）**：Refresh token 寬限視窗限單次並保留 `replaced_by` 以防繞過重用偵測；`RateLimiter` 改條件式原子 `UPDATE` 消除 SQLite 競態；本地 ASR 納入停用總開關、全站 RPM 與用量紀錄；`webpush` 失敗紀錄改依使用者隔離避免跨帳號洩漏；`ai_tasks` 防護 `NaN`/`inf`/`OverflowError`；`outgoing.py` 安全截斷 Telegram HTML 並補 Discord 空標題／欄名預設；`schema/notify.py` 與 `schema/ai.py` 補欄位長度與有限浮點驗證；`cloud_prize.py` 限制 PDF 串流解壓與下載大小；`email_inbox.py` 先移除 `<style>/<script>` 並以 `RFC822.SIZE` 跳過超大信件。
+- **前端資料、同步與數學（FC-2／FC-3／FC-5／FC-7／FC-11／FC-17）**：`purge_deleted` 清空懸空 `auto_decisions.txId`／`feedback_signals.txId`／`debts.transactionId`；刪除帳戶／分類檢查 `merchant_aliases`；`backup.ts` `validateRelations` 跳過軟刪除列；`sync.ts` 衝突合併結果異於遠端時重新排入 outbox 避免遺失合併；`computeBudgets` 週期預估支援專案篩選、展開至期末與匯率換算；FinMind 股票名單去重改留最新 `date`；TWSE／TPEx／興櫃 OpenAPI 查詢彼此隔離錯誤並防字面 `"undefined"`；`dailyVariableSpend` 扣除退款抵銷。
+- **收件匣、AI 與代理人（IA-2／IA-3／IA-4／IA-8／IA-9／IA-18／IA-23／IA-25）**：`learnImplicitMapping` 持久化 `card`/`source` 並排除停用／退休／非 contains 規則；`autocat.ts` 保留分類失效但仍有其他有效動作的規則；`aiBackfill` 過濾封存／刪除／系統分類、交易內重查防覆蓋手動編輯、部分降級保留待補欄位並合併並發佇列；`aiParseOnce` 與 `aiAgentPlan` 統一過 `sanitizeForAi`；`agent.ts` 在交易外預做 `reserveInboxSource` 與匯率換算（含同計畫新建旅遊專案草稿）；`refunds.ts` 沖銷與債務結清補上 `reserveInboxSource`、`booked:*` 與 `merchant_aliases`；AI 斷路器不再被 4xx 誤觸且納入 `aiPriceCheck`。
+- **UI、效能與狀態（UI-3／UI-5／UI-7／UI-13）**：`sw.ts` 與 `App.tsx` 導入 `navId` 去重雙重導向、延長冷啟 pending-nav 快取至 120 秒、進入 `/inbox` 時立即預載並優先抓收件匣；`AiChat` `toggle()` 補錯誤回滾與 `busy` 鎖定、隱藏面板自動停麥克風；`AiExplain` 修正 `latestTxMs` 初始誤判過期與 `前往 Cilo 設定` 空白；`AddSheet` 改以 `aster:goto` 導向避免洗掉 Router state、修正 `copyLast` 非法 key，並移出 `setCatByKind` updater 內的 `setAutoCat`。
+
 ## 0.1.351（2026-12-21）— 補齊 MIT 授權、文件與守門對齊、港股舊資料降級保護、核心模組拆分與設定搜尋動效
 - **授權與使用入口**：新增根目錄 MIT `LICENSE`（保留 `LICENSE-LUCIDE.md`）；`README.md` 補上一般使用者「開始使用」入口（`https://aster.qiyen.me`＋iOS／Android PWA 加入主畫面步驟），移除已刪除的「稅務彙總／財務自由試算」欄位，並更新收據照片為支援 base64 跨裝置同步（768KB 上限、E2EE 開啟時加密）。
 - **文件防漂移與強化守門**：同步清理 `docs/ARCHITECTURE.md`、`docs/KNOWN_LIMITS.md`、`docs/SYNC.md`、`docs/DESIGN.md`、`docs/QA.md`、`docs/AI.md`、`docs/INBOX.md`、`index.html`、`vite.config.ts`、`src/stores/screenContext.ts`、`src/db/repo/settings.ts` 及零星過時註解中的已移除功能／`自架`／`NAS` 殘留；`scripts/check-docs.mjs` 擴大至 13 檔，新增 `LICENSE` 存在性與已移除功能宣稱守門規則。

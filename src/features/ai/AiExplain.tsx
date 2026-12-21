@@ -34,19 +34,19 @@ function ExplainShell({ title, hint, offHint, runLabel = '請 Cilo 解讀', run,
       if (t.updatedAt > max) max = t.updatedAt;
     });
     return max;
-  }, []) ?? 0;
-  const [res, setRes] = useState<{ v: InsightsValue; cached: boolean; quota?: string; key: string; analyzedTxMs: number } | null>(null);
+  }, []);
+  const [res, setRes] = useState<{ v: InsightsValue; cached: boolean; quota?: string; key: string; analyzedTxMs: number | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const shown = res?.key === resetKey ? res : null;
-  const dataChanged = !!shown && latestTxMs > shown.analyzedTxMs;
+  const dataChanged = !!shown && shown.analyzedTxMs !== null && latestTxMs !== undefined && latestTxMs > shown.analyzedTxMs;
   const style = margin === 'top' ? { marginTop: 12 } : { marginBottom: 12 };
 
   const go = async (force: boolean) => {
     setBusy(true); setErr('');
     try {
       const r = await run(force);
-      setRes({ v: r.value, cached: r.cached, quota: r.quota ? quotaLabel(r.quota) : undefined, key: resetKey, analyzedTxMs: latestTxMs });
+      setRes({ v: r.value, cached: r.cached, quota: r.quota ? quotaLabel(r.quota) : undefined, key: resetKey, analyzedTxMs: latestTxMs ?? null });
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
 
@@ -55,16 +55,21 @@ function ExplainShell({ title, hint, offHint, runLabel = '請 Cilo 解讀', run,
     let cancelled = false;
     void readCached().then((hit) => {
       if (cancelled || !hit) return;
-      setRes((prev) => (prev?.key === resetKey ? prev : { v: hit.value, cached: true, key: resetKey, analyzedTxMs: latestTxMs }));
+      setRes((prev) => (prev?.key === resetKey ? prev : { v: hit.value, cached: true, key: resetKey, analyzedTxMs: latestTxMs ?? null }));
     }).catch(() => undefined);
     return () => { cancelled = true; };
   }, [enabled, resetKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (latestTxMs === undefined) return;
+    setRes((prev) => (prev && prev.analyzedTxMs === null ? { ...prev, analyzedTxMs: latestTxMs } : prev));
+  }, [latestTxMs]);
 
   if (!enabled) {
     return (
       <section className="card" style={style}>
         <Hint id="ai.explain" title={title} hint={`${offHint}需要先在設定允許 Cilo 分析收支統計。`} />
-        <button className="btn small tinted" style={{ marginTop: 8 }} onClick={() => navigate('/settings/ai')}>前往 Cilo設定</button>
+        <button className="btn small tinted" style={{ marginTop: 8 }} onClick={() => navigate('/settings/ai')}>前往 Cilo 設定</button>
       </section>
     );
   }

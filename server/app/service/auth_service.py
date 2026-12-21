@@ -34,6 +34,21 @@ from app.service.push_service import PushService
 log = logging.getLogger("aster.auth")
 # 兩個分頁同時刷新時，舊權杖在這段時間內再次使用不視為遭竊
 REFRESH_REUSE_GRACE = timedelta(seconds=30)
+_GRACE_USED_MAX = 2000
+_grace_used: dict[str, datetime] = {}
+
+
+def _consume_grace_once(jti: str, now: datetime) -> bool:
+    """每個已輪替的 refresh token 在寬限視窗內最多允許一次並發重試。"""
+    expired = [k for k, ts in _grace_used.items() if now - ts > REFRESH_REUSE_GRACE]
+    for k in expired:
+        _grace_used.pop(k, None)
+    if jti in _grace_used:
+        return False
+    if len(_grace_used) >= _GRACE_USED_MAX:
+        _grace_used.pop(next(iter(_grace_used)), None)
+    _grace_used[jti] = now
+    return True
 
 
 @dataclass
@@ -477,15 +492,31 @@ class AuthService:
         if row.revoked_at:
             ua = (client.user_agent or "")[:512]
             same_device = (row.user_agent == ua) if (row.user_agent or ua) else (row.ip == client.ip)
-            if row.replaced_by and now - row.revoked_at <= REFRESH_REUSE_GRACE and same_device:
-                # 良性重複刷新（含行動網路切換 IP）：保留既有家族內的已發權杖，避免競態導致瀏覽器 Cookie 作廢
-                pass
-            else:
-                self.tokens.revoke_family(row.family_id, now)
-                self.audit.record("auth.refresh_reuse", client, success=False, user_id=row.user_id, detail={"family": row.family_id[:8]})
+            child = self.tokens.get(row.replaced_by) if row.replaced_by else None
+            if (
+                row.replaced_by
+                and child is not None
+                and child.revoked_at is None
+                and child.expires_at > now
+                and now - row.revoked_at <= REFRESH_REUSE_GRACE
+                and same_device
+                and _consume_grace_once(payload["jti"], now)
+            ):
+                # 良性並發重複刷新（含行動網路切換 IP）：最多放行一次且不覆寫 row.replaced_by，保留重用偵測
+                user = self.users.get(row.user_id)
+                if not user or not user.is_active or payload.get("ver") != user.token_version:
+                    self.tokens.revoke_family(row.family_id, now)
+                    self.db.commit()
+                    raise ServiceError(401, "登入已失效，請重新登入")
+                tokens = self.issue_tokens(user, client, family_id=row.family_id)
+                user.last_seen_at = now
                 self.db.commit()
-                log.warning("偵測到 Refresh Token 重用，已撤銷整條權杖鏈 user_id=%s ip=%s", row.user_id, client.ip)
-                raise ServiceError(401, "登入狀態異常，請重新登入")
+                return user, tokens
+            self.tokens.revoke_family(row.family_id, now)
+            self.audit.record("auth.refresh_reuse", client, success=False, user_id=row.user_id, detail={"family": row.family_id[:8]})
+            self.db.commit()
+            log.warning("偵測到 Refresh Token 重用，已撤銷整條權杖鏈 user_id=%s ip=%s", row.user_id, client.ip)
+            raise ServiceError(401, "登入狀態異常，請重新登入")
         if row.expires_at <= now:
             raise ServiceError(401, "登入已過期，請重新登入")
         user = self.users.get(row.user_id)

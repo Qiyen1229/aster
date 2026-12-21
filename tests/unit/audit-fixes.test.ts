@@ -79,7 +79,7 @@ describe('稽核修復回歸驗證（通知跳轉、Calendar ARIA、CSV 同帳�
     const sw = readFileSync(resolve(process.cwd(), 'src/sw.ts'), 'utf8');
     expect(sw).toContain('aster-nav');
     expect(sw).toContain('await wc.focus()');
-    expect(sw).toContain("wc.postMessage({ type: 'aster:navigate', url: targetPath })");
+    expect(sw).toContain("wc.postMessage({ type: 'aster:navigate', url: targetPath, navId })");
 
     const app = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
     expect(app).toContain('aster-nav');

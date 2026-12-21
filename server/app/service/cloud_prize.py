@@ -174,12 +174,20 @@ def _iter_pdf_streams(pdf_path: Path):
             del buf[:end + 9]
 
 
+MAX_PDF_STREAM_BYTES = 16 * 1024 * 1024
+MAX_PDF_DOWNLOAD_BYTES = 128 * 1024 * 1024
+
+
 def extract_invoice_codes_from_pdf(pdf_path: Path) -> list[int]:
     """從 PDF 的 FlateDecode 串流萃取出排序且不重複的 5-byte 字軌編碼列表。"""
     codes: set[int] = set()
     for raw_stream in _iter_pdf_streams(pdf_path):
         try:
-            dec = zlib.decompress(raw_stream)
+            dobj = zlib.decompressobj()
+            dec = dobj.decompress(raw_stream, MAX_PDF_STREAM_BYTES)
+            if dobj.unconsumed_tail:
+                log.warning("略過過大的 PDF 壓縮串流（超過 %d bytes）", MAX_PDF_STREAM_BYTES)
+                continue
         except zlib.error:
             continue
         for match in _PDF_INVOICE_RE.findall(dec):
@@ -316,14 +324,22 @@ def lookup_numbers(period: str, numbers: list[str]) -> dict:
     }
 
 
-def _download_to_temp(url: str, dest: Path, timeout: int = 120) -> None:
+def _download_to_temp(url: str, dest: Path, timeout: int = 120, max_bytes: int = MAX_PDF_DOWNLOAD_BYTES) -> None:
     req = urllib.request.Request(url, headers={"User-Agent": "Aster-Invoice-Checker/1.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp, dest.open("wb") as out:  # noqa: S310 — 固定財政部稅務入口網網址
-        while True:
-            chunk = resp.read(256 * 1024)
-            if not chunk:
-                break
-            out.write(chunk)
+    total = 0
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp, dest.open("wb") as out:  # noqa: S310 — 固定財政部稅務入口網網址
+            while True:
+                chunk = resp.read(256 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ValueError(f"PDF 下載大小超過上限（{max_bytes} bytes）")
+                out.write(chunk)
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise
 
 
 def sync_cloud_prizes(force: bool = False) -> list[str]:

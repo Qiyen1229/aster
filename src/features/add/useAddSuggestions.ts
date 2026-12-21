@@ -106,10 +106,14 @@ export function useAddSuggestions({
         if (!alive || !finalSug || catTouched.current || !catMap.has(finalSug.categoryId)) return;
         const c = catMap.get(finalSug.categoryId)!;
         if (c.kind !== kind) return;
+        let prevCat = '';
         setCatByKind((cur) => {
-          if (cur[kind] !== finalSug!.categoryId) setAutoCat({ ...finalSug!, prev: cur[kind] });
+          prevCat = cur[kind];
           return { ...cur, [kind]: finalSug!.categoryId };
         });
+        if (prevCat && prevCat !== finalSug!.categoryId) {
+          setAutoCat({ ...finalSug!, prev: prevCat });
+        }
         setMainOpen(c.parentId || c.id);
         catPickedByKind.current[kind] = true;
         setCatPicking(false);

@@ -228,30 +228,42 @@ def _discord(cfg: dict, n: Notice) -> tuple[str, dict, dict]:
     if n.bars:
         bar_lines = [f"{b.label[:12]} `{_mini_bar_text(b.pct)}` {round(max(0.0, min(100.0, b.pct)))}% {b.value[:20]}" for b in n.bars[:6]]
         desc_parts.append("\n".join(bar_lines))
-    embed: dict = {"title": n.title[:250], "description": "\n\n".join(desc_parts)[:3500], "color": LEVEL_COLOR.get(n.level, LEVEL_COLOR["info"]), "footer": {"text": "Aster 記帳"}}
+    embed: dict = {"title": (n.title.strip() or "Aster 通知")[:250], "description": "\n\n".join(desc_parts)[:3500], "color": LEVEL_COLOR.get(n.level, LEVEL_COLOR["info"]), "footer": {"text": "Aster 記帳"}}
     if n.url:
         embed["url"] = n.url
     if n.fields:
-        embed["fields"] = [{"name": k[:200], "value": (v or "—")[:900], "inline": True} for k, v in n.fields[:10]]
+        embed["fields"] = [{"name": (k.strip() or "—")[:200], "value": (v.strip() or "—")[:900], "inline": True} for k, v in n.fields[:10]]
     return cfg["url"] + "?wait=false", {"username": "Aster", "embeds": [embed]}, {}
 
 
 def _telegram(cfg: dict, n: Notice) -> tuple[str, dict, dict]:
-    lines = [f"{LEVEL_EMOJI.get(n.level, '')} <b>{escape(n.title)}</b>"]
+    header_lines = [f"{LEVEL_EMOJI.get(n.level, '')} <b>{escape((n.title.strip() or 'Aster 通知')[:120])}</b>"]
     if n.subtitle:
-        lines.append(f"<i>{escape(n.subtitle[:120])}</i>")
-    if n.body:
-        lines.append(escape(n.body))
+        header_lines.append(f"<i>{escape(n.subtitle[:120])}</i>")
+    tail_lines: list[str] = []
     for k, v in n.fields[:10]:
-        lines.append(f"<b>{escape(k)}</b>：{escape(v)}")
+        tail_lines.append(f"<b>{escape(k[:60])}</b>：{escape(v[:200])}")
     if n.bars:
-        lines.append("")
+        tail_lines.append("")
         for b in n.bars[:6]:
             pct = max(0.0, min(100.0, b.pct))
-            lines.append(f"{escape(b.label[:14])} <code>{_mini_bar_text(pct)}</code> {round(pct)}% {escape(b.value[:24])}")
+            tail_lines.append(f"{escape(b.label[:14])} <code>{_mini_bar_text(pct)}</code> {round(pct)}% {escape(b.value[:24])}")
     if n.url:
-        lines.append(f'<a href="{escape(n.url, quote=True)}">在 Aster 開啟</a>')
-    body = {"chat_id": cfg["chat_id"], "text": "\n".join(lines)[:4000], "parse_mode": "HTML", "disable_web_page_preview": True}
+        tail_lines.append(f'<a href="{escape(n.url, quote=True)}">在 Aster 開啟</a>')
+    # 依行組裝並先截斷純文字 body 再 HTML escape，避免切斷標籤或實體
+    fixed_len = sum(len(x) + 1 for x in header_lines) + sum(len(x) + 1 for x in tail_lines)
+    body_text = ""
+    if n.body:
+        budget = max(0, 3900 - fixed_len)
+        raw_body = n.body
+        while raw_body and len(escape(raw_body)) > budget:
+            raw_body = raw_body[: max(0, int(len(raw_body) * 0.8) - 1)]
+        body_text = escape(raw_body)
+    lines = header_lines + ([body_text] if body_text else []) + tail_lines
+    while len("\n".join(lines)) > 4000 and len(lines) > 1:
+        # 若固定區段仍過長，安全移除最後一行（避免切斷 HTML 標籤）
+        lines.pop(-2 if n.url and len(lines) > 2 else -1)
+    body = {"chat_id": cfg["chat_id"], "text": "\n".join(lines), "parse_mode": "HTML", "disable_web_page_preview": True}
     return f"https://api.telegram.org/bot{cfg['token']}/sendMessage", body, {}
 
 

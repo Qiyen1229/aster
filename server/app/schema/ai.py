@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime
 from typing import Any, Literal
 
@@ -507,6 +508,18 @@ class ReconcileExplainRequest(BaseModel):
     unmatched_ledger: list[str] = Field(default_factory=list, max_length=20)
     pending_inbox: list[str] = Field(default_factory=list, max_length=15)
     hints: list[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator("difference")
+    @classmethod
+    def _diff_finite(cls, v: float) -> float:
+        if not math.isfinite(v):
+            raise ValueError("差額必須為有限數值")
+        return v
+
+    @field_validator("unmatched_stmt", "unmatched_ledger", "pending_inbox", "hints")
+    @classmethod
+    def _items_cap(cls, v: list[str]) -> list[str]:
+        return [s[:200] for s in v]
 
 
 class ReconcileCause(BaseModel):

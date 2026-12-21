@@ -47,13 +47,18 @@ async function twList(): Promise<StockMeta[]> {
   let list: StockMeta[] = [];
   try {
     const j = await getJson('https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockInfo', { timeoutMs: 15000, retries: 1 });
-    const seen = new Set<string>();
+    const best = new Map<string, { date: string; meta: StockMeta }>();
     for (const x of j.data ?? []) {
-      if (seen.has(x.stock_id)) continue;
-      seen.add(x.stock_id);
+      const d = String(x.date ?? '');
+      const prev = best.get(x.stock_id);
+      if (prev && d < prev.date) continue;
       const market: Market = x.type === 'tpex' ? 'TPEX' : x.type === 'emerging' ? 'EMERGING' : 'TWSE';
-      list.push({ market, symbol: x.stock_id, name: x.stock_name, currency: 'TWD', assetType: twAssetType(x.stock_id, x.industry_category), industry: x.industry_category });
+      best.set(x.stock_id, {
+        date: d,
+        meta: { market, symbol: x.stock_id, name: x.stock_name, currency: 'TWD', assetType: twAssetType(x.stock_id, x.industry_category), industry: x.industry_category },
+      });
     }
+    list = [...best.values()].map((v) => v.meta);
   } catch { /* 改用 OpenAPI */ }
   if (list.length < 500) {
     try {

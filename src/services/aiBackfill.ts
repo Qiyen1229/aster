@@ -66,25 +66,29 @@ export async function runAiBackfill(now = Date.now()): Promise<number> {
     active.push({ item, note: tx.note, categoryId: tx.categoryId });
   }
 
+  const queueIds = new Set(queue.map((q) => q.txId));
   if (!active.length) {
-    await db.meta.put({ key: BACKFILL_KEY, value: [] });
+    await db.transaction('rw', [db.meta], async () => {
+      const cur = ((await db.meta.get(BACKFILL_KEY))?.value as AiBackfillItem[] | undefined) ?? [];
+      await db.meta.put({ key: BACKFILL_KEY, value: cur.filter((x) => !queueIds.has(x.txId)).slice(0, BACKFILL_MAX) });
+    });
     return 0;
   }
 
   const cats = await db.categories.toArray();
   const catNameById = new Map(cats.map((c) => [c.id, c.name]));
-  const nextQueue: AiBackfillItem[] = [];
+  const retryById = new Map<string, AiBackfillItem>();
   let updatedCount = 0;
 
   const catTargets = active.filter((a) => a.item.needCategory);
   const resolvedCategory = new Map<string, string>();
-  let anyDegraded = false;
+  let catDegraded = false;
 
   const mealBandOf = (h?: number) => (h === undefined ? 'u' : h >= 5 && h < 11 ? 'b' : h >= 11 && h < 16 ? 'l' : 'd');
   for (const kind of ['expense', 'income'] as const) {
     const sub = catTargets.filter((a) => a.item.kind === kind);
     if (!sub.length) continue;
-    const candidates = cats.filter((c) => c.kind === kind && c.name !== '其他');
+    const candidates = cats.filter((c) => !c.archived && !c.deletedAt && !c.system && c.kind === kind && c.name !== '其他');
     if (!candidates.length) continue;
     const byBand = new Map<string, typeof sub>();
     for (const item of sub) {
@@ -100,7 +104,7 @@ export async function runAiBackfill(now = Date.now()): Promise<number> {
         kind,
         group[0].item.eventHour,
       );
-      if (res.degraded) anyDegraded = true;
+      if (res.degraded) catDegraded = true;
       for (const [idx, catName] of res.map) {
         const hit = candidates.find((c) => c.name === catName);
         if (hit && group[idx]) resolvedCategory.set(group[idx].item.txId, hit.id);
@@ -110,6 +114,7 @@ export async function runAiBackfill(now = Date.now()): Promise<number> {
 
   const titleTargets = active.filter((a) => a.item.needTitle);
   const resolvedTitle = new Map<string, string>();
+  let titleDegraded = false;
   if (titleTargets.length && !isAiCircuitOpen(now)) {
     const res = await aiSimplifyTitlesWithStatus(
       titleTargets.map((t) => ({
@@ -118,27 +123,51 @@ export async function runAiBackfill(now = Date.now()): Promise<number> {
         kind: t.item.kind,
       })),
     );
-    if (res.degraded) anyDegraded = true;
+    if (res.degraded) titleDegraded = true;
     for (const [idx, clean] of res.map) {
       if (clean && titleTargets[idx]) resolvedTitle.set(titleTargets[idx].item.txId, clean);
     }
+  } else if (titleTargets.length) {
+    titleDegraded = true;
   }
 
   for (const { item } of active) {
     const nextCat = resolvedCategory.get(item.txId);
     const nextTitle = resolvedTitle.get(item.txId);
+    let applied = false;
     if (nextCat || nextTitle) {
-      const patch: Partial<Transaction> = { updatedAt: Date.now() };
-      if (nextCat) patch.categoryId = nextCat;
-      if (nextTitle) patch.note = nextTitle;
-      await db.transactions.update(item.txId, patch);
-      updatedCount += 1;
-    } else if (anyDegraded) {
-      nextQueue.push({ ...item, attempts: item.attempts + 1 });
+      applied = await db.transaction('rw', [db.transactions], async () => {
+        const cur = await db.transactions.get(item.txId);
+        if (!cur || cur.deletedAt || cur.note !== item.origNote || cur.categoryId !== item.origCategoryId) return false;
+        const patch: Partial<Transaction> = { updatedAt: Date.now() };
+        if (nextCat) patch.categoryId = nextCat;
+        if (nextTitle) patch.note = nextTitle;
+        await db.transactions.update(item.txId, patch);
+        return true;
+      });
+      if (applied) updatedCount += 1;
+    }
+    const stillNeedCat = item.needCategory && !nextCat && catDegraded;
+    const stillNeedTitle = item.needTitle && !nextTitle && titleDegraded;
+    if ((stillNeedCat || stillNeedTitle) && (!((nextCat || nextTitle) && !applied))) {
+      retryById.set(item.txId, {
+        ...item,
+        origCategoryId: nextCat && applied ? nextCat : item.origCategoryId,
+        origNote: nextTitle && applied ? nextTitle : item.origNote,
+        needCategory: stillNeedCat,
+        needTitle: stillNeedTitle,
+        attempts: item.attempts + 1,
+      });
     }
   }
 
-  await db.meta.put({ key: BACKFILL_KEY, value: nextQueue.slice(0, BACKFILL_MAX) });
+  await db.transaction('rw', [db.meta], async () => {
+    const cur = ((await db.meta.get(BACKFILL_KEY))?.value as AiBackfillItem[] | undefined) ?? [];
+    // 保留處理期間並發新加入的項目（不在本次快照 queueIds 內），再加上需重試的項目
+    const concurrent = cur.filter((x) => !queueIds.has(x.txId));
+    const merged = [...concurrent, ...retryById.values()].slice(0, BACKFILL_MAX);
+    await db.meta.put({ key: BACKFILL_KEY, value: merged });
+  });
 
   if (updatedCount > 0) {
     await recordOp({

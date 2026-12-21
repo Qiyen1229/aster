@@ -222,6 +222,8 @@ export function AgentBubble({ m }: { m: Extract<Msg, { kind: 'agent' }> }) {
   let j = 0;
   const display = m.raw.map((_, i) => (off.has(i) ? m.steps[i] : live[j++] ?? m.steps[i]));
   const toggle = async (i: number) => {
+    if (busy) return;
+    const prevOff = off;
     const next = new Set(off);
     if (next.has(i)) next.delete(i); else next.add(i);
     setOff(next);
@@ -232,6 +234,11 @@ export function AgentBubble({ m }: { m: Extract<Msg, { kind: 'agent' }> }) {
       const res = await previewPlan(m.raw.filter((_, k) => !next.has(k)));
       if (seq !== seqRef.current) return;
       setLive(res);
+    } catch (e) {
+      if (seq === seqRef.current) {
+        setOff(prevOff);
+        patch({ note: `預覽重算失敗：${(e as Error).message}` });
+      }
     } finally {
       if (seq === seqRef.current) {
         setRecomputing(false);
@@ -266,7 +273,7 @@ export function AgentBubble({ m }: { m: Extract<Msg, { kind: 'agent' }> }) {
   return (
     <div className="agent-preview">
       <div className="row-title" style={{ whiteSpace: 'normal' }}>執行預覽{m.summary ? `：${m.summary}` : ''}</div>
-      <PlanPreview steps={display} summarySteps={live} off={off} onToggle={m.phase ? undefined : (i) => void toggle(i)} />
+      <PlanPreview steps={display} summarySteps={live} off={off} onToggle={m.phase || busy ? undefined : (i) => void toggle(i)} />
       {!m.phase && (
         <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
           <button className="btn secondary small" style={{ flex: 1 }} disabled={busy || recomputing} onClick={() => patch({ phase: 'cancelled', note: '已取消，沒有改動任何資料' })}>取消</button>
@@ -438,18 +445,21 @@ export function ChatPanel({ onLeave, autoFocus }: { onLeave?: () => void; autoFo
     vv.addEventListener('resize', onVv);
     return () => vv.removeEventListener('resize', onVv);
   }, [open]);
+  const stopMic = () => {
+    const r = recRef.current;
+    recRef.current = null;
+    if (r) {
+      r.onend = r.onerror = r.onresult = null;
+      // iOS 用 stop()：abort() 會鎖死 PWA 音訊引擎，連帶語音記帳也收不到聲音
+      try { r.stop(); } catch { /* 已停止 */ }
+      resetVoiceAudio();
+      setListening(false);
+    }
+  };
   useEffect(() => {
-    return () => {
-      const r = recRef.current;
-      recRef.current = null;
-      if (r) {
-        r.onend = r.onerror = r.onresult = null;
-        // iOS 用 stop()：abort() 會鎖死 PWA 音訊引擎，連帶語音記帳也收不到聲音
-        try { r.stop(); } catch { /* 已停止 */ }
-        resetVoiceAudio();
-      }
-    };
-  }, []);
+    if (!open) stopMic();
+  }, [open]);
+  useEffect(() => stopMic, []);
   // 別處（搜尋頁、預算頁、舊連結）請對話框代送的一句話：對話視窗載入且閒置時自動送出
   useEffect(() => {
     if (pendingText && !chatBusy) { useChat.setState({ pending: null }); void send(pendingText); }

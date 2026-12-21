@@ -95,10 +95,12 @@ export interface BudgetView {
 }
 
 export async function computeBudgets(today = todayKey()): Promise<BudgetView[]> {
-  const [budgets, monthStartDay, weekStart, children, recurringRules] = await Promise.all([
+  const [budgets, monthStartDay, weekStart, children, recurringRules, fxRows] = await Promise.all([
     db.budgets.toArray(), getSetting('monthStartDay'), getSetting('weekStart'), categoryChildren(),
     db.recurring_rules.where('active').equals(1).toArray().catch(() => []),
+    db.exchange_rates.toArray().catch(() => []),
   ]);
+  const rateMap = new Map(fxRows.map((r) => [`${r.base}>${r.quote}`, r]));
   const opts = { monthStartDay, weekStart };
   const out: BudgetView[] = [];
   for (const b of budgets.filter((x) => x.active)) {
@@ -115,17 +117,26 @@ export async function computeBudgets(today = todayKey()): Promise<BudgetView[]> 
     const total = eachDay(periods[i]).length;
     const elapsed = today < periods[i].start ? 0 : today > periods[i].end ? total : eachDay({ start: periods[i].start, end: today }).length;
     const baseProj = projectSpend(spent[i], elapsed, total, await pastDaily(b, periods[i], match, opts));
-    // 將本期尚未扣款但已知的定期支出計入預測
+    // 將本期尚未扣款但已知的定期支出計入預測（篩選專案、展開至期末並換算成預算幣別）
     const periodEnd = periods[i].end;
     let upcomingRecurring = 0;
     for (const r of recurringRules) {
       const tpl = r.template;
       if (tpl.type && tpl.type !== 'expense') continue;
-      if (r.nextDue > today && r.nextDue <= periodEnd && tpl.amountMinor && tpl.amountMinor > 0) {
-        if (!b.categoryId || tpl.categoryId === b.categoryId || children.get(b.categoryId)?.has(tpl.categoryId ?? '')) {
-          upcomingRecurring += tpl.amountMinor;
-        }
+      if (!tpl.amountMinor || tpl.amountMinor <= 0) continue;
+      if (b.projectId && tpl.projectId !== b.projectId) continue;
+      if (b.categoryId && tpl.categoryId !== b.categoryId && !children.get(b.categoryId)?.has(tpl.categoryId ?? '')) continue;
+      const startFrom = r.nextDue > today ? r.nextDue : addDays(today, 1);
+      if (startFrom > periodEnd) continue;
+      const hits = occurrences(r.rule, r.nextDue, startFrom, periodEnd);
+      if (!hits.length) continue;
+      let perOcc = tpl.amountMinor;
+      const srcCur = tpl.currency || b.currency;
+      if (srcCur !== b.currency) {
+        const rate = resolveRate(rateMap, srcCur, b.currency);
+        if (rate) perOcc = convertMinor(tpl.amountMinor, srcCur, b.currency, rate);
       }
+      upcomingRecurring += perOcc * hits.length;
     }
     const projection = upcomingRecurring > 0
       ? { ...baseProj, projected: baseProj.projected + upcomingRecurring }

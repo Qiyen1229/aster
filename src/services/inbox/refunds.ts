@@ -9,7 +9,7 @@ import { db } from "@/db/schema";
 import { completeInboxDecision, recordFeedback } from "../decisionLog";
 import { addTransaction, resolveAmounts } from "@/db/repo/ledger";
 import { settleDebt } from "@/db/repo/plan";
-import { fallbackAccount } from "../quickentry";
+import { fallbackAccount, inboxDraftShape, reserveInboxSource } from "../quickentry";
 import type { InboxEntry, MatchedDebtCandidate, MatchedRefundCandidate } from "./types";
 import { isLineChat, isPaymentRelayCard } from "./blocklist";
 import { ackInbox, invalidateInboxReadOnly } from "./storage";
@@ -74,6 +74,8 @@ export async function settleInboxEntryWithDebt(
   const date = draft?.date ?? itemDate(entry.item);
   const ts = itemEventMs(entry.item) ?? Date.now();
   const note = (draft?.note || entry.item.merchant || '').trim() || undefined;
+  const sourceId = `inbox-${entry.item.id}`;
+  await reserveInboxSource(sourceId, inboxDraftShape(entry.drafts));
   const settledId = await settleDebt(debtId, accountId, { date, ts, note, requireUnsettled: true });
   const settleTxId = (await db.debts.get(settledId))?.settleTransferId;
   await completeInboxDecision({
@@ -92,8 +94,9 @@ export async function settleInboxEntryWithDebt(
   if (accountId && !fromFallback && !fromDefaultDraft && !(entry.item.source === 'notify' && (isLineChat(entry.item.card) || isPaymentRelayCard(entry.item.card)))) {
     learnCard(entry.item.card, accountId);
   }
+  await db.meta.put({ key: `booked:${sourceId}`, value: true }).catch(() => undefined);
   await ackInbox([entry.item.id]);
-  await db.meta.put({ key: `acked:inbox-${entry.item.id}`, value: true }).catch(() => undefined);
+  await db.meta.put({ key: `acked:${sourceId}`, value: true }).catch(() => undefined);
   invalidateInboxReadOnly();
 }
 
@@ -128,12 +131,14 @@ export async function matchInboxRefunds(entries: InboxEntry[]): Promise<void> {
   );
   if (!expenses.length) return;
 
-  const accountsMap = new Map((await db.accounts.toArray()).map((a) => [a.id, a]));
+  const [accountsList, aliasesList] = await Promise.all([db.accounts.toArray(), db.merchant_aliases.toArray()]);
+  const accountsMap = new Map(accountsList.map((a) => [a.id, a]));
+  const aliasOverrides: Record<string, string> = Object.fromEntries(aliasesList.map((a) => [a.rawKey, a.alias]));
   for (const e of targets) {
     const d = e.drafts[0];
     const cur = (d.currency ?? accountsMap.get(d.accountId)?.currency ?? 'TWD').trim().toUpperCase();
     const amountMinor = toMinor(d.amount, cur);
-    const refundShop = normalizeShopWithAliases([e.item.merchant, d.note].filter(Boolean).join(' '));
+    const refundShop = normalizeShopWithAliases([e.item.merchant, d.note].filter(Boolean).join(' '), aliasOverrides);
 
     const collectCandidates = (windowDays: number) => {
       const eMinDate = addDays(d.date, -windowDays);
@@ -147,7 +152,7 @@ export async function matchInboxRefunds(entries: InboxEntry[]): Promise<void> {
         const remainingMinor = t.amountMinor - alreadyRefunded;
         if (remainingMinor <= 0) continue;
 
-        const txShop = normalizeShopWithAliases([t.merchant, t.note].filter(Boolean).join(' '));
+        const txShop = normalizeShopWithAliases([t.merchant, t.note].filter(Boolean).join(' '), aliasOverrides);
         const shopMatch = Boolean(refundShop && txShop && (txShop.includes(refundShop) || refundShop.includes(txShop)));
         const sameAccount = t.accountId === d.accountId;
 
@@ -280,6 +285,7 @@ export async function offsetInboxEntryAsRefund(
       decisionId: entry.decisionId,
   };
   const amounts = await resolveAmounts(input);
+  await reserveInboxSource(sourceId, inboxDraftShape(entry.drafts));
   const inserted = await db.transaction('rw', [db.transactions, db.accounts, db.attachments], async () => {
     const current = await db.transactions.get(origTxId);
     if (!current || current.deletedAt || current.updatedAt !== orig.updatedAt) throw new Error('原消費已變更，請重新整理後再沖銷');

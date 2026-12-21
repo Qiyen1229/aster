@@ -133,7 +133,7 @@ export async function runHealthCheck(): Promise<HealthIssue[]> {
       const trSet = new Set(oldTr as string[]);
       const tradeSet = new Set(oldTrade as string[]);
       const now = Date.now();
-      await db.transaction('rw', [db.transactions, db.transfers, db.stock_trades, db.durables, db.attachments, db.installments, db.debts, db.dividends], async () => {
+      await db.transaction('rw', [db.transactions, db.transfers, db.stock_trades, db.durables, db.attachments, db.installments, db.debts, db.dividends, db.auto_decisions, db.feedback_signals], async () => {
         if (txSet.size) {
           await db.durables.filter((d) => (!!d.txId && txSet.has(d.txId)) || (!!d.saleTxId && txSet.has(d.saleTxId))).modify((d) => {
             if (d.txId && txSet.has(d.txId)) delete d.txId;
@@ -144,10 +144,17 @@ export async function runHealthCheck(): Promise<HealthIssue[]> {
             inst.schedule = inst.schedule.map((s) => (s.transactionId && txSet.has(s.transactionId) ? { ...s, transactionId: undefined } : s));
             inst.updatedAt = now;
           });
-          await db.debts.filter((d) => (!!d.loanTxId && txSet.has(d.loanTxId)) || (!!d.settleTransferId && txSet.has(d.settleTransferId))).modify((d) => {
+          await db.debts.filter((d) => (!!d.transactionId && txSet.has(d.transactionId)) || (!!d.loanTxId && txSet.has(d.loanTxId)) || (!!d.settleTransferId && txSet.has(d.settleTransferId))).modify((d) => {
+            if (d.transactionId && txSet.has(d.transactionId)) delete d.transactionId;
             if (d.loanTxId && txSet.has(d.loanTxId)) delete d.loanTxId;
             if (d.settleTransferId && txSet.has(d.settleTransferId)) delete d.settleTransferId;
             d.updatedAt = now;
+          });
+          await db.auto_decisions.filter((d) => !!d.txId && txSet.has(d.txId)).modify((d) => {
+            delete d.txId;
+          });
+          await db.feedback_signals.filter((s) => !!s.txId && txSet.has(s.txId)).modify((s) => {
+            delete s.txId;
           });
           await db.transfers.filter((tr) => !!tr.feeTransactionId && txSet.has(tr.feeTransactionId)).modify((tr) => {
             delete tr.feeTransactionId;

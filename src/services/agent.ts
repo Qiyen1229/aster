@@ -14,7 +14,7 @@ import Dexie from 'dexie';
 import { db, uid } from '@/db/schema';
 import { bookDrafts, inboxDraftShape, reserveInboxSource } from './quickentry';
 import { addDebts, addInstallment, addLoan, confirmPending, deleteBudget, deleteInstallment, deleteProject, deleteRecurringRule, findOrCreatePerson, removeLoan, saveBudget, saveGoal, saveProject, saveRecurring, settleDebt, skipPending, unsettleDebt } from '@/db/repo/plan';
-import { addTransaction, addTransfer, deleteTransactions, deleteTransfers, restoreTransactions, restoreTransfers, updateTransaction, type TxInput } from '@/db/repo/ledger';
+import { addTransaction, addTransfer, deleteTransactions, deleteTransfers, resolveAmounts, restoreTransactions, restoreTransfers, updateTransaction, type TxInput } from '@/db/repo/ledger';
 import { addTrade, deleteDividend, deleteTrade, saveDividend } from '@/db/repo/invest';
 import { addDurable, addUse, sellDurable, syncTxDurable } from '@/db/repo/durables';
 import { accountTypeInfo, addAccount, deleteOrArchiveAccount } from '@/db/repo/accounts';
@@ -22,7 +22,7 @@ import { addCategory, deleteOrArchiveCategory } from '@/db/repo/categories';
 import { saveSetting } from '@/db/repo/settings';
 import { twFeeConfig } from './portfolio';
 import { computePosition } from '@/domain/invest/position';
-import { currencyInfo } from '@/domain/money';
+import { currencyInfo, toMinor } from '@/domain/money';
 import { invalidateAutocat } from './autocat';
 import { completeInboxDecision, inboxLedgerRefs } from './decisionLog';
 import type { Transaction } from '@/db/types';
@@ -66,7 +66,7 @@ export interface AgentOpLog {
 
 /** 執行與還原都會動到的資料表（同一個 Dexie 交易） */
 const txTables = () => [db.transactions, db.transfers, db.accounts, db.attachments, db.durables, db.budgets, db.recurring_rules, db.goals, db.rules,
-  db.debts, db.people, db.stocks, db.stock_trades, db.settings, db.meta, db.categories, db.projects, db.tags, db.installments, db.dividends, db.exchange_rates, db.templates];
+  db.debts, db.people, db.stocks, db.stock_trades, db.settings, db.meta, db.categories, db.projects, db.tags, db.installments, db.dividends, db.exchange_rates, db.templates, db.merchant_aliases];
 
 const settingsRevision = () => {
   const s = useSettings.getState();
@@ -264,16 +264,42 @@ async function executePlan(steps: ResolvedStep[], summary: string, idempotencyKe
   const remap = new Map<string, string>();
   const rid = (id: string) => remap.get(id) ?? id;
   let travelApplied: string | null | undefined;
+  const preResolvedInbox = new Map<string, Map<number, Awaited<ReturnType<typeof resolveAmounts>>>>();
   if (!await db.meta.get(`agent.applied:${log.id}`)) {
     const snapshot = steps[0]?.snapshot;
     if (!snapshot || snapshot.dbName !== db.name || snapshot.settings !== settingsRevision() || snapshot.revision !== await stateRevision()) {
       throw new Error('帳本或設定已在預覽後變更，請重新預覽並確認');
     }
+    const accMap = new Map((await db.accounts.toArray()).map((a) => [a.id, a]));
+    const st = useSettings.getState();
     for (const { op } of dbOps) if (op.kind === 'inbox' && op.action === 'book') {
       if (op.entries.some((entry) => entry.item.merge_with_id || entry.ambiguous || needsInboxAccountConfirmation(entry.drafts))) {
         throw new Error('請先在收件匣核對通知和付款帳戶');
       }
-      for (const entry of op.entries) await reserveInboxSource(`inbox-${entry.item.id}`, inboxDraftShape(entry.drafts));
+      const travelId = op.travelProjectId ?? st.travelModeProjectId;
+      const draftProj = travelId
+        ? creates.find((c): c is { op: Extract<Op, { kind: 'project' }>; title: string } => c.op.kind === 'project' && c.op.draftId === travelId)
+        : undefined;
+      const travel = travelId
+        ? ((await db.projects.get(travelId)) ?? (draftProj ? { ...draftProj.op.input, id: draftProj.op.draftId, createdAt: 0, updatedAt: 0 } : undefined))
+        : undefined;
+      for (const entry of op.entries) {
+        const sid = `inbox-${entry.item.id}`;
+        await reserveInboxSource(sid, inboxDraftShape(entry.drafts));
+        const map = new Map<number, Awaited<ReturnType<typeof resolveAmounts>>>();
+        for (let di = 0; di < entry.drafts.length; di++) {
+          const d = entry.drafts[di];
+          if (d.kind === 'transfer') continue;
+          const acc = accMap.get(d.accountId);
+          if (!acc) continue;
+          const { projectId, currency } = travelDraftDefaults(d, travel, acc.currency, st.baseCurrency);
+          const ts = new Date(`${d.date}T${d.time || '12:00'}:00`).getTime();
+          if (Number.isFinite(ts) && Number.isFinite(d.amount) && d.amount > 0) {
+            map.set(di, await resolveAmounts({ type: d.kind, accountId: acc.id, categoryId: d.categoryId!, amountMinor: toMinor(d.amount, currency), currency, date: d.date, ts, projectId }));
+          }
+        }
+        preResolvedInbox.set(sid, map);
+      }
     }
   }
   await db.transaction('rw', [...txTables(), db.auto_decisions], async () => {
@@ -514,7 +540,15 @@ async function executePlan(steps: ResolvedStep[], summary: string, idempotencyKe
               || entry.dup?.level === 'strong' || entry.ambiguous || entry.item.merge_with_id || needsInboxAccountConfirmation(entry.drafts)) {
               throw new Error('通知需要重新確認，請重新預覽');
             }
-            const result = await bookDrafts(entry.drafts, { sourceId: `inbox-${entry.item.id}`, travelProjectId: o.travelProjectId ?? '', updateLastAccount: false });
+            const sid = `inbox-${entry.item.id}`;
+            const result = await bookDrafts(entry.drafts, {
+              sourceId: sid,
+              travelProjectId: o.travelProjectId ?? '',
+              updateLastAccount: false,
+              skipReserve: true,
+              preResolvedAmounts: preResolvedInbox.get(sid),
+              addInstallmentFn: addInstallment,
+            });
             if (result.txIds.length || result.transferIds.length) {
               await completeInboxDecision({
                 itemId: entry.item.id, source: entry.item.source, outcome: 'manual_booked',
