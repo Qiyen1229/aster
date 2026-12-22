@@ -117,7 +117,7 @@ function BudgetCard({ v }: { v: BudgetView }) {
         <span className={`plan-card-badge ${badgeTone}`}>{s.level === 'over' ? '已超支' : `已用 ${Math.round(s.pct)}%`}</span>
       </div>
       <div className="plan-card-hero">
-        <span className="plan-card-amt num"><Amount minor={s.remaining} currency={b.currency} tone="none" className={s.remaining < 0 ? 'danger' : ''} /></span>
+        <span className="plan-card-amt num"><Amount minor={s.remaining} currency={b.currency} tone={s.remaining < 0 ? 'cf-out' : 'none'} /></span>
         <span className="plan-card-of num">{s.remaining < 0 ? '超支' : '剩餘'} / <Amount minor={s.limit} currency={b.currency} tone="none" /></span>
       </div>
       <div className="bar" role="progressbar" aria-valuenow={Math.round(s.pct)} aria-valuemin={0} aria-valuemax={100} aria-label={`${b.name} 使用率`}>
@@ -148,7 +148,7 @@ function BudgetCard({ v }: { v: BudgetView }) {
           <div>
             <div className="muted" style={{ fontSize: '0.75rem' }}>今日還可花</div>
             <div className="num" style={{ fontSize: '1rem', fontWeight: 700 }}>
-              <Amount minor={s.todayLeft} currency={b.currency} tone="none" className={s.todayLeft > 0 ? 'success' : s.todayLeft < 0 ? 'danger' : ''} opts={{ decimals: 0 }} />
+              <Amount minor={s.todayLeft} currency={b.currency} tone="cf-net" opts={{ decimals: 0 }} />
             </div>
           </div>
           <div className="muted num" style={{ fontSize: '0.75rem', textAlign: 'right' }}>

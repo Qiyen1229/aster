@@ -92,28 +92,24 @@ describe('Batch 1 UI 修復驗證 (UI-1, UI-2, UI-4, UI-12)', () => {
     document.body.innerHTML = '';
   });
 
-  describe('UI-1 預算健康語義色獨立於 cfFollow / upColor', () => {
-    it('app.css 定義獨立於漲跌色的 .success 與 .danger，且預算與首頁元件改用該語義色', () => {
+  describe('UI-1 今日可用餘額遵循收支色（--cf-in / --cf-out）', () => {
+    it('預算與首頁元件使用 cf-net / cf-out，正數跟隨收入色、負數跟隨支出色', () => {
       const css = readFileSync(join(process.cwd(), 'src/theme/app.css'), 'utf8');
-      expect(css).toContain('.success { color: var(--success); }');
-      expect(css).toContain('.danger { color: var(--danger); }');
+      expect(css).toContain('.cf-net-pos { color: var(--cf-net-pos); }');
+      expect(css).toContain('.cf-net-neg { color: var(--cf-net-neg); }');
 
       const budgetsSrc = readFileSync(join(process.cwd(), 'src/features/plan/budgets.tsx'), 'utf8');
-      expect(budgetsSrc).not.toContain('tone={s.remaining < 0 ? \'cf-out\' : \'none\'}');
-      expect(budgetsSrc).not.toContain('minor={s.todayLeft} currency={b.currency} tone="cf-net"');
-      expect(budgetsSrc).toContain("className={s.remaining < 0 ? 'danger' : ''}");
-      expect(budgetsSrc).toContain("className={s.todayLeft > 0 ? 'success' : s.todayLeft < 0 ? 'danger' : ''}");
+      expect(budgetsSrc).toContain("tone={s.remaining < 0 ? 'cf-out' : 'none'}");
+      expect(budgetsSrc).toContain('minor={s.todayLeft} currency={b.currency} tone="cf-net"');
 
       const heroSrc = readFileSync(join(process.cwd(), 'src/features/home/HomeHero.tsx'), 'utf8');
-      expect(heroSrc).not.toContain('今日還可花 <Amount minor={data.left} currency={base} tone="cf-net"');
-      expect(heroSrc).toContain("className={data.left > 0 ? 'success' : data.left < 0 ? 'danger' : ''}");
+      expect(heroSrc).toContain('今日還可花 <Amount minor={data.left} currency={base} tone="cf-net"');
 
       const widgetsSrc = readFileSync(join(process.cwd(), 'src/features/home/Widgets.tsx'), 'utf8');
-      expect(widgetsSrc).not.toContain('minor={b.status.todayLeft} currency={b.budget.currency} tone="cf-net"');
-      expect(widgetsSrc).toContain("className={b.status.todayLeft > 0 ? 'success' : b.status.todayLeft < 0 ? 'danger' : ''}");
+      expect(widgetsSrc).toContain('minor={b.status.todayLeft} currency={b.budget.currency} tone="cf-net"');
     });
 
-    it('HomeHero 的今日還可花在 data-cf-follow=1 + upColor=red 下仍輸出 success/danger 語義 class', async () => {
+    it('HomeHero 的今日還可花在 data-cf-follow=1 + upColor=red 下輸出 cf-net-pos（收入色）', async () => {
       const { db } = await import('@/db/schema');
       const { DEFAULT_SETTINGS } = await import('@/db/repo/settings');
       const { useSettings } = await import('@/stores/settings');
@@ -154,8 +150,8 @@ describe('Batch 1 UI 修復驗證 (UI-1, UI-2, UI-4, UI-12)', () => {
       });
       const amtEl = container.querySelector('.hero-sub .amount');
       expect(amtEl).not.toBeNull();
-      expect(amtEl?.classList.contains('success')).toBe(true);
-      expect(amtEl?.classList.contains('cf-net-pos')).toBe(false);
+      expect(amtEl?.classList.contains('cf-net-pos')).toBe(true);
+      expect(amtEl?.classList.contains('success')).toBe(false);
 
       await act(async () => {
         root.unmount();
