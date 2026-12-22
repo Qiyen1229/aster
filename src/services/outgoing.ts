@@ -50,7 +50,7 @@ export const EVENT_INFO: Record<OutEvent, { label: string; sub: string }> = {
   weekly: { label: '週報', sub: '每週摘要出爐' },
   monthly: { label: '月報', sub: '每月摘要出爐' },
   prize: { label: '發票中獎', sub: '統一發票對中獎' },
-  reminder: { label: '提醒', sub: '信用卡繳款、訂閱續約、備份' },
+  reminder: { label: '提醒', sub: '收件匣新項目、信用卡繳款、訂閱續約、備份、應收催收' },
   daily: { label: '每日記帳', sub: '今天還沒記帳的提醒（較頻繁）' },
 };
 export const DEFAULT_EVENTS: OutEvent[] = ['anomaly', 'budget', 'weekly', 'monthly', 'prize'];

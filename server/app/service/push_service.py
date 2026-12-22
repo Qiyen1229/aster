@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core import webpush
 from app.core.request_info import ClientInfo
 from app.core.security import utcnow
-from app.model import PushSchedule, PushSubscription, User
+from app.model import PushSchedule, PushSubscription, RateLimitHit, User
 from app.schema.push import PushStatus, ScheduleRequest, SubscribeRequest
 from app.service.audit_service import AuditService
 from app.service.errors import ServiceError
@@ -144,6 +144,13 @@ class PushService:
         self.db.flush()
         return rep
 
+    def _event_already_sent(self, user_id: int, item_id: str) -> bool:
+        """只讀檢查 App 是否已透過 /api/notify/event 送出對應通知（不佔用 24h 去重額度，讓後續完整圖表仍可送達）。"""
+        canonical = "budget:" + item_id[len("budget-pace:"):] if item_id.startswith("budget-pace:") else item_id
+        dedupe_key = f"notify-dedupe:{user_id}:{canonical}"[:200]
+        cutoff = int(time.time()) - 86400
+        return self.db.scalar(select(RateLimitHit.key).where(RateLimitHit.key == dedupe_key, RateLimitHit.window_start > cutoff)) is not None
+
     def deliver_due(self, now_ms: int | None = None) -> int:
         now = now_ms or int(time.time() * 1000)
         due = self.db.scalars(select(PushSchedule).where(PushSchedule.sent.is_(False), PushSchedule.at <= now).order_by(PushSchedule.at).limit(200)).all()
@@ -159,11 +166,10 @@ class PushService:
             self.db.commit()
             if not claimed or now - item.at > STALE_MS:
                 continue
-            # 同一則提醒也轉送到使用者開啟的對外通知通道（Discord／Telegram／LINE／Webhook）；重試時不重複送。
-            # weekly/monthly 預排內容只有「點開看看」佔位文字，真實金額與圖表改由 App 算出後以完整卡片發送。
+            # 同一則提醒也轉送到使用者開啟的對外通知通道（Discord／Telegram／LINE／Webhook）；重試或 App 已送過完整事件時不重複送。
+            # 注意：此處不寫入 notify-dedupe，讓週報／月報在 App 未開時先送出到點提醒，事後開啟 App 仍可補送真實金額與圖表卡。
             chan = None
-            is_summary_placeholder = item.item_id.startswith(("weekly:", "monthly:"))
-            if _attempts.get(item.id, 0) == 0 and not is_summary_placeholder:
+            if _attempts.get(item.id, 0) == 0 and not self._event_already_sent(item.user_id, item.item_id):
                 try:
                     from app.service.notify_service import NotifyService, schedule_notice
                     chan = NotifyService(self.db).fan_out(item.user_id, schedule_notice(item.item_id, item.title, item.body, item.url))

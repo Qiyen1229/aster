@@ -1,6 +1,11 @@
 # 變更紀錄
 
-## 0.1.354（2026-12-22）— 修正今日可用餘額跟隨收支色彩設定
+## 0.1.355（2026-12-22）— 改善 App 關閉時的 LINE 等對外背景通知送達
+- **排程事件映射修復**：`notify_service.py` 補齊 `budget-pace`（對應 `budget`，`:over` 標示 `alert`、其餘 `warn`）、`card-shortfall`、`once`、`debt-remind` 映射，避免背景預算預警誤落 `reminder` 被預設訂閱過濾。
+- **App 關閉時補送週月報**：`push_service.py` `deliver_due()` 恢復轉送 `weekly:`／`monthly:` 到點提醒，並以只讀 `notify-dedupe` 檢查避免與開 App 後已送出的完整圖表卡重複；不佔用 24h 去重額度，事後開啟 App 仍可補送完整金額與長條圖。
+- **收件匣背景轉送對外通道**：iPhone 捷徑（`/hook/inbox`）、Email 轉寄（`/hook/email`）與 IMAP 收信收到新項目時，同步透過 `reminder` 事件轉送不含金額與原始內文的通用通知到對外通道，並更新 `outgoing.ts`「提醒」事件說明。
+
+## 0.1.354（2026-12-22）— 修正今日可用餘額改回跟隨收支色彩設定
 - **今日可用／剩餘預算色彩**：`HomeHero`、`Widgets` 與預算頁 `budgets.tsx` 恢復使用 `tone="cf-net"`（負數剩餘使用 `cf-out`），確保開啟「收支跟隨漲跌色」（紅漲綠跌）時，正向今日可用餘額顯示收入色、超支顯示支出色，不再被固定 `.success`／`.danger` 誤套成相反顏色。
 
 ## 0.1.353（2026-12-21）— 恢復離線查帳戶餘額、發票領獎確定性主鍵、興櫃近似價標示與文件微調

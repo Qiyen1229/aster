@@ -149,10 +149,31 @@ class NotifyService:
                                             url=app_link(body.path), fields=list(body.fields), bars=bars))
 
 
-# 排程提醒（週報、月報、繳款…）的 item_id 前綴 → 通知類型
-_PREFIX_EVENT = {"daily": "daily", "weekly": "weekly", "monthly": "monthly", "card": "reminder", "sub": "reminder", "wish": "reminder", "backup": "reminder"}
+# 排程提醒（週報、月報、預算進度、繳款、單次排程、應收催收…）的 item_id 前綴 → 通知類型
+_PREFIX_EVENT = {
+    "daily": "daily",
+    "weekly": "weekly",
+    "monthly": "monthly",
+    "budget-pace": "budget",
+    "budget": "budget",
+    "card": "reminder",
+    "card-shortfall": "reminder",
+    "sub": "reminder",
+    "once": "reminder",
+    "debt-remind": "reminder",
+    "backup": "reminder",
+}
 
 
 def schedule_notice(item_id: str, title: str, body: str, url: str) -> Notice:
     event = _PREFIX_EVENT.get(item_id.split(":", 1)[0], "reminder")
-    return Notice(event=event, title=title, body=body, level="info", url=app_link(url))
+    level = "info"
+    if event == "budget":
+        level = "alert" if item_id.endswith(":over") else "warn"
+    return Notice(event=event, title=title, body=body, level=level, url=app_link(url))
+
+
+def inbox_notice(count: int = 1) -> Notice:
+    """收件匣新項目的通用對外通知（不夾帶金額與原始內文，保護隱私）。"""
+    title = "📥 收件匣有新項目" if count <= 1 else f"📥 收件匣有 {count} 筆新項目"
+    return Notice(event="reminder", title=title, body="打開 Aster 確認記帳", level="info", url=app_link("/inbox"))

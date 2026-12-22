@@ -248,9 +248,17 @@ def poll_imap_once(db: Session) -> int:
                     user.id,
                     {"title": "📥 收件匣有新項目", "body": "打開 Aster 確認記帳", "url": "/inbox", "tag": f"inbox:{added_items[-1].id}"},
                 )
-                db.commit()
             except Exception:  # noqa: BLE001 — 推播失敗不能影響收信結果
                 log.exception("Email 收件匣推播失敗")
+            try:
+                from app.service.notify_service import NotifyService, inbox_notice
+                NotifyService(db).fan_out(user.id, inbox_notice(len(added_items)))
+            except Exception:  # noqa: BLE001 — 對外通知失敗不能影響收信結果
+                log.exception("Email 收件匣對外通知失敗")
+            try:
+                db.commit()
+            except Exception:  # noqa: BLE001
+                log.exception("Email 收件匣通知紀錄提交失敗")
         return len(added_items)
     except Exception as exc:  # noqa: BLE001
         log.warning("IMAP 收信輪詢失敗：%s", exc)

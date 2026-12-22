@@ -327,7 +327,14 @@ def test_test_endpoint(alice: Api, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_schedule_notice_event_mapping() -> None:
     assert schedule_notice("weekly:2026-11-02", "t", "b", "/reports").event == "weekly"
     assert schedule_notice("monthly:2026-11-01", "t", "b", "/").event == "monthly"
+    bp_over = schedule_notice("budget-pace:b1:2026-11-01:over", "t", "b", "/plan?tab=budget")
+    assert bp_over.event == "budget" and bp_over.level == "alert"
+    bp_warn = schedule_notice("budget-pace:b1:2026-11-01:warn", "t", "b", "/plan?tab=budget")
+    assert bp_warn.event == "budget" and bp_warn.level == "warn"
     assert schedule_notice("card:abc:2026-11-05", "t", "b", "/").event == "reminder"
+    assert schedule_notice("card-shortfall:abc:2026-11-05", "t", "b", "/").event == "reminder"
+    assert schedule_notice("once:r1:2026-11-05", "t", "b", "/inbox").event == "reminder"
+    assert schedule_notice("debt-remind:d1:30", "t", "b", "/plan?tab=debts").event == "reminder"
     assert schedule_notice("daily:2026-11-01", "t", "b", "/").event == "daily"
     assert schedule_notice("unknown:1", "t", "b", "/").event == "reminder"
 
@@ -340,16 +347,53 @@ def test_app_link_only_for_in_app_paths() -> None:
 def test_due_push_items_also_go_to_channels(alice: Api, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.service.push_service import PushService
     s = Sent(monkeypatch)
-    _create(alice, "telegram", events=["weekly", "reminder"])
+    _create(alice, "telegram", events=["weekly", "budget", "reminder"])
+    # 模擬 App 先開啟時已送過完整週報與某筆超支預算卡
+    assert alice.post("/api/notify/event", {"event": "weekly", "title": "📊 完整週報", "key": "weekly:2026-11-09"}).json()["sent"] == 1
+    assert alice.post("/api/notify/event", {"event": "budget", "title": "⚠️ 已超支卡", "key": "budget:b1:2026-11-01:over"}).json()["sent"] == 1
+    s.calls.clear()
+
     for db in dbmod.session_scope():
         from app.model import User
         uid = db.scalar(select(User.id))
+        # App 未開時到點的 weekly 與 budget-pace（無重複事件）必須照常轉送
         db.add(PushSchedule(user_id=uid, device_id="dev12345", item_id="weekly:2026-11-02", at=1, title="📊 上週摘要出爐", body="看看", url="/reports/summary?unit=week"))
+        db.add(PushSchedule(user_id=uid, device_id="dev12345", item_id="budget-pace:b2:2026-11-01:proj", at=1, title="📉 預估超支", body="", url="/plan?tab=budget"))
         db.add(PushSchedule(user_id=uid, device_id="dev12345", item_id="card:x:2026-11-05", at=1, title="💳 繳款", body="", url="/accounts"))
+        # 已透過 /api/notify/event 送過的 weekly 與對應 budget-pace 不應重複送出
+        db.add(PushSchedule(user_id=uid, device_id="dev12345", item_id="weekly:2026-11-09", at=1, title="📊 上週摘要出爐（重複）", body="看看", url="/reports/summary?unit=week"))
+        db.add(PushSchedule(user_id=uid, device_id="dev12345", item_id="budget-pace:b1:2026-11-01:over", at=1, title="⚠️ 超支（重複）", body="", url="/plan?tab=budget"))
     for db in dbmod.session_scope():
         PushService(db).deliver_due(now_ms=2)
-    # weekly 佔位提醒不再轉送到對外通道（改由 App 算出真實金額與圖表後發送），但 card 提醒照常轉送
-    assert len(s.calls) == 1 and "繳款" in s.calls[0][1]["text"]
+    texts = [c[1]["text"] for c in s.calls]
+    assert len(texts) == 3
+    assert any("上週摘要出爐" in t and "重複" not in t for t in texts)
+    assert any("預估超支" in t for t in texts)
+    assert any("繳款" in t for t in texts)
+
+
+def test_inbox_dispatch_forwards_generic_notice_without_leaking_content(alice: Api, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.api.inbox import _dispatch_inbox_push
+    from app.model import InboxItem, User
+    from app.service import push_service
+
+    s = Sent(monkeypatch)
+    monkeypatch.setattr(push_service.PushService, "send_to_user", lambda self, uid, msg: 0)
+    _create(alice, "telegram", events=["reminder"])
+    _create(alice, "discord", events=["weekly"])  # 未勾選 reminder，不應收到
+
+    for db in dbmod.session_scope():
+        uid = db.scalar(select(User.id))
+        item = InboxItem(user_id=uid, token_id=None, source="shortcut", text="秘密刷卡 99999 元", amount="99999", merchant="秘密商店", card="1234")
+        db.add(item)
+        db.flush()
+        item_id = item.id
+    _dispatch_inbox_push(uid, item_id)
+    assert len(s.calls) == 1
+    assert "api.telegram.org" in s.calls[0][0]
+    text_body = s.calls[0][1]["text"]
+    assert "收件匣有新項目" in text_body
+    assert "99999" not in text_body and "秘密商店" not in text_body
 
 
 def test_same_key_is_forwarded_only_once(alice: Api, monkeypatch: pytest.MonkeyPatch) -> None:

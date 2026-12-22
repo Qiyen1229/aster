@@ -109,18 +109,26 @@ def put_block_rules(body: InboxBlockConfigIn, user: User = Depends(get_current_u
 
 
 def _dispatch_inbox_push(user_id: int, item_id: int) -> None:
-    """在背景發送收件匣推播，避免 WebPush 外部連線延遲導致 iPhone 捷徑要求逾時。"""
+    """在背景發送收件匣推播與對外通知（不夾帶金額與內文），避免外部連線延遲導致要求逾時。"""
     try:
+        from app.service.notify_service import NotifyService, inbox_notice
         from app.service.push_service import PushService
 
         for bg_db in session_scope():
             item = bg_db.get(InboxItem, item_id)
             if item is None or item.user_id != user_id:
-                return
-            PushService(bg_db).send_to_user(
-                user_id,
-                {"title": "📥 收件匣有新項目", "body": "打開 Aster 確認記帳", "url": "/inbox", "tag": f"inbox:{item_id}"},
-            )
+                continue
+            try:
+                PushService(bg_db).send_to_user(
+                    user_id,
+                    {"title": "📥 收件匣有新項目", "body": "打開 Aster 確認記帳", "url": "/inbox", "tag": f"inbox:{item_id}"},
+                )
+            except Exception:  # noqa: BLE001 — 網頁推播失敗不阻斷對外通知
+                log.exception("收件匣推播失敗")
+            try:
+                NotifyService(bg_db).fan_out(user_id, inbox_notice())
+            except Exception:  # noqa: BLE001 — 對外通知失敗不能影響收件
+                log.exception("收件匣對外通知失敗")
     except Exception:  # noqa: BLE001 — 推播失敗不能影響收件
         log.exception("收件匣推播失敗")
 
