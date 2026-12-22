@@ -190,6 +190,26 @@
 .inbox-diag-list { margin: 2px 0 0; padding-left: 16px; line-height: 1.5; color: var(--text-2); }
 .inbox-shadow-note { color: var(--accent-text); font-size: var(--fs-caption); }
 .inbox-drift-note { color: var(--warning); font-size: var(--fs-caption); }
+.inbox-raw-box {
+  margin-top: 6px; padding: 8px 10px; border-radius: var(--radius-s);
+  background: var(--surface-2); border: 0.5px solid var(--sep);
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+}
+.inbox-raw-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.inbox-raw-label { font-weight: 600; color: var(--text); font-size: var(--fs-caption); }
+.inbox-raw-meta { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.inbox-raw-meta-row { display: flex; gap: 8px; font-size: var(--fs-caption); line-height: 1.4; min-width: 0; }
+.inbox-raw-meta-row dt { flex: none; min-width: 58px; color: var(--text-3); }
+.inbox-raw-meta-row dd { margin: 0; min-width: 0; color: var(--text-2); word-break: break-word; overflow-wrap: anywhere; }
+.inbox-raw-text {
+  margin: 0; padding: 6px 8px; border-radius: 6px;
+  background: var(--surface); border: 0.5px solid var(--sep);
+  font-family: inherit; font-size: var(--fs-caption); line-height: 1.5; color: var(--text);
+  white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
+  max-height: 220px; overflow-y: auto; user-select: text; -webkit-user-select: text;
+}
 
 /* 首頁收件匣折線以上入口條 + 旅遊模式 pill */
 .home-inbox-banner {

@@ -8,7 +8,7 @@ import type { AppliedRuleIds, CategoryKind, ConfidenceLevel, InboxDisposition, R
 import { normalizeMerchantAlias } from '@/domain/merchantAlias';
 import { parseSourceTemplate } from '@/domain/sourceTemplates';
 import { createScopedRule } from '@/services/autocat';
-import { inboxSender, matchesInboxBlockRule, needsInboxAccountConfirmation, type InboxEntry } from '@/services/inbox';
+import { inboxSender, matchesInboxBlockRule, needsInboxAccountConfirmation, SOURCE_LABEL, type InboxEntry } from '@/services/inbox';
 import { useUI } from '@/stores/ui';
 import { Sheet } from '@/ui/Sheet';
 import { Collapse } from '@/ui/Collapse';
@@ -74,6 +74,69 @@ export function formatFriendlyDriftWarning(raw?: string): string | undefined {
   return raw;
 }
 
+function formatRawTimestamp(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso.endsWith('Z') || /[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+}
+
+function InboxRawContent({ item, hideAmounts }: { item: InboxEntry['item']; hideAmounts: boolean }) {
+  const srcLabel = SOURCE_LABEL[item.source]?.label ?? item.source;
+  const rawAmt = [item.currency, item.amount].filter(Boolean).join(' ').trim();
+  const displayAmt = rawAmt ? (hideAmounts ? '••••' : rawAmt) : '';
+  const rawText = (item.text ?? '').trim();
+  const displayText = rawText ? (hideAmounts ? redactNoticeAmounts(rawText) : rawText) : '';
+  const occurred = item.event_at ? formatRawTimestamp(item.event_at) : (item.occurred || '');
+  const received = formatRawTimestamp(item.created_at);
+
+  const metaRows: Array<[string, string]> = [
+    ['來源', srcLabel],
+    ['商家', item.merchant?.trim() || ''],
+    ['卡／寄件者', item.card?.trim() || ''],
+    ['原始金額', displayAmt],
+    ['交易時間', occurred],
+    ['收件時間', received],
+  ].filter(([, v]) => Boolean(v)) as Array<[string, string]>;
+
+  if (!metaRows.length && !displayText) return null;
+
+  const copyText = async () => {
+    const textToCopy = rawText || [item.merchant, rawAmt, item.card].filter(Boolean).join(' ');
+    if (!textToCopy) return;
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      useUI.getState().showSnack({ text: '已複製原始內容' });
+    } catch {
+      useUI.getState().showSnack({ text: '無法存取剪貼簿，請長按文字複製' });
+    }
+  };
+
+  return (
+    <div className="inbox-raw-box" data-testid="inbox-raw-content">
+      <div className="inbox-raw-head">
+        <span className="inbox-raw-label">原始內容</span>
+        {!hideAmounts && (rawText || item.merchant || rawAmt) && (
+          <button type="button" className="inbox-diag-toggle" onClick={() => void copyText()}>
+            複製
+          </button>
+        )}
+      </div>
+      {metaRows.length > 0 && (
+        <dl className="inbox-raw-meta">
+          {metaRows.map(([k, v]) => (
+            <div key={k} className="inbox-raw-meta-row">
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {displayText && <pre className="inbox-raw-text">{displayText}</pre>}
+    </div>
+  );
+}
+
 export function InboxDecisionMeta({
   entry,
   disposition,
@@ -90,8 +153,9 @@ export function InboxDecisionMeta({
   const hideAmounts = useSettings((s) => s.hideAmounts);
   const reasons = entry.decisionReasons ?? [];
   const applied = entry.drafts[draftIndex]?.appliedRuleIds;
+  const hasRaw = Boolean(entry.item.text?.trim() || entry.item.merchant?.trim() || entry.item.card?.trim() || entry.item.amount?.trim() || entry.item.source);
   const hasMeta = Boolean(disposition || entry.confidence || reasons.length || entry.secondCandidate || entry.shadowMatch || entry.driftWarning
-    || Object.keys(applied ?? {}).length);
+    || Object.keys(applied ?? {}).length || hasRaw);
   if (!hasMeta) return null;
 
   const friendlyDrift = formatFriendlyDriftWarning(entry.driftWarning);
@@ -163,6 +227,8 @@ export function InboxDecisionMeta({
           格式漂移：{friendlyDrift}
         </div>
       )}
+
+      <InboxRawContent item={entry.item} hideAmounts={hideAmounts} />
     </div>
   );
 }

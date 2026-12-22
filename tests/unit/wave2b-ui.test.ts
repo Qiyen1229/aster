@@ -226,6 +226,17 @@ describe('Wave 2B UI: InboxPage, HomeInbox, RulesPage', () => {
     const panel = document.getElementById(trigger!.getAttribute('aria-controls')!);
     expect(panel?.hidden).toBe(false);
     expect(panel?.textContent).toContain('待確認 · 請確認付款帳戶');
+    const rawBox = panel?.querySelector('[data-testid="inbox-raw-content"]');
+    expect(rawBox?.textContent).toContain('原始內容');
+    expect(rawBox?.textContent).toContain(entry.item.text);
+    expect(rawBox?.textContent).toContain(entry.item.merchant);
+    expect(rawBox?.textContent).toContain('複製');
+
+    // 開啟隱藏金額時，遮蔽原始金額與文字中的金額且隱藏複製鈕
+    await act(async () => { useSettings.setState({ hideAmounts: true }); });
+    expect(rawBox?.textContent).toContain('••••');
+    expect(rawBox?.textContent).not.toContain('複製');
+    await act(async () => { useSettings.setState({ hideAmounts: false }); });
 
     await act(async () => {
       await addTransaction({
