@@ -429,4 +429,30 @@ describe('background guardians (health auto-fix, opLog, AI circuit & backfill)',
     expect(edited?.note).toBe('使用者已修改');
     expect(await listAiBackfillQueue()).toEqual([]);
   });
+
+  it('buildHealthAlert 會帶出異常項目名稱、筆數、說明與 LINE 結構化欄位', async () => {
+    const { buildHealthAlert } = await import('@/services/startup');
+    const single = buildHealthAlert([
+      { id: 'base_amounts', title: '主幣別換算金額需要更新', count: 3, detail: '將以目前匯率重新換算。', fix: async () => '' } as never,
+    ]);
+    expect(single.title).toBe('🩺 發現資料異常');
+    expect(single.body).toContain('主幣別換算金額需要更新（3 筆）');
+    expect(single.body).toContain('將以目前匯率重新換算。');
+    expect(single.outgoing).toEqual({
+      event: 'anomaly',
+      level: 'warn',
+      subtitle: '共 1 項建議修復',
+      fields: [['主幣別換算金額需要更新', '3 筆']],
+    });
+
+    const multi = buildHealthAlert([
+      { title: '主幣別換算金額需要更新', count: 2, detail: 'a' },
+      { title: '耐用品找不到對應的帳目', count: 1, detail: 'b' },
+      { title: '已刪除超過 30 天的資料', count: 4, detail: 'c' },
+    ]);
+    expect(multi.body).toContain('主幣別換算金額需要更新');
+    expect(multi.body).toContain('耐用品找不到對應的帳目');
+    expect(multi.outgoing.subtitle).toBe('共 3 項建議修復');
+    expect(multi.outgoing.fields).toHaveLength(3);
+  });
 });

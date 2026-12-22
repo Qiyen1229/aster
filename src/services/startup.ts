@@ -115,9 +115,34 @@ export async function runStartupTasks(opts: { prioritizeInbox?: boolean } = {}) 
     await db.meta.put({ key: 'lastHealthCheckAt', value: Date.now() });
     if (remaining.length > 0) {
       const { notify } = await import('./notifications');
-      await notify('🩺 發現資料異常', `共 ${remaining.length} 項建議修復，點開查看`, '/settings/health', 'insight', `health:${todayKey()}`);
+      const alert = buildHealthAlert(remaining);
+      await notify(alert.title, alert.body, '/settings/health', 'insight', `health:${todayKey()}`, {
+        outgoing: alert.outgoing,
+      });
     }
   });
+}
+
+/** 將未自動修復的資料異常轉成可讀通知與 LINE 等對外卡片欄位 */
+export function buildHealthAlert(remaining: Array<{ title: string; detail: string; count: number }>): {
+  title: string;
+  body: string;
+  outgoing: { event: 'anomaly'; level: 'warn'; subtitle: string; fields: [string, string][] };
+} {
+  const first = remaining[0];
+  const body = remaining.length === 1
+    ? `${first.title}（${first.count} 筆）：${first.detail}`
+    : `包含「${remaining.slice(0, 2).map((i) => i.title).join('」、「')}」${remaining.length > 2 ? '等' : ''}，請點開確認修復。`;
+  return {
+    title: '🩺 發現資料異常',
+    body,
+    outgoing: {
+      event: 'anomaly',
+      level: 'warn',
+      subtitle: `共 ${remaining.length} 項建議修復`,
+      fields: remaining.slice(0, 5).map((i) => [i.title, `${i.count} 筆`]),
+    },
+  };
 }
 
 let scheduledLock: Promise<void> | null = null;
