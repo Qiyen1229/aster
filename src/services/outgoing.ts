@@ -53,7 +53,7 @@ export const EVENT_INFO: Record<OutEvent, { label: string; sub: string }> = {
   reminder: { label: '提醒', sub: '收件匣新項目、信用卡繳款、訂閱續約、備份、應收催收' },
   daily: { label: '每日記帳', sub: '今天還沒記帳的提醒（較頻繁）' },
 };
-export const DEFAULT_EVENTS: OutEvent[] = ['anomaly', 'budget', 'weekly', 'monthly', 'prize'];
+export const DEFAULT_EVENTS: OutEvent[] = ['anomaly', 'budget', 'weekly', 'monthly', 'prize', 'reminder'];
 
 export const listChannels = async (): Promise<Channel[]> => {
   const list = await api<Channel[]>('/notify/channels');

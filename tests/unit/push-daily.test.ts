@@ -66,4 +66,64 @@ describe('每日記帳提醒：已記帳就不通知', () => {
     expect(backupReminders).toHaveLength(1);
     expect(backupReminders[0].id).toBe(`backup:${weekRange(today, 1).start}`);
   });
+
+  it('未來 14 天到期的週期帳目與分期付款會納入背景排程，且 E2EE 下隱藏名稱與金額', async () => {
+    const { useSync } = await import('@/services/sync');
+    const dueDate = addDays(today, 3);
+    await db.table('installments').clear();
+    await db.recurring_rules.add({
+      id: 'rec-rent',
+      name: '房租',
+      kind: 'bill',
+      rule: { freq: 'monthly', interval: 1 },
+      startDate: dueDate,
+      nextDue: dueDate,
+      at: '09:00',
+      mode: 'auto',
+      active: 1,
+      doneCount: 0,
+      pendingDates: [],
+      remindDaysBefore: 1,
+      template: { type: 'expense', accountId: 'a1', categoryId: 'exp-housing', amountMinor: 1500000, currency: 'TWD', note: '房租' },
+      createdAt: 1,
+      updatedAt: 1,
+    } as never);
+    await db.installments.add({
+      id: 'inst-phone',
+      name: 'iPhone 分期',
+      accountId: 'a1',
+      categoryId: 'exp-shop',
+      principalMinor: 3600000,
+      currency: 'TWD',
+      periods: 12,
+      apr: 0,
+      feeMinor: 0,
+      firstDate: dueDate,
+      status: 'active',
+      schedule: [
+        { no: 1, date: dueDate, principalMinor: 300000, interestMinor: 0, feeMinor: 0 },
+        { no: 2, date: addDays(today, 35), principalMinor: 300000, interestMinor: 0, feeMinor: 0 },
+      ],
+      createdAt: 1,
+      updatedAt: 1,
+    } as never);
+
+    useSync.setState({ e2ee: { enabled: false } } as never);
+    const items = await upcomingPushItems(14, new Date(`${today}T00:00:00`).getTime());
+    const recItem = items.find((i) => i.id === `recurring:rec-rent:${dueDate}`);
+    const instItem = items.find((i) => i.id === 'installment:inst-phone:1');
+    expect(recItem?.title).toContain('房租');
+    expect(recItem?.body).toContain('15,000');
+    expect(instItem?.title).toContain('iPhone 分期');
+    expect(instItem?.body).toContain('3,000');
+    expect(items.find((i) => i.id === 'installment:inst-phone:2')).toBeUndefined();
+
+    useSync.setState({ e2ee: { enabled: true } } as never);
+    const privItems = await upcomingPushItems(14, new Date(`${today}T00:00:00`).getTime());
+    expect(privItems.find((i) => i.id === `recurring:rec-rent:${dueDate}`)?.title).toBe('🔄 週期自動記帳到期');
+    expect(privItems.find((i) => i.id === `recurring:rec-rent:${dueDate}`)?.body).not.toContain('15,000');
+    expect(privItems.find((i) => i.id === 'installment:inst-phone:1')?.title).toBe('💳 分期自動記帳到期');
+    expect(privItems.find((i) => i.id === 'installment:inst-phone:1')?.body).not.toContain('3,000');
+    useSync.setState({ e2ee: undefined } as never);
+  });
 });

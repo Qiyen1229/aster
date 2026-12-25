@@ -1,19 +1,21 @@
 /**
  * 收件匣使用與自動入帳動作：合併通知、自動入帳前處理、正式入帳、確認、略過與試跑預覽。
  */
+import Dexie from 'dexie';
 import { api } from "../api";
 import { normalizeShopWithAliases } from "@/domain/dedupe";
+import { simplifyAutoTitle } from "@/domain/titleSimplify";
 import { db } from "@/db/schema";
 import type { FeedbackField, RuleField, Transaction } from "@/db/types";
 import { useSettings } from "@/stores/settings";
 import { AUTH_ENABLED } from "@/stores/auth";
-import { learnImplicitMapping } from "../autocat";
+import { learnImplicitMapping, suggestCategory } from "../autocat";
 import { completeInboxDecision, inboxLedgerRefs, recordFeedback, recordRuleExposure } from "../decisionLog";
 import { bookDrafts, fallbackAccount, parseContext, travelDraftDefaults, type ResolvedDraft } from "../quickentry";
 import type { InboxEntry, InboxRaw } from "./types";
 import { isLineChat, isPaymentRelayCard, matchesWhitelist } from "./blocklist";
 import { ackInbox, invalidateInboxReadOnly } from "./storage";
-import { alignedInboxTimestamp, learnCard, withDraftAccount, type InboxParseContext as Ctx } from "./parsers";
+import { alignedInboxTimestamp, itemEventMs, learnCard, withDraftAccount, type InboxParseContext as Ctx } from "./parsers";
 import { evaluateInboxAutoBook, inboxAutoBookPolicy } from "./policy";
 import { enrichAmbiguousInboxWithAi, enrichInboxEntriesWithAi } from "./aiEnrich";
 import { matchInboxDebts, matchInboxRefunds } from "./refunds";
@@ -21,7 +23,22 @@ import { attachDecisionContext, checkInboxFxRates, markDuplicates, prepareInboxE
 
 type MergePair = { first: InboxEntry; second: InboxEntry; chosen: ResolvedDraft };
 
-/** 固定以較小的通知 ID 作為帳目來源，有較明確的付款帳戶時借用另一則草稿。 */
+const OTHER_CAT_IDS = new Set(['exp-other_exp', 'inc-other_inc']);
+
+const BANK_BOILERPLATE_TOKENS_RE =
+  /(?:\d{4}[/-]\d{1,2}[/-]\d{1,2}|\d{1,2}:\d{2}(?::\d{2})?|中國信託|中信|國泰世華|國泰|玉山|台新|富邦|永豐|聯邦|兆豐|第一銀行|華南|星展|渣打|新光|簽帳金融卡|金融卡|信用卡|刷卡|消費|付款|通知|明細|[\s·・\-—:/：,，。]+)/g;
+
+function isBankBoilerplateNote(note: string): boolean {
+  const trimmed = note.trim();
+  if (!trimmed) return true;
+  return trimmed.replace(BANK_BOILERPLATE_TOKENS_RE, '') === '';
+}
+
+function isOtherOrEmptyCategory(categoryId?: string): boolean {
+  return !categoryId || OTHER_CAT_IDS.has(categoryId);
+}
+
+/** 固定以較小的通知 ID 作為帳目來源，有較明確的付款帳戶時借用另一則草稿；同時優先保留具體分類與非罐頭備註。 */
 export function getPendingInboxPair(
   entry: InboxEntry, other: InboxEntry | undefined, draftCurrency: (draft: ResolvedDraft) => string,
 ): MergePair | undefined {
@@ -36,8 +53,31 @@ export function getPendingInboxPair(
   if (a.kind !== b.kind || a.kind === 'transfer' || a.installmentPeriods || b.installmentPeriods) return;
   if (a.amount !== b.amount || draftCurrency(a) !== draftCurrency(b)) return;
   const rank = { default: 0, memory: 1, text: 2, rule: 3 };
-  const chosen = rank[b.accountSource] > rank[a.accountSource] ? b : a;
+  const primary = rank[b.accountSource] > rank[a.accountSource] ? b : a;
+  const secondary = primary === a ? b : a;
+  let chosen: ResolvedDraft = primary;
+  if ((primary.categorySource === 'default' || isOtherOrEmptyCategory(primary.categoryId)) && !isOtherOrEmptyCategory(secondary.categoryId)) {
+    const appliedRuleIds = { ...chosen.appliedRuleIds };
+    if (secondary.appliedRuleIds?.category) appliedRuleIds.category = secondary.appliedRuleIds.category;
+    chosen = {
+      ...chosen,
+      categoryId: secondary.categoryId,
+      categorySource: secondary.categorySource,
+      appliedRuleIds,
+    };
+  }
+  if ((!chosen.note?.trim() || isBankBoilerplateNote(chosen.note)) && secondary.note?.trim() && !isBankBoilerplateNote(secondary.note)) {
+    chosen = { ...chosen, note: secondary.note };
+  }
   return { first, second, chosen };
+}
+
+function extractHourFromNote(note?: string): number | undefined {
+  if (!note) return undefined;
+  const m = note.match(/(\d{1,2}):\d{2}/);
+  if (!m) return undefined;
+  const h = Number(m[1]);
+  return h >= 0 && h <= 23 ? h : undefined;
 }
 
 async function addInboxNoticeDetails(t: Transaction, e: InboxEntry): Promise<void> {
@@ -46,12 +86,42 @@ async function addInboxNoticeDetails(t: Transaction, e: InboxEntry): Promise<voi
   if (merchant && (!t.merchant || /^(?:ECPAY|NEWEBPAY|LINEPAY|APPLE\.COM)/i.test(t.merchant))) {
     patch.merchant = merchant.slice(0, 60);
   }
-  const extraParts: string[] = [];
-  if (merchant && (!t.note || !t.note.includes(merchant))) extraParts.push(merchant);
-  if (e.item.card && !isLineChat(e.item.card) && (!t.note || !t.note.includes(e.item.card))) extraParts.push(e.item.card);
-  if (extraParts.length) {
-    const joined = extraParts.join(' · ');
-    patch.note = (t.note ? `${t.note} · ${joined}` : joined).slice(0, 200);
+  if (merchant && !isBankBoilerplateNote(merchant) && isBankBoilerplateNote(t.note ?? '')) {
+    const cleanTitle = simplifyAutoTitle(merchant, { merchant }).title || merchant;
+    patch.note = cleanTitle.slice(0, 200);
+  } else {
+    const extraParts: string[] = [];
+    const hasRealNote = Boolean(t.note?.trim()) && !isBankBoilerplateNote(t.note);
+    if (merchant && (!t.note || !t.note.includes(merchant)) && !(hasRealNote && isBankBoilerplateNote(merchant))) {
+      extraParts.push(merchant);
+    }
+    if (e.item.card && !isLineChat(e.item.card) && (!t.note || !t.note.includes(e.item.card)) && !hasRealNote) {
+      extraParts.push(e.item.card);
+    }
+    if (extraParts.length) {
+      const joined = extraParts.join(' · ');
+      patch.note = (t.note ? `${t.note} · ${joined}` : joined).slice(0, 200);
+    }
+  }
+  if ((t.type === 'expense' || t.type === 'income') && isOtherOrEmptyCategory(t.categoryId)) {
+    const eventMs = itemEventMs(e.item);
+    const hour = (Number.isFinite(t.ts) && t.ts > 0 ? new Date(t.ts).getHours() : undefined)
+      ?? (eventMs !== undefined ? new Date(eventMs).getHours() : undefined)
+      ?? extractHourFromNote(patch.note ?? t.note);
+    const searchText = [merchant, e.item.merchant, e.drafts[0]?.note, patch.note, t.note].filter(Boolean).join(' ');
+    const kind = t.type === 'income' ? 'income' : 'expense';
+    const sug = await Dexie.ignoreTransaction(() =>
+      suggestCategory(searchText, kind, undefined, merchant || undefined, {
+        merchant: merchant || undefined,
+        card: e.item.card || undefined,
+        hour,
+      }),
+    ).catch(() => null);
+    if (sug?.categoryId && !isOtherOrEmptyCategory(sug.categoryId)) {
+      patch.categoryId = sug.categoryId;
+    } else if (e.drafts[0]?.categoryId && !isOtherOrEmptyCategory(e.drafts[0].categoryId)) {
+      patch.categoryId = e.drafts[0].categoryId;
+    }
   }
   if (Object.keys(patch).length) {
     patch.updatedAt = Date.now();

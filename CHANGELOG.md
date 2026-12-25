@@ -1,5 +1,10 @@
 # 變更紀錄
 
+## 0.1.358（2026-12-25）— 強化背景內外部通知送達與修正合併通知餐別時段分類
+- **背景推播與 LINE 排程加速**：`startup.ts` 不再等匯率／假日／股價更新完成才呼叫 `refreshOutgoingActive()` 與 `schedulePush()`，並確保 `runReminderChecks()` 於通道快取更新後執行。
+- **補齊週期／分期與滿額背景通知**：`push.ts` `upcomingPushItems()` 新增未來 14 天一般週期帳目與進行中分期付款排程（遵守 E2EE 隱私隱藏）並監聽 `installments`／`budgets`／`debts`；`pushDedupe.ts` 與 `notify_service.py` 補齊前綴映射；`DEFAULT_EVENTS`（前後端）預設納入 `reminder`；收件匣 500 筆滿額警告同步轉送對外通道。
+- **修正「肯德基 11:17」分類與餐別時段**：`itemEventMs()` 改將無時區 `occurred`／`event_at` 視為本地時間（僅 `created_at` 補 UTC `Z`）並可從內文擷取 `YYYY/MM/DD HH:MM`；`getPendingInboxPair()` 與 `addInboxNoticeDetails()` 保留具體分類與非罐頭備註，合併時若原為「其他」會依交易時段重算分類（使用 `Dexie.ignoreTransaction` 防巢狀交易錯誤）；`AddSheet`／`useAddSuggestions` 改用交易時間 `time` 判別早餐／午餐／晚餐。
+
 ## 0.1.357（2026-12-22）— 補齊「發現資料異常」通知與 LINE 卡片明細
 - **資料異常通知明細**：`startup.ts` 新增 `buildHealthAlert()`，將未自動修復的資料異常名稱、筆數與說明一併帶入通知內文與 `outgoing` 結構化欄位（`subtitle`、`fields`），不再只顯示「共 1 項建議修復，點開查看」（E2EE 開啟且關閉明細時仍自動隱藏內容）。
 

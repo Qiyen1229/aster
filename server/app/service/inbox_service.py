@@ -389,6 +389,21 @@ class InboxService:
                     )
                 except Exception:  # noqa: BLE001
                     pass
+                try:
+                    from app.core.outgoing import Notice
+                    from app.service.notify_service import NotifyService, app_link
+                    NotifyService(self.db).fan_out(
+                        user.id,
+                        Notice(
+                            event="reminder",
+                            title="⚠️ Aster 收件匣已滿（500 筆）",
+                            body="新消費通知無法再進入收件匣，請打開 Aster 確認或清理舊項目",
+                            level="alert",
+                            url=app_link("/inbox"),
+                        ),
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
             raise ServiceError(429, "收件匣已滿，請先打開 App 處理待確認的項目")
 
         if dedupe:

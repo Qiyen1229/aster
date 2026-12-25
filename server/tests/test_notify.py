@@ -99,7 +99,7 @@ def test_create_masks_secret_and_stores_encrypted(alice: Api) -> None:
     r = _create(alice, "telegram", name="家人群組")
     assert r.status_code == 201, r.text
     j = r.json()
-    assert j["name"] == "家人群組" and j["hint"].startswith("Bot 123456789") and set(j["events"]) == {"anomaly", "budget", "weekly", "monthly", "prize"}
+    assert j["name"] == "家人群組" and j["hint"].startswith("Bot 123456789") and set(j["events"]) == {"anomaly", "budget", "weekly", "monthly", "prize", "reminder"}
     assert TG["token"] not in r.text and "secret" not in j
     assert TG["token"] not in json.dumps(alice.get("/api/notify/channels").json())
     for db in dbmod.session_scope():
@@ -334,6 +334,8 @@ def test_schedule_notice_event_mapping() -> None:
     assert schedule_notice("card:abc:2026-11-05", "t", "b", "/").event == "reminder"
     assert schedule_notice("card-shortfall:abc:2026-11-05", "t", "b", "/").event == "reminder"
     assert schedule_notice("once:r1:2026-11-05", "t", "b", "/inbox").event == "reminder"
+    assert schedule_notice("recurring:r1:2026-12-25", "t", "b", "/ledger").event == "reminder"
+    assert schedule_notice("installment:i1:3", "t", "b", "/plan?tab=recurring").event == "reminder"
     assert schedule_notice("debt-remind:d1:30", "t", "b", "/plan?tab=debts").event == "reminder"
     assert schedule_notice("daily:2026-11-01", "t", "b", "/").event == "daily"
     assert schedule_notice("unknown:1", "t", "b", "/").event == "reminder"

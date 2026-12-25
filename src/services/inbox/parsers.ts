@@ -495,17 +495,48 @@ export function explicitEventMs(raw: string | null | undefined): number | undefi
   return Number.isFinite(time) ? time : undefined;
 }
 
-export function itemEventMs(it: Pick<InboxRaw, 'event_at' | 'occurred' | 'created_at'>): number | undefined {
-  const raw = (it.event_at && /\d:\d/.test(it.event_at) ? it.event_at : undefined)
-    || (it.occurred && /\d:\d/.test(it.occurred) ? it.occurred : undefined)
-    || it.created_at
-    || it.event_at
-    || it.occurred;
-  if (!raw) return undefined;
-  const normalized = raw.trim().replace(/\//g, '-');
-  const iso = /[zZ]|[+-]\d\d:?\d\d$/.test(normalized) || !normalized.includes(':') ? normalized : `${normalized.replace(' ', 'T')}Z`;
+/** 從通知內文擷取明確的「日期＋時間」（例如 2026/12/25 11:17簽帳金融卡），以本地時間回傳 ms */
+export function extractTextTimeMs(text?: string | null): number | undefined {
+  if (!text) return undefined;
+  const m = text.match(/(\d{4})[/\-年](\d{1,2})[/\-月](\d{1,2})日?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (!m) return undefined;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  const hh = Number(m[4]), mm = Number(m[5]), ss = Number(m[6] ?? '0');
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || hh > 23 || mm > 59 || ss > 59) return undefined;
+  const dt = new Date(y, mo - 1, d, hh, mm, ss);
+  return Number.isNaN(dt.getTime()) ? undefined : dt.getTime();
+}
+
+function parseEventTimestamp(raw: string, assumeUtc: boolean): number | undefined {
+  const normalized = raw.trim().replace(/\//g, '-').replace(/年|月/g, '-').replace(/日/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!normalized) return undefined;
+  const hasTz = /[zZ]|[+-]\d\d:?\d\d$/.test(normalized);
+  const iso = hasTz || !normalized.includes(':')
+    ? normalized
+    : assumeUtc
+      ? `${normalized.replace(' ', 'T')}Z`
+      : normalized.replace(' ', 'T');
   const t = new Date(iso).getTime();
   return Number.isNaN(t) ? undefined : t;
+}
+
+export function itemEventMs(it: Pick<InboxRaw, 'event_at' | 'occurred' | 'created_at'> & { text?: string }): number | undefined {
+  if (it.event_at && /\d:\d/.test(it.event_at)) {
+    const t = parseEventTimestamp(it.event_at, false);
+    if (t !== undefined) return t;
+  }
+  if (it.occurred && /\d:\d/.test(it.occurred)) {
+    const t = parseEventTimestamp(it.occurred, false);
+    if (t !== undefined) return t;
+  }
+  const fromText = extractTextTimeMs(it.text);
+  if (fromText !== undefined) return fromText;
+  if (it.created_at) {
+    const t = parseEventTimestamp(it.created_at, true);
+    if (t !== undefined) return t;
+  }
+  const fallbackRaw = it.event_at || it.occurred;
+  return fallbackRaw ? parseEventTimestamp(fallbackRaw, false) : undefined;
 }
 
 /** 保留通知發生的時間，若帳務日期不同則只借用時分秒。 */

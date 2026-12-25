@@ -34,7 +34,7 @@ KINDS = ("discord", "telegram", "line", "webhook")
 # 通知類型：anomaly 異常大額／訂閱漲價、budget 預算、weekly 週報、monthly 月報、reminder 提醒（信用卡、訂閱、備份）、
 # daily 每日記帳提醒、prize 發票中獎、test 測試
 EVENTS = ("anomaly", "budget", "weekly", "monthly", "reminder", "daily", "prize")
-DEFAULT_EVENTS = ("anomaly", "budget", "weekly", "monthly", "prize")
+DEFAULT_EVENTS = ("anomaly", "budget", "weekly", "monthly", "prize", "reminder")
 
 TIMEOUT = 8
 LEVEL_COLOR = {"info": 0x0A84FF, "success": 0x30D158, "warn": 0xFF9F0A, "alert": 0xFF453A}

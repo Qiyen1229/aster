@@ -7,9 +7,14 @@ export const TAG_KIND_MAP: Record<string, Reminder['kind']> = {
   daily: 'daily_log',
   daily_log: 'daily_log',
   card: 'card_due',
+  'card-shortfall': 'card_due',
   card_due: 'card_due',
   budget: 'budget',
+  'budget-pace': 'budget',
   sub: 'subscription',
+  recurring: 'subscription',
+  installment: 'subscription',
+  once: 'subscription',
   subscription: 'subscription',
   price: 'price_alert',
   price_alert: 'price_alert',
@@ -18,6 +23,7 @@ export const TAG_KIND_MAP: Record<string, Reminder['kind']> = {
   insight: 'insight',
   invoice: 'invoice',
   inbox: 'inbox',
+  'debt-remind': 'daily_log',
 };
 
 export function tagToKind(tag: string): Reminder['kind'] {

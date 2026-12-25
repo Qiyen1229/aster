@@ -12,6 +12,7 @@ import { db } from '@/db/schema';
 import { creditCardStatement } from '@/db/repo/accounts';
 import { creditAvailability } from '@/domain/creditcard';
 import { addDays, toDateKey, todayKey, weekRange } from '@/domain/period';
+import { occurrences } from '@/domain/recurrence';
 import { formatMoney } from '@/domain/money';
 import { AUTH_ENABLED } from '@/stores/auth';
 import { useSettings } from '@/stores/settings';
@@ -199,6 +200,39 @@ export async function upcomingPushItems(days = 14, now = Date.now()): Promise<Pu
       body: priv ? `${r.nextDue} 將扣款` : `${r.nextDue} 將扣款 ${formatMoney(r.template.amountMinor ?? 0, r.template.currency ?? s.baseCurrency)}`, url: '/plan?tab=recurring',
     });
   }
+  // 一般週期帳目（排除單次排程）：展開未來 days 天內到期日，App 關閉時也會由伺服器送出
+  for (const r of await db.recurring_rules.where('active').equals(1).toArray()) {
+    if (r.rule.count === 1) continue;
+    const dueDates = occurrences(r.rule, r.startDate, r.nextDue, addDays(today, days), 20);
+    const amt = formatMoney(r.template.amountMinor ?? 0, r.template.currency ?? s.baseCurrency);
+    for (const d of dueDates) {
+      add({
+        id: `recurring:${r.id}:${d}`,
+        at: at(d, r.at ?? '09:00'),
+        title: r.mode === 'auto'
+          ? (priv ? '🔄 週期自動記帳到期' : `🔄 週期自動記帳：${r.name}`)
+          : (priv ? '🔁 週期帳目待確認' : `🔁 ${r.name} 待確認`),
+        body: (priv ? '' : `${amt}，`) + (r.mode === 'auto' ? '開啟 Aster 同步入帳' : '到週期與分期按一下確認入帳'),
+        url: r.mode === 'auto' ? '/ledger' : '/plan?tab=recurring',
+      });
+    }
+  }
+  // 進行中分期付款：排定未來 days 天內尚未入帳的各期扣款通知
+  const horizon = addDays(today, days);
+  for (const inst of await db.installments.where('status').equals('active').toArray()) {
+    for (const item of inst.schedule) {
+      if (item.transactionId || item.date < today || item.date > horizon) continue;
+      const totalMinor = item.principalMinor + item.interestMinor + item.feeMinor;
+      const amt = formatMoney(totalMinor, inst.currency);
+      add({
+        id: `installment:${inst.id}:${item.no}`,
+        at: at(item.date, '09:00'),
+        title: priv ? '💳 分期自動記帳到期' : `💳 分期扣款：${inst.name}（第 ${item.no}/${inst.periods} 期）`,
+        body: (priv ? '' : `${amt}，`) + '開啟 Aster 同步入帳',
+        url: '/plan?tab=recurring',
+      });
+    }
+  }
   // 週報／月報：伺服器只負責送出，內容不含金額（推播排好時那一週還沒結束）；點開後在 App 內看完整摘要
   if (cfg.weekly || cfg.monthly) {
     const { periodStartsWithin } = await import('./summary');
@@ -289,7 +323,7 @@ export function installPushRefresh(): void {
   watched.add(db);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const kick = () => { clearTimeout(timer); timer = setTimeout(() => { void schedulePush().catch(() => undefined); }, 3000); };
-  for (const t of [db.transactions, db.transfers, db.recurring_rules]) {
+  for (const t of [db.transactions, db.transfers, db.recurring_rules, db.installments, db.budgets, db.debts]) {
     t.hook('creating', () => { kick(); });
     t.hook('updating', () => { kick(); });
     t.hook('deleting', () => { kick(); });

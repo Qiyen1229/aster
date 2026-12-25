@@ -276,7 +276,7 @@ function AddSheetInner({ open, onClose, prefill, editTxId, editTransferId }: {
     autoCat, setAutoCat, noteSugs, pins, pinnedSugs, recentSugs, pinType, pinName,
     curPin, canPin, pinChanged, applyNoteSuggestion, doPin, duplicateAsNew, sugActions,
   } = useAddSuggestions({
-    editing, mode, kind, note, expr, txCurrency, categoryId, accountId, amountMinor,
+    editing, mode, kind, note, time, expr, txCurrency, categoryId, accountId, amountMinor,
     tagIds, projectId, skipBudget, quickOpen, inboxId: prefill?.inboxId, accMap, catMap,
     tagMap, catTouched, accTouched, catPickedByKind, setAccountId, setCatByKind,
     setMainOpen, setCatPicking, setTagIds, setExpr, setNote, setQuickOpen,

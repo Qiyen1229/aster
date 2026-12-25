@@ -81,23 +81,25 @@ export async function runStartupTasks(opts: { prioritizeInbox?: boolean } = {}) 
     ]);
   }
 
-  // Stage 2：錯開 1.2 秒後再跑本機提醒與市場網路更新（匯率、休市日 → 股價 → 每日快照）
+  // Stage 2：先更新對外通道快取，再平行執行本機提醒、即時推播排程與市場網路更新（不再等匯率／假日／股價完成才排程）
   await pause(1200);
+  const outgoingAndPush = (async () => {
+    await step('outgoing', () => import('./outgoing').then((m) => m.refreshOutgoingActive()));
+    await Promise.all([
+      step('reminders', () => runReminderChecks()),
+      (async () => {
+        if (useSettings.getState().notify.push || (await import('./outgoing').then((m) => m.hasActiveChannels()))) {
+          await step('push', () => import('./push').then((m) => m.schedulePush()));
+        }
+      })(),
+    ]);
+  })();
   const network = (async () => {
     await Promise.all([step('fx', () => refreshRatesIfStale(base)), step('holidays', () => loadTwHolidays())]);
     await step('quotes', () => updateAllQuotes({ silent: true }));
     await step('snapshot', () => takeSnapshot());
   })();
-  await Promise.all([network, step('reminders', () => runReminderChecks())]);
-
-  // Stage 3：再錯開 1 秒後處理推播排程
-  await pause(1000);
-  await Promise.all([
-    (async () => {
-      await step('outgoing', () => import('./outgoing').then((m) => m.refreshOutgoingActive()));
-      if (useSettings.getState().notify.push || (await import('./outgoing').then((m) => m.hasActiveChannels()))) await step('push', () => import('./push').then((m) => m.schedulePush()));
-    })(),
-  ]);
+  await Promise.all([network, outgoingAndPush]);
 
   // Stage 4：較重的本機掃描（發票對獎 → 異常偵測）依序執行並讓出主執行緒，避免與網路任務撞車
   await pause(1500);

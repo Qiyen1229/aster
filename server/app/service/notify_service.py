@@ -159,6 +159,8 @@ _PREFIX_EVENT = {
     "card": "reminder",
     "card-shortfall": "reminder",
     "sub": "reminder",
+    "recurring": "reminder",
+    "installment": "reminder",
     "once": "reminder",
     "debt-remind": "reminder",
     "backup": "reminder",

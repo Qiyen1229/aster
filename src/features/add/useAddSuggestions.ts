@@ -16,6 +16,7 @@ export function useAddSuggestions({
   mode,
   kind,
   note,
+  time,
   expr,
   txCurrency,
   categoryId,
@@ -45,6 +46,7 @@ export function useAddSuggestions({
   mode: AddMode;
   kind: 'expense' | 'income';
   note: string;
+  time?: string;
   expr: string;
   txCurrency: string;
   categoryId: string;
@@ -82,7 +84,9 @@ export function useAddSuggestions({
     const text = note.trim();
     if (text.length < 2) return;
     let alive = true;
-    const hour = new Date().getHours();
+    const timeMatch = time?.match(/^(\d{1,2}):\d{2}$/);
+    const parsedHour = timeMatch ? Number(timeMatch[1]) : Number.NaN;
+    const hour = Number.isInteger(parsedHour) && parsedHour >= 0 && parsedHour <= 23 ? parsedHour : new Date().getHours();
     const t = setTimeout(() => {
       if (!accTouched.current) {
         void suggestAccount(text, kind).then((acc) => {
@@ -121,7 +125,7 @@ export function useAddSuggestions({
       }).catch(() => undefined);
     }, 300);
     return () => { alive = false; clearTimeout(t); };
-  }, [note, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [note, mode, time]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (editing || (mode !== 'expense' && mode !== 'income')) { setNoteSugs([]); return; }
